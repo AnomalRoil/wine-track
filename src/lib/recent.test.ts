@@ -38,6 +38,14 @@ describe('byRecency', () => {
       touches: { b: day('2026-05-01') },
       want: ['b', 'c', 'a'],
     },
+    {
+      name: 'past movement kept beside a future one',
+      movements: [
+        mv({ id: '1', wineId: 'a', date: '2026-04-01', cellarId: 'home' }),
+        mv({ id: '2', wineId: 'a', date: '2026-12-01', cellarId: 'home' }),
+      ],
+      want: ['a', 'c', 'b'],
+    },
     { name: 'touch', touches: { b: day('2026-05-01') }, want: ['b', 'c', 'a'] },
     { name: 'ties by name', touches: { a: day('2026-05-01'), b: day('2026-05-01'), c: day('2026-05-01') }, want: ['a', 'b', 'c'] },
   ]

@@ -43,29 +43,19 @@ function dayStart(date: string): number {
   return new Date(y, m - 1, d).getTime()
 }
 
-/** Latest movement date in or out of the cellar, by wine id. */
-function lastMovements(movements: Movement[], cellarId: string): Map<string, string> {
-  const last = new Map<string, string>()
-  for (const m of movements) {
-    if (m.cellarId !== cellarId && m.toCellarId !== cellarId) continue
-    const seen = last.get(m.wineId)
-    if (!seen || m.date > seen) last.set(m.wineId, m.date)
-  }
-  return last
-}
-
 /**
  * `items` most recent wine first: the latest of its creation, its last movement in `cellarId`
  * (dated at midnight, as movements carry no time, and ignored when after `now` so a planned
  * delivery does not pin a wine on top) and its touch. Ties sort by name.
  */
 export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], cellarId: string, touches: Touches, now: number): T[] {
-  const last = lastMovements(movements, cellarId)
-  const recency = (wine: Wine) => {
-    const date = last.get(wine.id)
-    const moved = date ? dayStart(date) : 0
-    return Math.max(wine.createdAt, moved <= now ? moved : 0, touches[wine.id] ?? 0)
+  const moved = new Map<string, number>()
+  for (const m of movements) {
+    if (m.cellarId !== cellarId && m.toCellarId !== cellarId) continue
+    const at = dayStart(m.date)
+    if (at <= now && at > (moved.get(m.wineId) ?? -Infinity)) moved.set(m.wineId, at)
   }
+  const recency = (wine: Wine) => Math.max(wine.createdAt, moved.get(wine.id) ?? 0, touches[wine.id] ?? 0)
   const name = (wine: Wine) => wine.name || wine.producer
   return items
     .map((item) => ({ item, at: recency(item.wine) }))
