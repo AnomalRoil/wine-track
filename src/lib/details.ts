@@ -17,6 +17,8 @@ export interface DetailsFound {
   suggestions: Suggestion[]
   /** The page that states the suggested grapes, or null. */
   grapesSource: string | null
+  /** The suggested grapes are the appellation's usual blend, not confirmed for this wine. */
+  grapesTypical: boolean
   aging: Aging | null
   value: ValueFound | null
 }
@@ -31,8 +33,14 @@ export function readValue(lookup: DetailsLookup['value'], currency: string): Val
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** The suggestions, drinking window and value a details lookup answers for `draft`. */
-export function readDetails(draft: WineDraft, data: DetailsLookup, currency: string): DetailsFound {
+/** What a wine has saved that a details lookup can change outside the form. */
+export type Saved = Aging & Pick<Wine, 'value'>
+
+/**
+ * The suggestions, drinking window and value a details lookup answers for `draft`, whose saved
+ * window and value are `saved`. A window or value that would change nothing is left out.
+ */
+export function readDetails(draft: WineDraft, saved: Saved, data: DetailsLookup, currency: string): DetailsFound {
   const completed = { ...draft }
   const grapes = readGrapeLookup(data.grapes)
   // A typical blend only fills an empty list: it never contradicts grapes the user entered.
@@ -55,12 +63,20 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   }
   // The taste profile is left to the drinking-window lookup, whose editor shows it.
   const aging = foundAging({ ...data.aging, profile: null })
+  const value = readValue(data.value, currency)
+  const grapesShown = list.some((s) => s.field === 'grapes')
   return {
     suggestions: list,
-    grapesSource: list.some((s) => s.field === 'grapes') ? grapes.sourceUrl : null,
-    aging,
-    value: readValue(data.value, currency),
+    grapesSource: grapesShown ? grapes.sourceUrl : null,
+    grapesTypical: grapesShown && typical,
+    aging: aging && changesAging(saved, aging) ? aging : null,
+    value: value && value.amount !== saved.value ? value : null,
   }
+}
+
+function changesAging(saved: Aging, found: Aging): boolean {
+  const merged = mergeAging(saved, found)
+  return (Object.keys(NO_AGING) as (keyof Aging)[]).some((k) => JSON.stringify(merged[k]) !== JSON.stringify(saved[k]))
 }
 
 /** The patch recording `value` as a wine's value on `date`, one history point per day; empty when unchanged. */

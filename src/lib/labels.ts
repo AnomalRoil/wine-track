@@ -1,3 +1,4 @@
+import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
 import { slotName } from './racks'
@@ -46,4 +47,9 @@ export function slotLabel(slot: Pick<Placement, 'layer' | 'row' | 'column'>): st
 export function placementLabel(p: Placement): string {
   const rack = store.racks.find((r) => r.id === p.rackId)
   return rack ? `${rackName(rack)} · ${slotLabel(p)}` : slotLabel(p)
+}
+
+/** What a lookup that failed with `kind` tells the user. */
+export function failureText(kind: FailureKind, detail?: string): string {
+  return kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${kind}`, { detail: detail ?? '' })
 }

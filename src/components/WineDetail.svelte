@@ -172,7 +172,9 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
+    const before = opened
     opened = editable(wine)
+    details?.rebase(before, opened)
     draft = { ...editable(wine), ...kept }
   }
 
@@ -218,7 +220,7 @@
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
     {#snippet lookup()}
-      <DetailsLookup bind:this={details} bind:draft disabled={saving || store.restoring} />
+      <DetailsLookup bind:this={details} bind:draft saved={wine} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}

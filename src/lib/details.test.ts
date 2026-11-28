@@ -6,6 +6,7 @@ import { canLookupDetails, detailsPrompt, emptyDraft, lookupDetails, type Detail
 import { makeWine, sse, type FakeMessage } from './testing'
 
 const draft: WineDraft = { ...emptyDraft(), producer: 'Château Montrose', name: 'Saint-Estèphe', vintage: 2016 }
+const saved = { ...NO_AGING, value: null }
 
 const answer: DetailsLookup = {
   grapes: {
@@ -125,7 +126,7 @@ describe('readValue', () => {
 
 describe('readDetails', () => {
   it('proposes every field that differs, with the grape shares, window and value', () => {
-    const found = readDetails(draft, answer, 'EUR')
+    const found = readDetails(draft, saved, answer, 'EUR')
     expect(found.suggestions.map((s) => [s.field, s.value, s.source, s.status])).toEqual([
       ['grapes', ['Cabernet Sauvignon', 'Merlot'], 'claude', 'pending'],
       ['region', 'Bordeaux', 'claude', 'pending'],
@@ -140,7 +141,7 @@ describe('readDetails', () => {
 
   it('proposes the shares a source states for the grapes already listed', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'] }
-    const found = readDetails(listed, answer, 'EUR')
+    const found = readDetails(listed, saved, answer, 'EUR')
     expect(found.suggestions[0]).toMatchObject({ field: 'grapes', value: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 } })
     expect(found.grapesSource).toBe('https://montrose.example/2016')
   })
@@ -148,15 +149,15 @@ describe('readDetails', () => {
   it('keeps the shares the user entered for grapes the source gives none', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 40 } }
     const partial = { ...answer, grapes: { ...answer.grapes, grapes: [{ name: 'Cabernet Sauvignon', percent: 60 }, { name: 'Merlot', percent: null }] } }
-    expect(readDetails(listed, partial, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 } })
+    expect(readDetails(listed, saved, partial, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 } })
     const known = { ...listed, grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 } }
-    expect(readDetails(known, partial, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
+    expect(readDetails(known, saved, partial, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
   })
 
   it('keeps the entered shares when the source lists the grapes in another order', () => {
     const listed = { ...draft, grapes: ['Merlot', 'Cabernet Sauvignon'], grapeShares: { Merlot: 40 } }
     const partial = { ...answer, grapes: { ...answer.grapes, grapes: [{ name: 'Cabernet Sauvignon', percent: 60 }, { name: 'Merlot', percent: null }] } }
-    expect(readDetails(listed, partial, 'EUR').suggestions[0]).toMatchObject({
+    expect(readDetails(listed, saved, partial, 'EUR').suggestions[0]).toMatchObject({
       field: 'grapes',
       value: ['Cabernet Sauvignon', 'Merlot'],
       grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 },
@@ -166,28 +167,28 @@ describe('readDetails', () => {
   it('never proposes dropping shares the user entered', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 50 } }
     const unstated = { ...answer, grapes: { ...answer.grapes, grapes: answer.grapes.grapes.map((g) => ({ ...g, percent: null })) } }
-    expect(readDetails(listed, unstated, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
+    expect(readDetails(listed, saved, unstated, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
   })
 
   it('leaves the taste profile out of the window', () => {
     const profile = { body: 8, tannin: 8, sweetness: 0, acidity: 6, fizz: 0 }
-    expect(readDetails(draft, { ...answer, aging: { ...answer.aging, profile } }, 'EUR').aging?.profile).toBeNull()
+    expect(readDetails(draft, saved, { ...answer, aging: { ...answer.aging, profile } }, 'EUR').aging?.profile).toBeNull()
   })
 
   it('proposes a color it is sure of', () => {
-    expect(readDetails(draft, { ...answer, color: 'white' }, 'EUR').suggestions.map((s) => s.field)).toContain('color')
-    expect(readDetails({ ...draft, color: 'white' }, { ...answer, color: 'unknown' }, 'EUR').suggestions.map((s) => s.field)).not.toContain('color')
+    expect(readDetails(draft, saved, { ...answer, color: 'white' }, 'EUR').suggestions.map((s) => s.field)).toContain('color')
+    expect(readDetails({ ...draft, color: 'white' }, saved, { ...answer, color: 'unknown' }, 'EUR').suggestions.map((s) => s.field)).not.toContain('color')
   })
 
   it('keeps an appellation that only repeats the region out', () => {
-    const found = readDetails(draft, { ...answer, region: 'Champagne', appellation: 'champagne' }, 'EUR')
+    const found = readDetails(draft, saved, { ...answer, region: 'Champagne', appellation: 'champagne' }, 'EUR')
     expect(found.suggestions.map((s) => s.field)).not.toContain('appellation')
   })
 
   it('never proposes a typical blend over grapes the user entered', () => {
     const typical = { ...answer, grapes: { ...answer.grapes, confidence: 'typical-blend' as const } }
-    expect(readDetails({ ...draft, grapes: ['Merlot'] }, typical, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
-    expect(readDetails(draft, typical, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', grapeShares: {} })
+    expect(readDetails({ ...draft, grapes: ['Merlot'] }, saved, typical, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
+    expect(readDetails(draft, saved, typical, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', grapeShares: {} })
   })
 
   it('proposes nothing it already has or did not find', () => {
@@ -207,13 +208,31 @@ describe('readDetails', () => {
       aging: { ...answer.aging, source: 'none' },
       value: { ...answer.value, confidence: 'unknown' },
     }
-    expect(readDetails(known, answer, 'EUR')).toMatchObject({ suggestions: [], grapesSource: null })
-    expect(readDetails(draft, { ...none, grapes: { grapes: [], confidence: 'unknown', sourceUrl: null } }, 'EUR')).toEqual({
+    expect(readDetails(known, saved, answer, 'EUR')).toMatchObject({ suggestions: [], grapesSource: null })
+    expect(readDetails(draft, saved, { ...none, grapes: { grapes: [], confidence: 'unknown', sourceUrl: null } }, 'EUR')).toEqual({
       suggestions: [],
       grapesSource: null,
+      grapesTypical: false,
       aging: null,
       value: null,
     })
+  })
+
+  it('flags a typical blend', () => {
+    const typical = { ...answer, grapes: { ...answer.grapes, confidence: 'typical-blend' as const } }
+    expect(readDetails(draft, saved, typical, 'EUR').grapesTypical).toBe(true)
+    expect(readDetails(draft, saved, answer, 'EUR').grapesTypical).toBe(false)
+  })
+
+  it('leaves out a window and value the wine already has', () => {
+    const found = readDetails(draft, saved, answer, 'EUR')
+    const same = { ...found.aging!, value: found.value!.amount }
+    expect(readDetails(draft, same, answer, 'EUR')).toMatchObject({ aging: null, value: null })
+  })
+
+  it('leaves out a window with nothing to add', () => {
+    const empty = { ...answer.aging, source: 'typical' as const, drinkFrom: null, peakFrom: null, peakUntil: null, drinkUntil: null, servingMinC: null, servingMaxC: null, decantMinutes: null }
+    expect(readDetails(draft, saved, { ...answer, aging: empty }, 'EUR').aging).toBeNull()
   })
 })
 

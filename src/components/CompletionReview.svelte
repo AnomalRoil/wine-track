@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { acceptPending, active, edit, formatValue, pendingCount, setStatus, type ReviewField, type Suggestion } from '../lib/review'
   import { WINE_COLORS } from '../lib/types'
@@ -8,12 +9,15 @@
     suggestions,
     disabled = false,
     bulk = true,
+    note,
     onchange,
   }: {
     suggestions: Suggestion[]
     disabled?: boolean
     /** Shows the accept and reject line actions. */
     bulk?: boolean
+    /** Shown under a suggestion's value. */
+    note?: Snippet<[Suggestion]>
     onchange: (next: Suggestion[]) => void
   } = $props()
 
@@ -99,6 +103,7 @@
           <span class="value">{shown(s)}</span>
         {/if}
         <span class="source">{origin(s)}</span>
+        {@render note?.(s)}
       </div>
       <div class="buttons">
         {#if isEditing(s)}
