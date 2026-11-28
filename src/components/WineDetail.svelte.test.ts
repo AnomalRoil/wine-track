@@ -316,6 +316,20 @@ it('saves the other changes once an unreadable first picture is discarded', asyn
   expect(vi.mocked(db.putWine).mock.calls[0][1]).toBeNull()
 })
 
+it('locks the form while a save waits for the picture', async () => {
+  let resized!: (blob: Blob) => void
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+
+  await fireEvent.click(button('Save'))
+  expect(name().matches(':disabled')).toBe(true)
+  resized(new Blob(['first'], { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+})
+
 it('lets an unexpected save error through', async () => {
   const listeners = process.listeners('unhandledRejection')
   process.removeAllListeners('unhandledRejection')
