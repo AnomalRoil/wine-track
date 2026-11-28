@@ -208,6 +208,7 @@ export function cleanAging(a: Aging): Aging {
 /**
  * Fills `current` with every value a lookup found, keeping what it did not find.
  * A found window replaces the current one whole, so its source never covers years it did not state.
+ * The result is cleaned, so a one-sided temperature never inverts the range.
  */
 export function mergeAging(current: Aging, found: Aging): Aging {
   const merged = { ...current }
@@ -216,7 +217,7 @@ export function mergeAging(current: Aging, found: Aging): Aging {
   for (const key of Object.keys(NO_AGING) as (keyof Aging)[]) {
     if (window.includes(key) ? takeWindow : found[key] !== null) Object.assign(merged, { [key]: found[key] })
   }
-  return merged
+  return cleanAging(merged)
 }
 
 /** Last year worth drinking, for ordering wines within a phase; Infinity when open-ended. */

@@ -301,6 +301,11 @@ describe('acceptedPatch', () => {
     })
   })
 
+  it('keeps the serving range ordered when only one bound is found', () => {
+    const saved = makeWine({ servingMinC: 16, servingMaxC: 18 })
+    expect(acceptedPatch(saved, { aging: { ...NO_AGING, servingMaxC: 12 }, value: null }, '2026-11-28')).toMatchObject({ servingMinC: 12, servingMaxC: 16 })
+  })
+
   it('changes nothing when nothing was accepted', () => {
     expect(acceptedPatch(wine, { aging: null, value: null }, '2026-11-28')).toEqual({})
   })

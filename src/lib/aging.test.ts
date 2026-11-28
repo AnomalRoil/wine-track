@@ -237,14 +237,19 @@ describe('mergeAging', () => {
 
   it("takes the lookup's source and keeps the current one when the lookup has none", () => {
     const current: Aging = { ...full, windowSource: { kind: 'user', url: null } }
-    const source = { kind: 'critic', url: 'https://critic.example' } as const
+    const source = { kind: 'critic', url: 'https://critic.example/' } as const
     expect(mergeAging(current, { ...NO_AGING, drinkFrom: 2025, windowSource: source }).windowSource).toEqual(source)
     expect(mergeAging(current, { ...NO_AGING, servingMinC: 12 }).windowSource).toEqual(current.windowSource)
   })
 
+  it('keeps the serving range ordered when only one bound is found', () => {
+    const current: Aging = { ...NO_AGING, servingMinC: 16, servingMaxC: 18 }
+    expect(mergeAging(current, { ...NO_AGING, servingMaxC: 12 })).toMatchObject({ servingMinC: 12, servingMaxC: 16 })
+  })
+
   it('replaces the whole window with a found one, so its source covers only the years it stated', () => {
     const current: Aging = { ...win(2025, 2028, 2032, 2040), windowSource: { kind: 'user', url: null } }
-    const source = { kind: 'critic', url: 'https://critic.example' } as const
+    const source = { kind: 'critic', url: 'https://critic.example/' } as const
     expect(mergeAging(current, { ...NO_AGING, drinkUntil: 2050, windowSource: source })).toEqual({
       ...win(null, null, null, 2050),
       windowSource: source,
