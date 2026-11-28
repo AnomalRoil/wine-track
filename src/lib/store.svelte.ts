@@ -141,8 +141,8 @@ export interface PhotoChange {
 /**
  * Changes a wine, applying `patch` to the wine as the previous writes left it, and `picture`
  * in the same write, deleting the photo it replaces. False when the wine is gone, when a
- * restore ran since `since`, a storeGeneration() read when an editor opened, or when the
- * wine's photo is no longer the one `picture` replaces.
+ * restore ran since `since`, a storeGeneration() read when an editor opened, when the
+ * wine's photo is no longer the one `picture` replaces, or when the write fails.
  */
 export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation, picture?: PhotoChange): Promise<boolean> {
   return writes(async () => {
@@ -153,7 +153,11 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
     const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoId: picture.photo?.id ?? null }) }
     // An edit of the grapes alone must not leave shares of grapes it removed.
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
-    await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
+    try {
+      await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
+    } catch {
+      return false
+    }
     store.wines[i] = wine
     return true
   })

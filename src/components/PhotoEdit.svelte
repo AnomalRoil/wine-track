@@ -14,12 +14,12 @@
   let photo = $state.raw<Photo | null | undefined>(undefined)
   let url = $state<string | null>(null)
   let failed = $state(false)
-  let task: Promise<void> | null = null
+  /** The photo being resized, resolving to false when it failed and is still the latest choice. */
+  let task: Promise<boolean> | null = null
   // Bumped by every choice and on close, so a photo still resizing then is dropped.
   let picks = 0
 
   const shown = $derived(photo === undefined ? hasPhoto : photo !== null)
-  const preview = $derived(photo === undefined ? storedUrl : url)
 
   function choose(next: Photo | null) {
     if (url) URL.revokeObjectURL(url)
@@ -34,15 +34,24 @@
     if (!file) return
     const current = ++picks
     failed = false
-    task = (async () => {
-      try {
-        const blob = await processPhoto(file)
-        const next = { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
-        if (current === picks) choose(next)
-      } catch {
-        if (current === picks) failed = true
-      }
-    })()
+    const pending = resize(file, current)
+    task = pending
+    void pending.then(() => {
+      if (task === pending) task = null
+    })
+  }
+
+  async function resize(file: File, current: number): Promise<boolean> {
+    try {
+      const blob = await processPhoto(file)
+      const next = { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
+      if (current === picks) choose(next)
+      return true
+    } catch {
+      if (current !== picks) return true
+      failed = true
+      return false
+    }
   }
 
   function remove() {
@@ -51,9 +60,17 @@
     choose(null)
   }
 
-  /** The picture to save once a photo being resized is ready: undefined when unchanged, null when removed. */
+  /** The preview to show: the stored picture, the one chosen, or null once removed. */
+  export function preview(): string | null {
+    return shown ? (photo === undefined ? storedUrl : url) : null
+  }
+
+  /**
+   * The picture to save once a photo being resized is ready: undefined when unchanged, null
+   * when removed. Throws when that photo fails, so the save stops while the error shows.
+   */
   export async function change(): Promise<Photo | null | undefined> {
-    for (let awaited = null; awaited !== task; ) await (awaited = task)
+    while (task) if (!(await task)) throw new Error('picture unreadable')
     return photo
   }
 
@@ -63,8 +80,11 @@
   })
 </script>
 
-{#if preview && shown}<img class="preview" src={preview} alt="" />{/if}
 <div class="row photo-actions">
+  <label class="button">
+    <Icon name="camera" size={20} />{t('form.takePhoto')}
+    <input type="file" accept="image/*" capture="environment" {disabled} onchange={pick} />
+  </label>
   <label class="button">
     <Icon name="image" size={20} />{shown ? t('form.changePhoto') : t('form.addPhoto')}
     <input type="file" accept="image/*" {disabled} onchange={pick} />
@@ -76,14 +96,8 @@
 {#if failed}<p class="error">{t('form.photoFailed')}</p>{/if}
 
 <style>
-  .preview {
-    max-width: 40%;
-    border-radius: 10px;
-    display: block;
-    margin: 0 auto;
-  }
-
   .photo-actions {
+    flex-wrap: wrap;
     justify-content: center;
     align-items: center;
     gap: 1rem;

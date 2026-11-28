@@ -162,6 +162,9 @@
       if (current !== session) return
       const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
       saved = await patchWine(wine.id, () => fields, since, picture)
+    } catch {
+      // The picture could not be read; PhotoEdit shows why and the form stays open.
+      return
     } finally {
       saving = false
     }
@@ -220,7 +223,7 @@
 {#if !wine}
   <p class="muted">…</p>
 {:else if editing}
-  <WineForm bind:draft title={t('form.editWine')} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+  <WineForm bind:draft title={t('form.editWine')} photoUrl={photoEdit ? photoEdit.preview() : photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
     {#snippet photoNote()}
       <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
     {/snippet}

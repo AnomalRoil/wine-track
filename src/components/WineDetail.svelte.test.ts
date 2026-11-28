@@ -233,3 +233,30 @@ it('locks the picture while a save waits for it', async () => {
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
   expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('first')
 })
+
+it('stops the save and shows why when the picture it waits for cannot be read', async () => {
+  let fail!: () => void
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((_, reject) => (fail = () => reject(new Error('decode')))))
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+
+  await fireEvent.click(button('Save'))
+  fail()
+
+  expect(await screen.findByText('The picture could not be read. Try another one.')).toBeTruthy()
+  expect(screen.getByLabelText('Wine name')).toBeTruthy()
+  expect(db.putWine).not.toHaveBeenCalled()
+})
+
+it('keeps the form and the chosen picture when the write fails', async () => {
+  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('Change picture')
+
+  await fireEvent.click(button('Save'))
+
+  expect(await screen.findByText('Something changed in the meantime. Check and try again.')).toBeTruthy()
+  expect(screen.getByText('Change picture')).toBeTruthy()
+  expect(store.wines[0].photoId).toBeNull()
+})
