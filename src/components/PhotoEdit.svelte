@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { t } from '../lib/i18n.svelte'
+  import { makeThumb, processPhoto } from '../lib/photo'
+  import type { Photo } from '../lib/types'
+  import Icon from './Icon.svelte'
+
+  let { hasPhoto, url: storedUrl }: { hasPhoto: boolean; url: string | null } = $props()
+
+  /** The picture chosen: undefined while the stored one stays, null once removed. */
+  let photo = $state<Photo | null | undefined>(undefined)
+  let url = $state<string | null>(null)
+  let failed = $state(false)
+  let task: Promise<void> | null = null
+  // Bumped by every choice and on close, so a photo still resizing then is dropped.
+  let picks = 0
+
+  const shown = $derived(photo === undefined ? hasPhoto : photo !== null)
+  const preview = $derived(photo === undefined ? storedUrl : url)
+
+  function choose(next: Photo | null) {
+    if (url) URL.revokeObjectURL(url)
+    url = next && URL.createObjectURL(next.blob)
+    photo = next
+  }
+
+  function pick(e: Event) {
+    const input = e.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    const current = ++picks
+    failed = false
+    task = (async () => {
+      try {
+        const blob = await processPhoto(file)
+        const next = { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
+        if (current === picks) choose(next)
+      } catch {
+        if (current === picks) failed = true
+      }
+    })()
+  }
+
+  function remove() {
+    picks++
+    failed = false
+    choose(null)
+  }
+
+  /** The picture to save once a photo being resized is ready: undefined when unchanged, null when removed. */
+  export async function change(): Promise<Photo | null | undefined> {
+    await task
+    return photo
+  }
+
+  $effect(() => () => {
+    picks++
+    if (url) URL.revokeObjectURL(url)
+  })
+</script>
+
+{#if preview && shown}<img class="preview" src={preview} alt="" />{/if}
+<div class="row photo-actions">
+  <label class="button">
+    <Icon name="image" size={20} />{shown ? t('form.changePhoto') : t('form.addPhoto')}
+    <input type="file" accept="image/*" onchange={pick} />
+  </label>
+  {#if shown}
+    <button type="button" class="link" onclick={remove}>{t('form.removePhoto')}</button>
+  {/if}
+</div>
+{#if failed}<p class="error">{t('form.photoFailed')}</p>{/if}
+
+<style>
+  .preview {
+    max-width: 40%;
+    border-radius: 10px;
+    display: block;
+    margin: 0 auto;
+  }
+
+  .photo-actions {
+    justify-content: center;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.75rem;
+  }
+</style>

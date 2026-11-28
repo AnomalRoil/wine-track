@@ -87,6 +87,10 @@ export const en = {
   'form.cancel': 'Cancel',
   'form.remove': 'Remove {value}',
   'form.stale': 'Something changed in the meantime. Check and try again.',
+  'form.addPhoto': 'Add picture',
+  'form.changePhoto': 'Change picture',
+  'form.removePhoto': 'Remove picture',
+  'form.photoFailed': 'The picture could not be read. Try another one.',
 
   'detail.drinkBy': 'Drink before',
   'detail.tasteAgain': 'Taste again on',
@@ -323,6 +327,10 @@ export const fr: Messages<typeof en> = {
   'form.cancel': 'Annuler',
   'form.remove': 'Retirer {value}',
   'form.stale': 'Quelque chose a changé entre-temps. Vérifiez et réessayez.',
+  'form.addPhoto': 'Ajouter une photo',
+  'form.changePhoto': 'Changer la photo',
+  'form.removePhoto': 'Retirer la photo',
+  'form.photoFailed': 'Photo illisible. Essayez-en une autre.',
 
   'detail.drinkBy': 'À boire avant',
   'detail.tasteAgain': 'Regoûter le',
@@ -561,6 +569,10 @@ export const de: Messages<typeof en> = {
   'form.cancel': 'Abbrechen',
   'form.remove': '{value} entfernen',
   'form.stale': 'Inzwischen hat sich etwas geändert. Bitte prüfen Sie und versuchen Sie es erneut.',
+  'form.addPhoto': 'Foto hinzufügen',
+  'form.changePhoto': 'Foto ändern',
+  'form.removePhoto': 'Foto entfernen',
+  'form.photoFailed': 'Das Foto ist nicht lesbar. Versuchen Sie ein anderes.',
 
   'detail.drinkBy': 'Trinken vor',
   'detail.tasteAgain': 'Erneut verkosten am',

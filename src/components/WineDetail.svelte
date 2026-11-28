@@ -47,6 +47,7 @@
   import TastingForm from './TastingForm.svelte'
   import TastingSummary from './TastingSummary.svelte'
   import ValuePanel from './ValuePanel.svelte'
+  import PhotoEdit from './PhotoEdit.svelte'
   import WineForm from './WineForm.svelte'
 
   let {
@@ -76,6 +77,9 @@
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */
   let opened = emptyDraft()
   let photoUrl = $state<string | null>(null)
+  let photoEdit = $state<PhotoEdit>()
+  /** The photo the editor replaces, as the wine had it when the editor opened or rebased. */
+  let openedPhotoId: string | null = null
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
@@ -135,6 +139,7 @@
     if (!wine) return
     opened = editable(wine)
     draft = editable(wine)
+    openedPhotoId = wine.photoId
     since = storeGeneration()
     session++
     stale = false
@@ -153,7 +158,10 @@
     saving = true
     let saved: boolean
     try {
-      saved = await patchWine(wine.id, () => fields, since)
+      const photo = await photoEdit?.change()
+      if (current !== session) return
+      const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
+      saved = await patchWine(wine.id, () => fields, since, picture)
     } finally {
       saving = false
     }
@@ -168,6 +176,7 @@
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
     opened = editable(wine)
+    openedPhotoId = wine.photoId
     draft = { ...editable(wine), ...kept }
   }
 
@@ -211,7 +220,10 @@
 {#if !wine}
   <p class="muted">…</p>
 {:else if editing}
-  <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+  <WineForm bind:draft title={t('form.editWine')} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+    {#snippet photoNote()}
+      <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
+    {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}
     {/snippet}

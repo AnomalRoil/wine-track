@@ -8,6 +8,11 @@ import { makeTasting, makeWine } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
+vi.mock('../lib/photo', async (original) => ({
+  ...(await original<typeof import('../lib/photo')>()),
+  processPhoto: vi.fn(async () => new Blob(['resized'], { type: 'image/jpeg' })),
+  makeThumb: vi.fn(async () => new Blob(['thumb'], { type: 'image/jpeg' })),
+}))
 
 /** Holds each wine write until the test releases it. */
 let pending: (() => void)[] = []
@@ -18,7 +23,10 @@ beforeEach(() => {
   pending = []
   vi.mocked(db.putWine).mockImplementation(() => new Promise<void>((resolve) => pending.push(resolve)))
   vi.mocked(db.getLwin).mockResolvedValue(undefined)
+  vi.mocked(db.getPhoto).mockResolvedValue(undefined)
   settings.locale = 'en'
+  URL.createObjectURL = () => 'blob:photo'
+  URL.revokeObjectURL = () => {}
   Object.assign(store, { wines: [makeWine()], tastings: [], cellars: [home], movements: [], racks: [], placements: [], restoring: false })
 })
 
@@ -156,4 +164,52 @@ it('shows the appellation before the region and saves an edited one', async () =
 
   await vi.waitFor(() => expect(store.wines[0].appellation).toBe('Saint-Julien'))
   expect(store.wines[0].region).toBe('Bordeaux')
+})
+
+const pickPhoto = (input: HTMLInputElement) =>
+  fireEvent.change(input, { target: { files: [new File(['label'], 'label.jpg', { type: 'image/jpeg' })] } })
+const photoInput = (label: string) => screen.getByText(label).querySelector<HTMLInputElement>('input[type=file]')!
+
+it('adds a picture to a wine without one on save', async () => {
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  expect(await screen.findByText('Change picture')).toBeTruthy()
+  expect(db.putWine).not.toHaveBeenCalled()
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+  const [wine, photo, , replaced] = vi.mocked(db.putWine).mock.calls[0]
+  expect(photo).toMatchObject({ id: wine.photoId })
+  expect(await photo!.blob.text()).toBe('resized')
+  expect(replaced).toBeNull()
+  expect(store.wines[0].photoId).toBe(photo!.id)
+})
+
+it('leaves the stored picture alone when the edit is cancelled', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await openEditor()
+  await pickPhoto(photoInput('Change picture'))
+  await fireEvent.click(button('Remove picture'))
+  expect(screen.getByText('Add picture')).toBeTruthy()
+
+  await fireEvent.click(button('Cancel'))
+
+  expect(db.putWine).not.toHaveBeenCalled()
+  expect(store.wines[0].photoId).toBe('old')
+})
+
+it('removes the stored picture on save', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await openEditor()
+  await fireEvent.click(button('Remove picture'))
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
+  expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([null, [], 'old'])
 })
