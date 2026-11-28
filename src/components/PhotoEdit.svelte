@@ -7,7 +7,7 @@
   let { hasPhoto, url: storedUrl }: { hasPhoto: boolean; url: string | null } = $props()
 
   /** The picture chosen: undefined while the stored one stays, null once removed. */
-  let photo = $state<Photo | null | undefined>(undefined)
+  let photo = $state.raw<Photo | null | undefined>(undefined)
   let url = $state<string | null>(null)
   let failed = $state(false)
   let task: Promise<void> | null = null

@@ -183,6 +183,8 @@ it('adds a picture to a wine without one on save', async () => {
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
   const [wine, photo, , replaced] = vi.mocked(db.putWine).mock.calls[0]
   expect(photo).toMatchObject({ id: wine.photoId })
+  // IndexedDB rejects reactive proxies.
+  expect(() => structuredClone(photo)).not.toThrow()
   expect(await photo!.blob.text()).toBe('resized')
   expect(replaced).toBeNull()
   expect(store.wines[0].photoId).toBe(photo!.id)
