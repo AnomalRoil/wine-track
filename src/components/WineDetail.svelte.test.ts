@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { parseImport } from '../lib/csvImport'
 import * as db from '../lib/db'
+import { processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { applyImport, restore, store } from '../lib/store.svelte'
 import { makeTasting, makeWine } from '../lib/testing'
@@ -214,4 +215,21 @@ it('removes the stored picture on save', async () => {
 
   await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
   expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([null, [], 'old'])
+})
+
+it('locks the picture while a save waits for it', async () => {
+  let resized!: (blob: Blob) => void
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
+  await openEditor()
+  const input = photoInput('Add picture')
+  await pickPhoto(input)
+
+  await fireEvent.click(button('Save'))
+  expect(input.disabled).toBe(true)
+  resized(new Blob(['first'], { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+  expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('first')
 })

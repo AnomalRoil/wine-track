@@ -4,7 +4,11 @@
   import type { Photo } from '../lib/types'
   import Icon from './Icon.svelte'
 
-  let { hasPhoto, url: storedUrl }: { hasPhoto: boolean; url: string | null } = $props()
+  let {
+    hasPhoto,
+    url: storedUrl,
+    disabled = false,
+  }: { hasPhoto: boolean; url: string | null; disabled?: boolean } = $props()
 
   /** The picture chosen: undefined while the stored one stays, null once removed. */
   let photo = $state.raw<Photo | null | undefined>(undefined)
@@ -49,7 +53,7 @@
 
   /** The picture to save once a photo being resized is ready: undefined when unchanged, null when removed. */
   export async function change(): Promise<Photo | null | undefined> {
-    await task
+    for (let awaited = null; awaited !== task; ) await (awaited = task)
     return photo
   }
 
@@ -63,10 +67,10 @@
 <div class="row photo-actions">
   <label class="button">
     <Icon name="image" size={20} />{shown ? t('form.changePhoto') : t('form.addPhoto')}
-    <input type="file" accept="image/*" onchange={pick} />
+    <input type="file" accept="image/*" {disabled} onchange={pick} />
   </label>
   {#if shown}
-    <button type="button" class="link" onclick={remove}>{t('form.removePhoto')}</button>
+    <button type="button" class="link" {disabled} onclick={remove}>{t('form.removePhoto')}</button>
   {/if}
 </div>
 {#if failed}<p class="error">{t('form.photoFailed')}</p>{/if}

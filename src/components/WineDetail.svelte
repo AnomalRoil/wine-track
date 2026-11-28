@@ -222,7 +222,7 @@
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
     {#snippet photoNote()}
-      <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
+      <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}

@@ -112,9 +112,10 @@ async function readData(tx: IDBTransaction): Promise<Data> {
 export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = [], replacedPhotoId: string | null = null): Promise<void> {
   const d = await openDb()
   const tx = d.transaction(['wines', 'photos', 'movements'], 'readwrite')
-  tx.objectStore('wines').put(wine)
-  if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
+  // The photo first: a put that throws then leaves nothing queued for the transaction to commit.
   if (photo) tx.objectStore('photos').put(photo)
+  if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
+  tx.objectStore('wines').put(wine)
   for (const m of movements) tx.objectStore('movements').put(m)
   await done(tx)
 }
