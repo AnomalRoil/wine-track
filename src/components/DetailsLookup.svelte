@@ -26,8 +26,6 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   let review = $state.raw<Suggestion[]>([])
   /** The draft when the answer landed, which a field goes back to when its suggestion is rejected. */
   let base: WineDraft | null = null
-  let grapesSource = $state<string | null>(null)
-  let grapesTypical = $state(false)
   let aging = $state.raw<{ found: Aging; status: SuggestionStatus } | null>(null)
   let value = $state.raw<{ found: ValueFound; status: SuggestionStatus } | null>(null)
 
@@ -46,8 +44,6 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
       note = null
       review = []
       base = null
-      grapesSource = null
-      grapesTypical = false
       aging = null
       value = null
     }
@@ -80,10 +76,6 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
     if (result.ok) {
       const details = readDetails(now, saved, result.data, settings.currency)
       found = merge(details.suggestions, found)
-      if (details.suggestions.some((s) => s.field === 'grapes') || !kept.some((s) => s.field === 'grapes' && s.source === 'claude')) {
-        grapesSource = details.grapesSource
-        grapesTypical = details.grapesTypical
-      }
       note = t(found.length > 0 || details.aging || details.value ? 'details.found' : 'details.notFound')
       aging = refreshed(aging, details.aging)
       value = refreshed(value, details.value)
@@ -157,10 +149,10 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
     {#if review.length > 0}
       <CompletionReview suggestions={review} {disabled} bulk={false} onchange={setReview}>
         {#snippet note(s)}
-          {#if s.field === 'grapes' && s.source === 'claude'}
-            {#if grapesTypical}<span class="note">{t('form.lookupTypical')}</span>{/if}
-            {#if grapesSource}
-              <a class="note" href={grapesSource} target="_blank" rel="noopener noreferrer">{t('form.lookupSource', { site: sourceHost(grapesSource) ?? '' })}</a>
+          {#if s.field === 'grapes'}
+            {#if s.typical}<span class="note">{t('form.lookupTypical')}</span>{/if}
+            {#if s.sourceUrl}
+              <a class="note" href={s.sourceUrl} target="_blank" rel="noopener noreferrer">{t('form.lookupSource', { site: sourceHost(s.sourceUrl) ?? '' })}</a>
             {/if}
           {/if}
         {/snippet}

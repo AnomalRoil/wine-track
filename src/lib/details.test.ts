@@ -133,8 +133,7 @@ describe('readDetails', () => {
       ['appellation', 'Saint-Estèphe', 'claude', 'pending'],
       ['country', 'France', 'claude', 'pending'],
     ])
-    expect(found.suggestions[0]).toMatchObject({ grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 } })
-    expect(found.grapesSource).toBe('https://montrose.example/2016')
+    expect(found.suggestions[0]).toMatchObject({ grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 }, sourceUrl: 'https://montrose.example/2016', typical: false })
     expect(found.aging).toMatchObject({ drinkFrom: 2026, drinkUntil: 2055, windowSource: { kind: 'critic', url: 'https://critic.example/montrose' } })
     expect(found.value).toEqual({ amount: 145.46, confidence: 'listed-price', sourceUrl: 'https://shop.example/montrose-2016' })
   })
@@ -142,8 +141,12 @@ describe('readDetails', () => {
   it('proposes the shares a source states for the grapes already listed', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'] }
     const found = readDetails(listed, saved, answer, 'EUR')
-    expect(found.suggestions[0]).toMatchObject({ field: 'grapes', value: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 } })
-    expect(found.grapesSource).toBe('https://montrose.example/2016')
+    expect(found.suggestions[0]).toMatchObject({
+      field: 'grapes',
+      value: ['Cabernet Sauvignon', 'Merlot'],
+      grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 },
+      sourceUrl: 'https://montrose.example/2016',
+    })
   })
 
   it('keeps the shares the user entered for grapes the source gives none', () => {
@@ -208,11 +211,9 @@ describe('readDetails', () => {
       aging: { ...answer.aging, source: 'none' },
       value: { ...answer.value, confidence: 'unknown' },
     }
-    expect(readDetails(known, saved, answer, 'EUR')).toMatchObject({ suggestions: [], grapesSource: null })
+    expect(readDetails(known, saved, answer, 'EUR')).toMatchObject({ suggestions: [] })
     expect(readDetails(draft, saved, { ...none, grapes: { grapes: [], confidence: 'unknown', sourceUrl: null } }, 'EUR')).toEqual({
       suggestions: [],
-      grapesSource: null,
-      grapesTypical: false,
       aging: null,
       value: null,
     })
@@ -220,8 +221,8 @@ describe('readDetails', () => {
 
   it('flags a typical blend', () => {
     const typical = { ...answer, grapes: { ...answer.grapes, confidence: 'typical-blend' as const } }
-    expect(readDetails(draft, saved, typical, 'EUR').grapesTypical).toBe(true)
-    expect(readDetails(draft, saved, answer, 'EUR').grapesTypical).toBe(false)
+    expect(readDetails(draft, saved, typical, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', typical: true })
+    expect(readDetails(draft, saved, answer, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', typical: false })
   })
 
   it('leaves out a window and value the wine already has', () => {

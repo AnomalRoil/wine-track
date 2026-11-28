@@ -337,3 +337,19 @@ it('drops an answer once the appellation is corrected', async () => {
 
   expect(screen.queryByRole('button', { name: 'Accept Region' })).toBeNull()
 })
+
+it('keeps the note of accepted grapes when a second lookup finds others', async () => {
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: null }], confidence: 'typical-blend', sourceUrl: null } })
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Grapes' }))
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Pinot Noir', percent: 100 }], confidence: 'printed-source', sourceUrl: 'https://pinot.example/py' } })
+  await ask()
+  respond!()
+  await vi.waitFor(() => expect(button('Look up details online').disabled).toBe(false))
+
+  const row = button('Reject Grapes').closest('.field')!
+  expect(row.textContent).toContain('Gamay')
+  expect(row.textContent).toContain('Typical blend for this appellation — not confirmed for this wine.')
+  expect(row.textContent).not.toContain('pinot.example')
+})

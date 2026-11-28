@@ -10,10 +10,13 @@ export type ReviewField = (typeof REVIEW_FIELDS)[number]
 export type SuggestionSource = 'claude' | 'lwin'
 export type SuggestionStatus = 'pending' | 'accepted' | 'rejected'
 
-/** A value a completion proposes for one field of an imported row; grapes may carry the shares the user typed. */
+/**
+ * A value a completion proposes for one field of an imported row. Grapes may carry the shares
+ * the user typed, the page that states them, and whether they are only the appellation's usual blend.
+ */
 export type Suggestion = {
   [F in ReviewField]: { field: F; value: WineDraft[F]; source: SuggestionSource; status: SuggestionStatus; edited: boolean } & (F extends 'grapes'
-    ? { grapeShares?: GrapeShares }
+    ? { grapeShares?: GrapeShares; sourceUrl?: string | null; typical?: boolean }
     : unknown)
 }[ReviewField]
 

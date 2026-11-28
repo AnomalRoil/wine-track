@@ -15,10 +15,6 @@ export interface ValueFound {
 /** What a details lookup proposes for a wine; every part waits for the user's review. */
 export interface DetailsFound {
   suggestions: Suggestion[]
-  /** The page that states the suggested grapes, or null. */
-  grapesSource: string | null
-  /** The suggested grapes are the appellation's usual blend, not confirmed for this wine. */
-  grapesTypical: boolean
   aging: Aging | null
   value: ValueFound | null
 }
@@ -56,19 +52,17 @@ export function readDetails(draft: WineDraft, saved: Saved, data: DetailsLookup,
   if (appellation && !sameText(appellation, region)) completed.appellation = appellation
   completed.country = data.country?.trim() || draft.country
   if (data.color !== 'unknown') completed.color = data.color
-  const list = suggestions(draft, completed, 'claude').map((s) => (s.field === 'grapes' ? { ...s, grapeShares: completed.grapeShares } : s))
+  const about = { grapeShares: completed.grapeShares, sourceUrl: grapes.sourceUrl, typical }
+  const list = suggestions(draft, completed, 'claude').map((s) => (s.field === 'grapes' ? { ...s, ...about } : s))
   // Shares a source states for the grapes already listed are worth a suggestion too.
   if (!list.some((s) => s.field === 'grapes') && !sameShares(completed.grapeShares, draft.grapeShares)) {
-    list.unshift({ field: 'grapes', value: completed.grapes, grapeShares: completed.grapeShares, source: 'claude', status: 'pending', edited: false })
+    list.unshift({ field: 'grapes', value: completed.grapes, ...about, source: 'claude', status: 'pending', edited: false })
   }
   // The taste profile is left to the drinking-window lookup, whose editor shows it.
   const aging = foundAging({ ...data.aging, profile: null })
   const value = readValue(data.value, currency)
-  const grapesShown = list.some((s) => s.field === 'grapes')
   return {
     suggestions: list,
-    grapesSource: grapesShown ? grapes.sourceUrl : null,
-    grapesTypical: grapesShown && typical,
     aging: aging && changesAging(saved, aging) ? aging : null,
     value: value && value.amount !== saved.value ? value : null,
   }
