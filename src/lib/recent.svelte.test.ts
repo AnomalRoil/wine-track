@@ -1,11 +1,23 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const KEY = 'wine-track:recent'
+
+// Each import adds a storage listener; drop them so earlier tests' modules stay out of later ones.
+const listeners: EventListenerOrEventListenerObject[] = []
+const addEventListener = window.addEventListener.bind(window)
 
 beforeEach(() => {
   localStorage.clear()
   vi.resetModules()
   vi.restoreAllMocks()
+  vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject) => {
+    if (type === 'storage') listeners.push(listener)
+    addEventListener(type, listener)
+  })
+})
+
+afterEach(() => {
+  for (const l of listeners.splice(0)) window.removeEventListener('storage', l)
 })
 
 it('loads the stored touches and saves new ones', async () => {
@@ -53,6 +65,26 @@ it('follows touches from another tab', async () => {
   window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify({ other: 3 }) }))
   window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated', newValue: JSON.stringify({ x: 1 }) }))
   expect(recent.touches).toEqual({ other: 3 })
+})
+
+it('saves back a touch another tab overwrote', async () => {
+  const { touchWines } = await import('./recent.svelte')
+  vi.spyOn(Date, 'now').mockReturnValue(5)
+  touchWines('a')
+  // The other tab read the store before 'a' was saved.
+  localStorage.setItem(KEY, JSON.stringify({ b: 6 }))
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify({ b: 6 }) }))
+  const reloaded = await reimport()
+  expect(reloaded.recent.touches).toEqual({ a: 5, b: 6 })
+})
+
+it('does not write back a value that adds nothing', async () => {
+  const { recent } = await import('./recent.svelte')
+  recent.touches = { a: 1 }
+  const setItem = vi.spyOn(Storage.prototype, 'setItem')
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: JSON.stringify({ b: 2, a: 1 }) }))
+  expect(setItem).not.toHaveBeenCalled()
+  expect(recent.touches).toEqual({ a: 1, b: 2 })
 })
 
 async function reimport() {
