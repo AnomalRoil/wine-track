@@ -4,11 +4,15 @@ import { parseImport } from '../lib/csvImport'
 import * as db from '../lib/db'
 import { processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
-import { applyImport, restore, store } from '../lib/store.svelte'
+import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { makeTasting, makeWine } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
+vi.mock('../lib/store.svelte', async (original) => {
+  const store = await original<typeof import('../lib/store.svelte')>()
+  return { ...store, patchWine: vi.fn(store.patchWine) }
+})
 vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
   processPhoto: vi.fn(async () => new Blob(['resized'], { type: 'image/jpeg' })),
@@ -310,4 +314,19 @@ it('saves the other changes once an unreadable first picture is discarded', asyn
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
   expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: null })
   expect(vi.mocked(db.putWine).mock.calls[0][1]).toBeNull()
+})
+
+it('lets an unexpected save error through', async () => {
+  const listeners = process.listeners('unhandledRejection')
+  process.removeAllListeners('unhandledRejection')
+  const unhandled = new Promise((resolve) => process.once('unhandledRejection', resolve))
+  try {
+    vi.mocked(patchWine).mockRejectedValueOnce(new Error('bug'))
+    await openEditor()
+    await fireEvent.click(button('Save'))
+    expect(await unhandled).toMatchObject({ message: 'bug' })
+  } finally {
+    for (const listener of listeners) process.on('unhandledRejection', listener)
+  }
+  expect(button('Save').disabled).toBe(false)
 })

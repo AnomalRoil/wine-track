@@ -38,7 +38,7 @@
     storeGeneration,
     tastingsFor,
   } from '../lib/store.svelte'
-  import type { Placement, Tasting, Wine } from '../lib/types'
+  import type { Photo, Placement, Tasting, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
@@ -155,17 +155,20 @@
   async function saveEdit() {
     if (!wine || saving || store.restoring) return
     const current = session
-    const fields = changedFields($state.snapshot(draft), opened)
     saving = true
     let saved: Patched
     try {
-      const photo = await photoEdit?.change()
-      if (current !== session) return
+      let photo: Photo | null | undefined
+      try {
+        photo = await photoEdit?.change()
+      } catch {
+        // The picture could not be read; PhotoEdit shows why and the form stays open.
+        return
+      }
+      if (current !== session || !wine) return
+      const fields = changedFields($state.snapshot(draft), opened)
       const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
       saved = await patchWine(wine.id, () => fields, since, picture)
-    } catch {
-      // The picture could not be read; PhotoEdit shows why and the form stays open.
-      return
     } finally {
       saving = false
     }
