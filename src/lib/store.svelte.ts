@@ -4,6 +4,7 @@ import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, w
 import { today } from './due'
 import { cleanShares } from './grapes'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
+import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
 import { serial } from './serial'
 import { normalizeTasting } from './tasting'
@@ -145,6 +146,7 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
     await db.putWine($state.snapshot(wine))
     store.wines[i] = wine
+    touchWines(id)
     return true
   })
 }
@@ -206,6 +208,7 @@ export function addToWine(id: string, photo: Photo | null, lwin: string | null, 
     }
     store.wines[i] = wine
     store.movements.push(...movements)
+    touchWines(id)
     return wine
   })
 }
@@ -285,6 +288,7 @@ async function recordMovements(movements: Movement[], freed: string[], placed: P
   if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
   await db.putMovements(movements, freed, placed)
   store.movements.push(...movements)
+  touchWines(...movements.map((m) => m.wineId))
   const gone = new Set([...freed, ...placed.map((p) => p.id)])
   if (gone.size > 0) store.placements = [...store.placements.filter((p) => !gone.has(p.id)), ...placed]
   await freeStalePlacements()
@@ -317,6 +321,7 @@ export function placeBottle(slot: Slot, wineId: string): Promise<boolean> {
   return writes(async () => {
     if (!canPlace(slot, wineId, store.racks, store.placements, stock)) return false
     await commitPlacements([place(slot, wineId)], [])
+    touchWines(wineId)
     return true
   })
 }

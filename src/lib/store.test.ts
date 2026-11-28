@@ -3,6 +3,7 @@ import { encodeBackup, parseBackup } from './backup'
 import { parseImport } from './csvImport'
 import * as db from './db'
 import { place } from './racks'
+import { recent } from './recent.svelte'
 import { emptySheet } from './tasting'
 import {
   addMovements,
@@ -242,6 +243,23 @@ it('refuses a resize that would drop a bottle placed while it waited', async () 
   expect([await placed, await resize]).toEqual([true, false])
   expect(store.racks).toEqual([rack])
   expect(store.placements).toHaveLength(1)
+})
+
+it('marks wines as recent when edited, stocked or placed, not when the write is refused', async () => {
+  store.wines = [makeWine({ id: 'a' }), makeWine({ id: 'b' }), makeWine({ id: 'c' }), makeWine({ id: 'd' })]
+  store.racks = [rack]
+  store.movements = [mv({ id: 'm0', wineId: 'c', quantity: 1, cellarId: 'home' })]
+  recent.touches = {}
+
+  const tasks = [
+    patchWine('a', () => ({ name: 'A' })),
+    addMovements([mv({ id: 'm1', wineId: 'b', cellarId: 'home' })]),
+    placeBottle({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'c'),
+    placeBottle({ rackId: 'r', layer: 0, row: 1, column: 0 }, 'd'),
+  ]
+  await release(...tasks)
+
+  expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c'])
 })
 
 it('adds to the wines of an import already committed instead of duplicating them', async () => {

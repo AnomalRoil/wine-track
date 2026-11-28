@@ -11,6 +11,8 @@
   import { cellarName, placementLabel, rackName, slotLabel, wineLabel } from '../lib/labels'
   import { pushEntry, skipStale } from '../lib/navigation'
   import { matchesPerLayer, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
+  import { byRecency } from '../lib/recent'
+  import { recent, touchWines } from '../lib/recent.svelte'
   import { averageBuyPrices, bottlesOf } from '../lib/stock'
   import {
     currentStock,
@@ -105,12 +107,15 @@
   const waiting = $derived(unplaced(currentStock(), store.racks, store.placements, cellarId))
   const waitingTotal = $derived([...waiting.values()].reduce((a, b) => a + b, 0))
   const placeable = $derived(
-    [...waiting]
-      .flatMap(([id, n]) => {
+    byRecency(
+      [...waiting].flatMap(([id, n]) => {
         const wine = wines.get(id)
         return wine ? [{ wine, n }] : []
-      })
-      .sort((a, b) => (a.wine.name || a.wine.producer).localeCompare(b.wine.name || b.wine.producer)),
+      }),
+      store.movements,
+      cellarId,
+      recent.touches,
+    ),
   )
 
   const highlight = $derived.by(() => {
@@ -175,6 +180,7 @@
   }
 
   function pick(wine: Wine) {
+    touchWines(wine.id)
     const slot = selected!
     selected = null
     return placeIn(slot, wine)
