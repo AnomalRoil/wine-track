@@ -589,3 +589,16 @@ it('gives movements stored before purchase places an empty place', async () => {
   expect(store.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
   expect(snapshot.data.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
 })
+
+it('gives racks stored before shift directions the shift that keeps their drawing', async () => {
+  const { shift: _, ...older } = { ...rack, layout: 'diamond' as const, rows: 4 }
+  const data = { wines: [makeWine()], tastings: [], cellars: [cellar('home')], movements: [], racks: [older], placements: [] } as unknown as db.Data
+  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(data))
+  vi.mocked(db.snapshot).mockResolvedValue({ data: structuredClone(data), photos: [] })
+
+  await release(restore(data, []))
+  const snapshot = await backupSnapshot()
+
+  expect(store.racks).toEqual([{ ...older, shift: 'left' }])
+  expect(snapshot.data.racks).toEqual([{ ...older, shift: 'left' }])
+})
