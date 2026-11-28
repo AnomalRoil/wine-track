@@ -92,12 +92,13 @@
   }
 
   // A pending lookup is dropped when the wine it asks about or its grapes change meanwhile,
-  // or when another request starts filling the draft.
+  // or when another request starts filling the draft or the caller starts saving it.
   let lookups = 0
   const asked = $derived(`${lookupKey(draft)}\n${blend}`)
   $effect(() => {
     void asked
     void busy
+    void saving
     return () => {
       lookups++
       lookingUp = false
