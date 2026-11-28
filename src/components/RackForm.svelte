@@ -4,7 +4,7 @@
   import { rackName } from '../lib/labels'
   import { MAX_COLUMNS, MAX_ROWS, outside, racksOf } from '../lib/racks'
   import { addRack, removeRack, store, updateRack } from '../lib/store.svelte'
-  import { RACK_LAYOUTS, type Rack } from '../lib/types'
+  import { RACK_LAYOUTS, RACK_SHIFTS, type Rack } from '../lib/types'
   import SlotBottle from './SlotBottle.svelte'
 
   /** Edits `rack`, or creates one in `cellarId` when it is null. */
@@ -22,6 +22,7 @@
             rows: 4,
             depth: 1,
             layout: 'lying',
+            shift: 'right',
             position: Math.max(-1, ...racksOf(store.racks, cellarId).map((r) => r.position)) + 1,
           },
     ),
@@ -119,6 +120,31 @@
     {/each}
   </div>
 
+  {#if draft.layout === 'diamond'}
+    <span class="label">{t('rack.shift')}</span>
+    <div class="layouts shifts" role="radiogroup" aria-label={t('rack.shift')}>
+      {#each RACK_SHIFTS as shift (shift)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={draft.shift === shift}
+          class="card layout"
+          class:active={draft.shift === shift}
+          onclick={() => (draft.shift = shift)}
+        >
+          <span class="stack {shift}">
+            {#each [['red', 'white'], ['rose', 'red', 'white']] as const as colors, i (i)}
+              <span class="sample">
+                {#each colors as color, j (j)}<span><SlotBottle {color} layout="diamond" /></span>{/each}
+              </span>
+            {/each}
+          </span>
+          {t(`rack.shift.${shift}`)}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   {#if stale}<p class="error">{t('form.stale')}</p>{/if}
 
   <div class="row actions">
@@ -194,6 +220,29 @@
 
   .sample.diamond > span:nth-child(2) {
     transform: translateY(-9px);
+  }
+
+  .shifts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    width: 64px;
+  }
+
+  .stack .sample {
+    height: 20px;
+  }
+
+  /* The upper row has one bottle less and sits in the gaps of the bottom row. */
+  .stack.right .sample:first-child {
+    padding-left: 10px;
+  }
+
+  .stack.left .sample:last-child {
+    padding-left: 10px;
   }
 
   .actions {

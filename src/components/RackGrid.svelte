@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
   import { rackName, slotLabel, wineLabel } from '../lib/labels'
-  import { matchesPerLayer, slotId, type Slot } from '../lib/racks'
+  import { isShifted, matchesPerLayer, slotId, type Slot } from '../lib/racks'
   import type { Placement, Rack, Wine } from '../lib/types'
   import Icon from './Icon.svelte'
   import SlotBottle from './SlotBottle.svelte'
@@ -71,7 +71,7 @@
   <div class="scroll">
     <div class="grid {rack.layout}" style:--columns={rack.columns}>
       {#each rows as row (row)}
-        <div class="line" class:shifted={rack.layout === 'diamond' && row % 2 === 1}>
+        <div class="line" class:shifted={isShifted(rack, row)}>
           <span class="axis">{String.fromCharCode(65 + row)}</span>
           {#each columns as column (column)}
             {@const c = cell(row, column)}
@@ -89,7 +89,7 @@
           {/each}
         </div>
       {/each}
-      <div class="line numbers">
+      <div class="line numbers" class:shifted={isShifted(rack, rack.rows - 1)}>
         <span class="axis"></span>
         {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
       </div>
@@ -146,7 +146,7 @@
     padding-left: calc(var(--slot) / 2);
   }
 
-  .grid.diamond .line:not(.shifted):not(.numbers) {
+  .grid.diamond .line:not(.shifted) {
     padding-right: calc(var(--slot) / 2);
   }
 
