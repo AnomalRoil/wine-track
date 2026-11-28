@@ -537,9 +537,8 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
   that gives one and use it as given: "producer", "merchant", "critic", then "typical" for the
   appellation and vintage; "none" when nothing reliable was found. drinkFrom: first year it is
   pleasant; peakFrom/peakUntil: its best years; drinkUntil: last year before it fades.
-  servingMinC/servingMaxC in °C; decantMinutes, 0 when it should not be decanted; profile axes
-  0 to 10: body, tannin, sweetness, acidity, fizz (0 unless sparkling). aging.sourceUrl: the page
-  that states the window.
+  servingMinC/servingMaxC in °C; decantMinutes, 0 when it should not be decanted; profile: null.
+  aging.sourceUrl: the page that states the window.
 - value: the current market price of one bottle of this wine and vintage in this size, in
   ${currency}: converted at today's rate when the source uses another currency. confidence:
   "listed-price" when merchants list this wine and vintage, "estimate" when derived from auction

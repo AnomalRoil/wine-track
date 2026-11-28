@@ -47,10 +47,18 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   completed.country = data.country?.trim() || draft.country
   if (data.color !== 'unknown') completed.color = data.color
   const list = suggestions(draft, completed, 'claude').map((s) => (s.field === 'grapes' ? { ...s, grapeShares: completed.grapeShares } : s))
+  // Shares a source states for the grapes already listed are worth a suggestion too.
+  const shares = (d: WineDraft) => JSON.stringify(Object.entries(d.grapeShares).sort())
+  const newShares = Object.keys(completed.grapeShares).length > 0 && shares(completed) !== shares(draft)
+  if (!list.some((s) => s.field === 'grapes') && newShares) {
+    list.unshift({ field: 'grapes', value: completed.grapes, grapeShares: completed.grapeShares, source: 'claude', status: 'pending', edited: false })
+  }
+  // The taste profile is left to the drinking-window lookup, whose editor shows it.
+  const aging = foundAging({ ...data.aging, profile: null })
   return {
     suggestions: list,
     grapesSource: list.some((s) => s.field === 'grapes') ? grapes.sourceUrl : null,
-    aging: foundAging(data.aging),
+    aging,
     value: readValue(data.value, currency),
   }
 }

@@ -138,6 +138,24 @@ describe('readDetails', () => {
     expect(found.value).toEqual({ amount: 145.46, confidence: 'listed-price', sourceUrl: 'https://shop.example/montrose-2016' })
   })
 
+  it('proposes the shares a source states for the grapes already listed', () => {
+    const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'] }
+    const found = readDetails(listed, answer, 'EUR')
+    expect(found.suggestions[0]).toMatchObject({ field: 'grapes', value: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 } })
+    expect(found.grapesSource).toBe('https://montrose.example/2016')
+  })
+
+  it('never proposes dropping shares the user entered', () => {
+    const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 50 } }
+    const unstated = { ...answer, grapes: { ...answer.grapes, grapes: answer.grapes.grapes.map((g) => ({ ...g, percent: null })) } }
+    expect(readDetails(listed, unstated, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
+  })
+
+  it('leaves the taste profile out of the window', () => {
+    const profile = { body: 8, tannin: 8, sweetness: 0, acidity: 6, fizz: 0 }
+    expect(readDetails(draft, { ...answer, aging: { ...answer.aging, profile } }, 'EUR').aging?.profile).toBeNull()
+  })
+
   it('proposes a color it is sure of', () => {
     expect(readDetails(draft, { ...answer, color: 'white' }, 'EUR').suggestions.map((s) => s.field)).toContain('color')
     expect(readDetails({ ...draft, color: 'white' }, { ...answer, color: 'unknown' }, 'EUR').suggestions.map((s) => s.field)).not.toContain('color')
@@ -155,7 +173,14 @@ describe('readDetails', () => {
   })
 
   it('proposes nothing it already has or did not find', () => {
-    const known = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], region: 'Bordeaux', appellation: 'Saint-Estèphe', country: 'France' }
+    const known = {
+      ...draft,
+      grapes: ['Cabernet Sauvignon', 'Merlot'],
+      grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 },
+      region: 'Bordeaux',
+      appellation: 'Saint-Estèphe',
+      country: 'France',
+    }
     const none: DetailsLookup = {
       ...answer,
       region: null,
