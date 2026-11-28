@@ -372,7 +372,7 @@
           <p>{t('dup.found', { name: wineLabel(duplicate) })}</p>
           <div class="row wrap">
             <button type="button" class="primary" disabled={pending} onclick={addToDuplicate}>
-              {quantity > 0 ? t('dup.addTo') : t('dup.open')}
+              {intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
             </button>
             <button type="button" disabled={pending} onclick={saveAsNew}>{t('dup.saveNew')}</button>
           </div>
