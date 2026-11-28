@@ -102,20 +102,20 @@
       </div>
       <div class="buttons">
         {#if isEditing(s)}
-          <button class="icon" aria-label={t('form.save')} {disabled} onclick={save}><Icon name="check" size={20} /></button>
-          <button class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
+          <button type="button" class="icon" aria-label={t('form.save')} {disabled} onclick={save}><Icon name="check" size={20} /></button>
+          <button type="button" class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
         {:else}
           {#if s.status !== 'accepted'}
-            <button class="icon" aria-label={t('io.review.accept', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'accepted'))}>
+            <button type="button" class="icon" aria-label={t('io.review.accept', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'accepted'))}>
               <Icon name="check" size={20} />
             </button>
           {/if}
           {#if s.status !== 'rejected'}
-            <button class="icon" aria-label={t('io.review.reject', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'rejected'))}>
+            <button type="button" class="icon" aria-label={t('io.review.reject', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'rejected'))}>
               <Icon name="close" size={20} />
             </button>
           {/if}
-          <button class="icon" aria-label={t('io.review.edit', { field })} {disabled} onclick={() => start(s)}>
+          <button type="button" class="icon" aria-label={t('io.review.edit', { field })} {disabled} onclick={() => start(s)}>
             <Icon name="edit" size={20} />
           </button>
         {/if}
@@ -125,10 +125,10 @@
   {#if bulk}
     <div class="row">
       {#if pendingCount(suggestions) > 0}
-        <button class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
+        <button type="button" class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
       {/if}
       {#if suggestions.some((s) => s.status !== 'rejected')}
-        <button class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
+        <button type="button" class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
       {/if}
     </div>
   {/if}
