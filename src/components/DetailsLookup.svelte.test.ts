@@ -367,3 +367,29 @@ it('drops an accepted value when a second lookup finds the saved one', async () 
 
   expect(store.wines[0]).toMatchObject({ value: 25, valueHistory: [{ date: '2025-01-01', value: 25 }] })
 })
+
+it('drops the window and value found once the appellation is corrected', async () => {
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Value per bottle' }))
+  await fireEvent.click(button('Accept Drinking window'))
+  await fireEvent.input(screen.getByLabelText('Appellation'), { target: { value: 'Fleurie' } })
+  expect(screen.queryByRole('button', { name: 'Reject Value per bottle' })).toBeNull()
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
+})
+
+it('keeps the window and value found when a place suggestion is accepted or rejected', async () => {
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Value per bottle' }))
+  await fireEvent.click(button('Accept Drinking window'))
+  await fireEvent.click(button('Accept Appellation'))
+  await fireEvent.click(button('Accept Region'))
+  await fireEvent.click(button('Reject Region'))
+  expect(button('Reject Value per bottle')).toBeTruthy()
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Morgon', region: '', value: 32.5, drinkFrom: 2024 })
+})

@@ -31,19 +31,26 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   const shown = $derived(review.length > 0 || aging !== null || value !== null)
   const pending = $derived(current !== null && hasPending(current))
 
-  // A pending answer, and the window and value found, are dropped when the wine they answer for
-  // changes or the form closes. Fields already accepted show in the form, so they stay.
+  // What is found answers for the wine as identified when asked. The user editing what identifies
+  // it, or closing the form, drops the answer; edits made by accepting a suggestion keep it.
+  // Fields already accepted show in the form, so they stay.
   let lookups = 0
-  const asked = $derived(`${draft.name}\n${draft.producer}\n${draft.vintage}\n${draft.sizeCl}`)
+  const identity = (d: WineDraft) => `${wineQuery(d)}\n${d.sizeCl}`
+  let answersFor = ''
   $effect(() => {
-    void asked
-    return () => {
-      lookups++
-      lookingUp = false
-      note = null
-      current = null
-    }
+    const asked = identity(draft)
+    if (asked === answersFor) return
+    answersFor = asked
+    clear()
   })
+  $effect(() => clear)
+
+  function clear() {
+    lookups++
+    lookingUp = false
+    note = null
+    current = null
+  }
 
   async function lookup() {
     lookingUp = true
@@ -58,8 +65,6 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
     lookingUp = false
     // Compared with the draft as it is now, so a field typed meanwhile is not proposed again.
     const now = $state.snapshot(draft)
-    // An answer for a place corrected meanwhile may be about another wine.
-    if (wineQuery(now) !== wineQuery(sent)) return
     if (!result.ok && shown) {
       // A failed retry keeps the answer still under review.
       note = failureText(result.kind, result.detail)
@@ -82,7 +87,9 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
 
   function setReview(next: Suggestion[]) {
     if (!current) return
-    draft = reapply($state.snapshot(draft), current.base, current.suggestions, next)
+    const applied = reapply($state.snapshot(draft), current.base, current.suggestions, next)
+    answersFor = identity(applied)
+    draft = applied
     current = { ...current, suggestions: next }
   }
 
