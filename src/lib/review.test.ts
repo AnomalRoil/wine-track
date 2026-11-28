@@ -168,6 +168,13 @@ describe('reapply', () => {
       next: edit(accepted, accepted[1], 'Frankreich')!,
       want: { ...draft, country: 'Frankreich', grapes: ['Chardonnay'], grapeShares: { Chardonnay: 100 } },
     },
+    {
+      name: 'rejecting keeps grape shares the user typed since',
+      draft: { ...draft, grapes: ['Chardonnay'], grapeShares: { Chardonnay: 90 } },
+      prev: setStatus(list, shared, 'accepted'),
+      next: setStatus(list, shared, 'rejected'),
+      want: { ...draft, grapes: ['Chardonnay'], grapeShares: { Chardonnay: 90 } },
+    },
     { name: 'an unchanged review leaves the draft', draft: { ...draft, name: 'Typed' }, prev: list, next: list, want: { ...draft, name: 'Typed' } },
   ]
   it.each(cases)('$name', ({ draft: current, prev, next, want }) => {

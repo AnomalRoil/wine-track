@@ -126,7 +126,8 @@ export function reapply(draft: WineDraft, base: WineDraft, prev: readonly Sugges
     const after = active(next).find((s) => s.field === field)
     const accepted = after?.status === 'accepted'
     if (before === after || (!accepted && before?.status !== 'accepted')) continue
-    if (!accepted && JSON.stringify(draft[field]) !== JSON.stringify(was[field])) continue
+    const kept = (d: WineDraft) => JSON.stringify(field === 'grapes' ? [d.grapes, d.grapeShares] : d[field])
+    if (!accepted && kept(draft) !== kept(was)) continue
     Object.assign(out, { [field]: now[field] })
     if (field === 'grapes') out.grapeShares = now.grapeShares
   }
