@@ -17,6 +17,7 @@ import {
   placeBottle,
   removeCellar,
   removeMovement,
+  removeRack,
   removeTasting,
   removeWine,
   restore,
@@ -35,6 +36,7 @@ import type { Cellar, Rack } from './types'
 vi.mock('./db', () => ({
   deleteCellar: vi.fn(),
   deleteMovement: vi.fn(),
+  deleteRack: vi.fn(),
   deleteTasting: vi.fn(),
   deleteWine: vi.fn(),
   loadAll: vi.fn(),
@@ -70,7 +72,7 @@ const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, d
 
 beforeEach(() => {
   pending = []
-  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.replaceAll, db.updatePlacements])
+  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.replaceAll, db.updatePlacements])
     vi.mocked(write).mockReset().mockImplementation(deferred)
   vi.mocked(db.loadAll).mockReset()
   Object.assign(store, {
@@ -303,6 +305,18 @@ it('marks wines as recent when a smaller rack drops their bottles', async () => 
   expect(await resize).toBe(true)
   expect(store.placements).toEqual([kept])
   expect(Object.keys(recent.touches)).toEqual(['b'])
+})
+
+it('marks wines as recent when their rack is deleted', async () => {
+  const other: Rack = { ...rack, id: 'o', position: 1 }
+  store.racks = [rack, other]
+  store.placements = [place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a'), place({ rackId: 'o', layer: 0, row: 0, column: 0 }, 'b')]
+  recent.touches = {}
+
+  await release(removeRack('r'))
+
+  expect(store.placements.map((p) => p.wineId)).toEqual(['b'])
+  expect(Object.keys(recent.touches)).toEqual(['a'])
 })
 
 it('does not mark wines whose bottles leave the stock with their cellar', async () => {

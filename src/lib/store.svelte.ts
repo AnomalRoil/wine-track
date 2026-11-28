@@ -478,8 +478,10 @@ export function swapRacks(a: string, b: string): Promise<void> {
 export function removeRack(id: string): Promise<void> {
   return writes(async () => {
     await db.deleteRack(id)
+    const freed = store.placements.filter((p) => p.rackId === id).map((p) => p.wineId)
     store.racks = store.racks.filter((r) => r.id !== id)
     store.placements = store.placements.filter((p) => p.rackId !== id)
+    touchWines(...freed)
   })
 }
 
