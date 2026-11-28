@@ -41,7 +41,7 @@ describe('backup', () => {
       tastings: [tasting, detailed],
       cellars: [{ id: 'main', name: '', position: 0, storage: { temperature: 'cool', light: 'bright' } }],
       movements: [makeMovement({ unitPrice: 12.5, place: 'Lavinia' })],
-      racks: [{ id: 'r1', cellarId: 'main', name: 'Left wall', columns: 6, rows: 4, depth: 2, layout: 'diamond' as const, position: 0 }],
+      racks: [{ id: 'r1', cellarId: 'main', name: 'Left wall', columns: 6, rows: 4, depth: 2, layout: 'diamond' as const, shift: 'left' as const, position: 0 }],
       placements: [{ id: 'r1/1/0/2', rackId: 'r1', layer: 1, row: 0, column: 2, wineId: 'w1' }],
     }
     const parsed = parseBackup(serializeBackup(data, [photo, tastingPhoto], '2026-08-28T10:00:00Z'))
@@ -67,6 +67,12 @@ describe('backup', () => {
     const { place, ...older } = makeMovement({ unitPrice: 12.5 })
     const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [older], photos: [] })
     expect(parseBackup(json)?.movements).toEqual([makeMovement({ unitPrice: 12.5 })])
+  })
+
+  it('gives racks from a backup made before row shifts the shift they were drawn with', () => {
+    const older = { id: 'r1', cellarId: 'main', name: '', columns: 6, rows: 4, depth: 1, layout: 'diamond', position: 0 }
+    const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [], racks: [older], photos: [] })
+    expect(parseBackup(json)?.racks).toEqual([{ ...older, shift: 'left' }])
   })
 
   it('gives wines from a backup made before appellations no appellation', () => {

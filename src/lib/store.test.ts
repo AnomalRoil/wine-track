@@ -65,7 +65,7 @@ async function release(...tasks: Promise<unknown>[]): Promise<void> {
 }
 
 const cellar = (id: string, position = 0): Cellar => ({ id, name: id, position, storage: {} })
-const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, depth: 1, layout: 'lying', position: 0 }
+const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, depth: 1, layout: 'lying', shift: 'right', position: 0 }
 
 beforeEach(() => {
   pending = []

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { migrateWinesV1, normalizeWine } from './migrate'
+import { migrateWinesV1, normalizeRack, normalizeWine } from './migrate'
 import { makeWine } from './testing'
 
 describe('normalizeWine grape shares', () => {
@@ -49,4 +49,18 @@ describe('normalizeWine window source', () => {
     const wine = makeWine({ drinkFrom: 2025, windowSource: { kind: 'critic', url: 'https://critic.example' } })
     expect(normalizeWine(wine)).toEqual(wine)
   })
+})
+
+describe('normalizeRack', () => {
+  const stored = { id: 'r', cellarId: 'main', name: '', columns: 6, depth: 1, layout: 'diamond' as const, position: 0 }
+  const cases = [
+    { name: 'an even row count starts above left', rack: { ...stored, rows: 4 }, want: 'left' },
+    { name: 'an odd row count starts above right', rack: { ...stored, rows: 5 }, want: 'right' },
+    { name: 'keeps a stored shift', rack: { ...stored, rows: 4, shift: 'right' as const }, want: 'right' },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(normalizeRack(c.rack)).toEqual({ ...c.rack, shift: c.want })
+    })
+  }
 })

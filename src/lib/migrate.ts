@@ -1,6 +1,7 @@
 import { NO_AGING, withAging } from './aging'
 import { cleanShares } from './grapes'
-import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Wine } from './types'
+import { legacyShift } from './racks'
+import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Rack, type Wine } from './types'
 
 /** Id of the cellar created on first run and by the v1 → v2 migration. */
 export const DEFAULT_CELLAR_ID = 'main'
@@ -41,6 +42,11 @@ export function migrateWinesV1(old: WineV1[]): { wines: Wine[]; movements: Movem
 /** Fills fields added to cellars after they were first stored. */
 export function normalizeCellar(cellar: Omit<Cellar, 'storage'> & Partial<Cellar>): Cellar {
   return { ...cellar, storage: cellar.storage ?? {} }
+}
+
+/** Fills fields added to racks after they were first stored, keeping their drawing unchanged. */
+export function normalizeRack(rack: Omit<Rack, 'shift'> & Partial<Rack>): Rack {
+  return { ...rack, shift: rack.shift ?? legacyShift(rack.rows) }
 }
 
 /** Fills fields added to movements after they were first stored. */

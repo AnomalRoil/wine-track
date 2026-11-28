@@ -1,5 +1,5 @@
 import { bottlesOf, type Stock } from './stock'
-import type { Movement, Placement, Rack } from './types'
+import type { Movement, Placement, Rack, RackShift } from './types'
 
 export const MAX_COLUMNS = 24
 /** Rows are lettered A–Z. */
@@ -20,6 +20,18 @@ export function slotId(s: Slot): string {
 /** "B3": rows lettered from the top, columns numbered from the left. */
 export function slotName(s: Pick<Slot, 'row' | 'column'>): string {
   return `${String.fromCharCode(65 + s.row)}${s.column + 1}`
+}
+
+/** Whether row `row`, counted from the top, is drawn half a slot to the right of the unshifted rows. */
+export function isShifted(rack: Pick<Rack, 'layout' | 'rows' | 'shift'>, row: number): boolean {
+  if (rack.layout !== 'diamond') return false
+  const fromBottom = rack.rows - 1 - row
+  return (fromBottom % 2 === 1) !== (rack.shift === 'left')
+}
+
+/** The shift that draws a rack of `rows` rows as before racks had one: odd rows from the top shifted right. */
+export function legacyShift(rows: number): RackShift {
+  return rows % 2 === 0 ? 'left' : 'right'
 }
 
 export function place(slot: Slot, wineId: string): Placement {

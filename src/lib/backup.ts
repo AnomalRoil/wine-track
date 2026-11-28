@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { MAX_YEAR, MIN_YEAR, webUrl } from './aging'
 import type { Data } from './db'
-import { defaultCellar, migrateWinesV1 } from './migrate'
+import { defaultCellar, migrateWinesV1, normalizeRack } from './migrate'
 import { normalizeTasting, SCALES, SHADES } from './tasting'
 import { MAX_COLUMNS, MAX_DEPTH, MAX_ROWS, slotId } from './racks'
-import { RACK_LAYOUTS, WINDOW_SOURCES, type Photo } from './types'
+import { RACK_LAYOUTS, RACK_SHIFTS, WINDOW_SOURCES, type Photo } from './types'
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
@@ -119,8 +119,11 @@ const RackSchema = z.object({
   rows: z.number().int().min(1).max(MAX_ROWS),
   depth: z.number().int().min(1).max(MAX_DEPTH),
   layout: z.enum(RACK_LAYOUTS),
+  // Arrived within version 2: older backups lack it.
+  shift: z.enum(RACK_SHIFTS).optional(),
   position: z.number(),
 })
+  .transform(normalizeRack)
 
 const PlacementSchema = z.object({
   id: z.string(),

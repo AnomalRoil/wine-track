@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, matchesPerLayer, moveTransfers, outside, place, placementsOf, planMove, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
+import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, isShifted, legacyShift, matchesPerLayer, moveTransfers, outside, place, placementsOf, planMove, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
 import { computeStock } from './stock'
 import { makeMovement as mv } from './testing'
 import type { Rack } from './types'
 
 function rack(overrides: Partial<Rack> = {}): Rack {
-  return { id: 'r1', cellarId: 'home', name: '', columns: 4, rows: 3, depth: 1, layout: 'lying', position: 0, ...overrides }
+  return { id: 'r1', cellarId: 'home', name: '', columns: 4, rows: 3, depth: 1, layout: 'lying', shift: 'right', position: 0, ...overrides }
 }
 
 const racks = [rack(), rack({ id: 'r2', position: 1, depth: 2 }), rack({ id: 'r3', cellarId: 'cave' })]
@@ -14,6 +14,36 @@ const stock = computeStock([
   mv({ id: 'b', wineId: 'w2', quantity: 1, cellarId: 'home' }),
   mv({ id: 'c', wineId: 'w1', quantity: 2, cellarId: 'cave' }),
 ])
+
+describe('isShifted', () => {
+  const cases = [
+    { name: 'above right, bottom row', rack: rack({ layout: 'diamond', rows: 4, shift: 'right' }), row: 3, want: false },
+    { name: 'above right, second row from the bottom', rack: rack({ layout: 'diamond', rows: 4, shift: 'right' }), row: 2, want: true },
+    { name: 'above right, third row from the bottom', rack: rack({ layout: 'diamond', rows: 4, shift: 'right' }), row: 1, want: false },
+    { name: 'above left, bottom row', rack: rack({ layout: 'diamond', rows: 4, shift: 'left' }), row: 3, want: true },
+    { name: 'above left, second row from the bottom', rack: rack({ layout: 'diamond', rows: 4, shift: 'left' }), row: 2, want: false },
+    { name: 'above left, odd row count', rack: rack({ layout: 'diamond', rows: 3, shift: 'left' }), row: 0, want: true },
+    { name: 'single row above right', rack: rack({ layout: 'diamond', rows: 1, shift: 'right' }), row: 0, want: false },
+    { name: 'lying rack', rack: rack({ layout: 'lying', rows: 4, shift: 'right' }), row: 2, want: false },
+    { name: 'standing rack', rack: rack({ layout: 'standing', rows: 4, shift: 'left' }), row: 3, want: false },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(isShifted(c.rack, c.row)).toBe(c.want)
+    })
+  }
+})
+
+describe('legacyShift', () => {
+  // Before racks had a shift, odd rows counted from the top were shifted.
+  for (let rows = 1; rows <= 6; rows++) {
+    it(`draws ${rows} rows as before`, () => {
+      const r = rack({ layout: 'diamond', rows, shift: legacyShift(rows) })
+      const got = Array.from({ length: rows }, (_, row) => isShifted(r, row))
+      expect(got).toEqual(Array.from({ length: rows }, (_, row) => row % 2 === 1))
+    })
+  }
+})
 
 describe('slotName', () => {
   const cases = [
