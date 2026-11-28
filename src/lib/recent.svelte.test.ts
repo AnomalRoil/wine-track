@@ -87,6 +87,18 @@ it('does not write back a value that adds nothing', async () => {
   expect(recent.touches).toEqual({ a: 1, b: 2 })
 })
 
+it('settles when two tabs tie at the limit', async () => {
+  const { MAX_TOUCHES } = await import('./recent')
+  const tied = (prefix: string) => Object.fromEntries(Array.from({ length: MAX_TOUCHES }, (_, i) => [`${prefix}${i}`, 1]))
+  const { recent } = await import('./recent.svelte')
+  recent.touches = tied('b')
+  const setItem = vi.spyOn(Storage.prototype, 'setItem')
+  // The other tab already merged ours into its own and saved the result.
+  const theirs = JSON.stringify(Object.fromEntries(Object.entries({ ...tied('a'), ...tied('b') }).sort().slice(0, MAX_TOUCHES)))
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY, newValue: theirs }))
+  expect(setItem).not.toHaveBeenCalled()
+})
+
 async function reimport() {
   vi.resetModules()
   return import('./recent.svelte')

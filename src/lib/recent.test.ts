@@ -106,4 +106,11 @@ describe('mergeTouches', () => {
     expect(Object.keys(got)).toHaveLength(MAX_TOUCHES)
     expect(got.old).toBeUndefined()
   })
+
+  it('keeps the same tied entries in either order', () => {
+    const tied = (prefix: string) => Object.fromEntries(Array.from({ length: MAX_TOUCHES }, (_, i) => [`${prefix}${i}`, 1]))
+    const a = tied('a')
+    const b = tied('b')
+    expect(mergeTouches(a, b)).toEqual(mergeTouches(b, a))
+  })
 })

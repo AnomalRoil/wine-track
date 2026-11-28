@@ -30,10 +30,11 @@ export function mergeTouches(a: Touches, b: Touches): Touches {
   return newest(merged)
 }
 
+/** The MAX_TOUCHES latest, ties broken by id so every tab keeps the same ones. */
 function newest(touches: Touches): Touches {
   const entries = Object.entries(touches)
   if (entries.length <= MAX_TOUCHES) return touches
-  return Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_TOUCHES))
+  return Object.fromEntries(entries.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MAX_TOUCHES))
 }
 
 /** Local midnight of a "YYYY-MM-DD" date, in ms. */
