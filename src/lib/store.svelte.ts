@@ -3,6 +3,7 @@ import { defaultCellar, normalizeCellar, normalizeMovement, normalizeWine } from
 import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
 import { today } from './due'
 import { cleanShares } from './grapes'
+import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
 import { serial } from './serial'
@@ -154,9 +155,7 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
  * the value the previous writes left, so a correction queued behind an edit still lands.
  */
 export function setWineValue(id: string, value: number | null, date: string): Promise<boolean> {
-  return patchWine(id, (w) =>
-    value === w.value ? {} : { value, valueHistory: [...w.valueHistory.filter((p) => p.date !== date), { date, value }] },
-  )
+  return patchWine(id, (w) => valuePatch(w, value, date))
 }
 
 /**
