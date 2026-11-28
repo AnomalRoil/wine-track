@@ -28,7 +28,7 @@
     onsaved: (wine: Wine) => void
     /** A photo already taken: extraction starts right away. */
     photo?: File | null
-    /** Skips the start screen and adds exactly one bottle to this cellar. */
+    /** Skips the start screen and adds the bottles, one by default, to this cellar. */
     intoCellar?: string | null
     /** Called on cancel instead of returning to the start screen. */
     oncancel?: () => void
@@ -92,7 +92,7 @@
     duplicate = null
     allowedDuplicateId = null
     stale = false
-    quantity = 0
+    quantity = intoCellar ? 1 : 0
     unitPrice = null
     place = ''
     photoTask = null
@@ -330,8 +330,16 @@
     {/snippet}
     {#snippet extra()}
       {#if intoCellar}
-        <label for="price">{t('stock.unitPrice')}</label>
-        <PriceInput id="price" bind:value={unitPrice} />
+        <div class="row">
+          <div class="grow">
+            <label for="qty">{t('stock.quantity')}</label>
+            <input id="qty" type="number" inputmode="numeric" min="1" step="1" required bind:value={quantity} />
+          </div>
+          <div class="grow">
+            <label for="price">{t('stock.unitPrice')}</label>
+            <PriceInput id="price" bind:value={unitPrice} />
+          </div>
+        </div>
         <label for="place">{t('stock.place')}</label>
         <input id="place" type="text" bind:value={place} />
       {:else}

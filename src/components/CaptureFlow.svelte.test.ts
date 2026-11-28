@@ -75,3 +75,39 @@ it('records where the captured bottles were bought', async () => {
   await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
   expect(store.movements).toEqual([expect.objectContaining({ kind: 'add', quantity: 1, place: 'Cave Bérard' })])
 })
+
+it('adds the bottle count chosen when capturing into a cellar', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved, intoCellar: 'home' })
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  await fireEvent.input(screen.getByLabelText('Bottles'), { target: { value: '3' } })
+  await fireEvent.click(button('Save'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.movements).toEqual([expect.objectContaining({ kind: 'add', quantity: 3, cellarId: 'home' })])
+})
+
+it('adds the bottle count chosen to a duplicate when capturing into a cellar', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved, intoCellar: 'home' })
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: lesClos.label } })
+  await fireEvent.input(screen.getByLabelText('Producer'), { target: { value: lesClos.producer } })
+  await fireEvent.input(screen.getByLabelText('Bottles'), { target: { value: '3' } })
+  await fireEvent.click(button('Save'))
+  await fireEvent.click(button('Add the bottles to it'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.wines).toHaveLength(1)
+  expect(store.movements).toEqual([expect.objectContaining({ kind: 'add', quantity: 3, wineId: store.wines[0].id })])
+})
+
+it('refuses fewer than one bottle when capturing into a cellar', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved, intoCellar: 'home' })
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  await fireEvent.input(screen.getByLabelText('Bottles'), { target: { value: '0' } })
+  await fireEvent.click(button('Save'))
+
+  expect(onsaved).not.toHaveBeenCalled()
+  expect(store.movements).toEqual([])
+})
