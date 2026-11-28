@@ -108,11 +108,12 @@ async function readData(tx: IDBTransaction): Promise<Data> {
   return { wines, tastings, cellars, movements, racks, placements }
 }
 
-/** Saves a wine and, for a new one, its label photo and stock additions, atomically. */
-export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = []): Promise<void> {
+/** Saves a wine with its new label photo and stock additions, deleting the photo it replaced, atomically. */
+export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = [], replacedPhotoId: string | null = null): Promise<void> {
   const d = await openDb()
   const tx = d.transaction(['wines', 'photos', 'movements'], 'readwrite')
   tx.objectStore('wines').put(wine)
+  if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
   if (photo) tx.objectStore('photos').put(photo)
   for (const m of movements) tx.objectStore('movements').put(m)
   await done(tx)

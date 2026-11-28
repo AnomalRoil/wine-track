@@ -131,19 +131,29 @@ export function movementsFor(wineId: string): Movement[] {
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
+/** A wine's new label photo, or null to remove it, chosen in an editor that showed `replaces`. */
+export interface PhotoChange {
+  photo: Photo | null
+  /** The wine's photoId as the editor showed it. */
+  replaces: string | null
+}
+
 /**
- * Changes a wine, applying `patch` to the wine as the previous writes left it. False when it
- * is gone, or when a restore ran since `since`, a storeGeneration() read when an editor opened.
+ * Changes a wine, applying `patch` to the wine as the previous writes left it, and `picture`
+ * in the same write, deleting the photo it replaces. False when the wine is gone, when a
+ * restore ran since `since`, a storeGeneration() read when an editor opened, or when the
+ * wine's photo is no longer the one `picture` replaces.
  */
-export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation): Promise<boolean> {
+export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation, picture?: PhotoChange): Promise<boolean> {
   return writes(async () => {
     if (since !== generation) return false
     const i = store.wines.findIndex((w) => w.id === id)
     if (i < 0) return false
-    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])) }
+    if (picture && store.wines[i].photoId !== picture.replaces) return false
+    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoId: picture.photo?.id ?? null }) }
     // An edit of the grapes alone must not leave shares of grapes it removed.
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
-    await db.putWine($state.snapshot(wine))
+    await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
     store.wines[i] = wine
     return true
   })

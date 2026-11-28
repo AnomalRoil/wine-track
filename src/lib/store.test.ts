@@ -589,3 +589,32 @@ it('gives movements stored before purchase places an empty place', async () => {
   expect(store.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
   expect(snapshot.data.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
 })
+
+it('replaces a wine photo with an edit in one write', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  const photo = { id: 'new', blob: new Blob() }
+  const saved = patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo, replaces: 'old' })
+  await release(saved)
+
+  expect(await saved).toBe(true)
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], photo, [], 'old']])
+  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: 'new' })
+})
+
+it('removes a wine photo', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await release(patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: 'old' }))
+
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], null, [], 'old']])
+  expect(store.wines[0].photoId).toBeNull()
+})
+
+it('refuses a photo change once the wine gained another photo', async () => {
+  const added = addToWine('w1', { id: 'dup', blob: new Blob() }, null, [], storeGeneration())
+  const changed = patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: null })
+  await release(added, changed)
+
+  expect(await changed).toBe(false)
+  expect(db.putWine).toHaveBeenCalledTimes(1)
+  expect(store.wines[0].photoId).toBe('dup')
+})
