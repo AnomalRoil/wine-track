@@ -145,6 +145,14 @@ describe('readDetails', () => {
     expect(found.grapesSource).toBe('https://montrose.example/2016')
   })
 
+  it('keeps the shares the user entered for grapes the source gives none', () => {
+    const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 40 } }
+    const partial = { ...answer, grapes: { ...answer.grapes, grapes: [{ name: 'Cabernet Sauvignon', percent: 60 }, { name: 'Merlot', percent: null }] } }
+    expect(readDetails(listed, partial, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 } })
+    const known = { ...listed, grapeShares: { Merlot: 40, 'Cabernet Sauvignon': 60 } }
+    expect(readDetails(known, partial, 'EUR').suggestions.map((s) => s.field)).not.toContain('grapes')
+  })
+
   it('never proposes dropping shares the user entered', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 50 } }
     const unstated = { ...answer, grapes: { ...answer.grapes, grapes: answer.grapes.grapes.map((g) => ({ ...g, percent: null })) } }
