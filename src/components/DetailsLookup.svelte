@@ -3,15 +3,15 @@
 Accepted fields go into the draft; an accepted window and value wait for `accepted()` at save.
 -->
 <script lang="ts">
-  import { formatServing, sourceHost, WINDOW_KEYS } from '../lib/aging'
-  import { readDetails, type Saved, type ValueFound } from '../lib/details'
+  import { sourceHost } from '../lib/aging'
+  import { hasPending, readDetails, rebaseReview, type DetailsReview, type Saved } from '../lib/details'
   import { canLookupDetails, changedFields, lookupDetails, wineQuery, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
-  import { failureText } from '../lib/labels'
+  import { failureText, windowText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { money } from '../lib/money'
-  import { acceptPending, merge, pendingCount, reapply, setStatus, suggestions as suggest, type Suggestion, type SuggestionStatus } from '../lib/review'
+  import { acceptPending, reapply, setStatus, suggestions as suggest, type Suggestion, type SuggestionStatus } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
   import type { Aging } from '../lib/types'
   import CompletionReview from './CompletionReview.svelte'
@@ -23,14 +23,13 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   let online = $state(navigator.onLine)
   let lookingUp = $state(false)
   let note = $state<string | null>(null)
-  let review = $state.raw<Suggestion[]>([])
-  /** The draft when the answer landed, which a field goes back to when its suggestion is rejected. */
-  let base: WineDraft | null = null
-  let aging = $state.raw<{ found: Aging; status: SuggestionStatus } | null>(null)
-  let value = $state.raw<{ found: ValueFound; status: SuggestionStatus } | null>(null)
+  let current = $state.raw<DetailsReview | null>(null)
 
+  const review = $derived(current?.suggestions ?? [])
+  const aging = $derived(current?.aging ?? null)
+  const value = $derived(current?.value ?? null)
   const shown = $derived(review.length > 0 || aging !== null || value !== null)
-  const pending = $derived(pendingCount(review) > 0 || aging?.status === 'pending' || value?.status === 'pending')
+  const pending = $derived(current !== null && hasPending(current))
 
   // A pending answer, and the window and value found, are dropped when the wine they answer for
   // changes or the form closes. Fields already accepted show in the form, so they stay.
@@ -42,23 +41,20 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
       lookups++
       lookingUp = false
       note = null
-      review = []
-      base = null
-      aging = null
-      value = null
+      current = null
     }
   })
 
   async function lookup() {
     lookingUp = true
     note = null
-    const current = lookups
+    const asking = lookups
     const sent = $state.snapshot(draft)
     const [result, matches] = await Promise.all([
       lookupDetails(settings, settings.model, sent, settings.currency),
       sent.lwin ? Promise.resolve([]) : matchLwin([sent], 2),
     ])
-    if (current !== lookups) return
+    if (asking !== lookups) return
     lookingUp = false
     // Compared with the draft as it is now, so a field typed meanwhile is not proposed again.
     const now = $state.snapshot(draft)
@@ -70,31 +66,10 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
       return
     }
     const match = matches[0] && confidentMatch(matches[0])
-    let found = match ? suggest(now, completeFromLwin(now, match), 'lwin') : []
-    // Fields accepted from an earlier answer stay under review, so they can still be rejected.
-    const kept = review.filter((s) => s.status === 'accepted')
-    if (result.ok) {
-      const details = readDetails(now, saved, result.data, settings.currency)
-      found = merge(details.suggestions, found)
-      note = t(found.length > 0 || details.aging || details.value ? 'details.found' : 'details.notFound')
-      aging = refreshed(aging, details.aging)
-      value = refreshed(value, details.value)
-    } else {
-      note = failureText(result.kind, result.detail)
-    }
-    const restored = { ...now }
-    for (const s of kept) {
-      Object.assign(restored, { [s.field]: base![s.field] })
-      if (s.field === 'grapes') restored.grapeShares = base!.grapeShares
-    }
-    base = restored
-    review = merge(kept, found)
-  }
-
-  /** What a new answer leaves under review: an earlier decision on the same finding, or an accepted one it did not replace. */
-  function refreshed<T>(earlier: { found: T; status: SuggestionStatus } | null, found: T | null): { found: T; status: SuggestionStatus } | null {
-    if (found === null) return earlier?.status === 'accepted' ? earlier : null
-    return earlier && JSON.stringify(earlier.found) === JSON.stringify(found) ? earlier : { found, status: 'pending' }
+    const lwin = match ? suggest(now, completeFromLwin(now, match), 'lwin') : []
+    const answer = result.ok ? readDetails(now, result.data, settings.currency) : null
+    current = rebaseReview(now, saved, current, answer, lwin)
+    note = result.ok ? t(hasPending(current) ? 'details.found' : 'details.notFound') : failureText(result.kind, result.detail)
   }
 
   /**
@@ -102,18 +77,27 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
    * the field as it is in `to` rather than as it was when the answer landed.
    */
   export function rebase(from: WineDraft, to: WineDraft) {
-    if (base) base = { ...to, ...changedFields(base, from) }
+    if (current) current = { ...current, base: { ...to, ...changedFields(current.base, from) } }
   }
 
   function setReview(next: Suggestion[]) {
-    if (base) draft = reapply($state.snapshot(draft), base, review, next)
-    review = next
+    if (!current) return
+    draft = reapply($state.snapshot(draft), current.base, current.suggestions, next)
+    current = { ...current, suggestions: next }
+  }
+
+  function setAging(status: SuggestionStatus) {
+    if (current?.aging) current = { ...current, aging: { ...current.aging, status } }
+  }
+
+  function setValue(status: SuggestionStatus) {
+    if (current?.value) current = { ...current, value: { ...current.value, status } }
   }
 
   function setAll(status: 'accepted' | 'rejected') {
     setReview(status === 'accepted' ? acceptPending(review) : setStatus(review, null, 'rejected'))
-    if (aging && (status === 'rejected' || aging.status === 'pending')) aging = { ...aging, status }
-    if (value && (status === 'rejected' || value.status === 'pending')) value = { ...value, status }
+    if (status === 'rejected' || aging?.status === 'pending') setAging(status)
+    if (status === 'rejected' || value?.status === 'pending') setValue(status)
   }
 
   /** The drinking window and value per bottle the user accepted, for the save to apply. */
@@ -122,13 +106,6 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
       aging: aging?.status === 'accepted' ? aging.found : null,
       value: value?.status === 'accepted' ? value.found.amount : null,
     }
-  }
-
-  function windowText(a: Aging): string {
-    const years = WINDOW_KEYS.some((k) => a[k] !== null) ? `${a.drinkFrom ?? a.peakFrom ?? '…'}–${a.drinkUntil ?? a.peakUntil ?? '…'}` : null
-    const peak = a.peakFrom !== null || a.peakUntil !== null ? t('details.peak', { years: `${a.peakFrom ?? '…'}–${a.peakUntil ?? '…'}` }) : null
-    const decant = a.decantMinutes === null ? null : a.decantMinutes > 0 ? t('aging.decantFor', { n: a.decantMinutes }) : t('aging.noDecant')
-    return [years, peak, formatServing(a.servingMinC, a.servingMaxC, settings.tempUnit), decant].filter(Boolean).join(' · ')
   }
 </script>
 
@@ -161,18 +138,19 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
     {#if aging}
       {@const label = t('aging.title')}
       {@const url = aging.found.windowSource?.url ?? null}
+      {@const now = windowText(saved, settings.tempUnit)}
       <div class="field {aging.status}">
         <div class="text">
           <span class="label">{label}</span>
-          <span class="value">{windowText(aging.found)}</span>
+          <span class="value">{windowText(aging.found, settings.tempUnit)}</span>
           <span class="source">
             {#if aging.found.windowSource}{t(`aging.source.${aging.found.windowSource.kind}`)}{/if}
             {#if url}· <a href={url} target="_blank" rel="noopener noreferrer">{sourceHost(url)}</a>{/if}
             · {t(`io.review.status.${aging.status}`)}
           </span>
-          {#if windowText(saved)}<span class="source">{t('details.current', { value: windowText(saved) })}</span>{/if}
+          {#if now}<span class="source">{t('details.current', { value: now })}</span>{/if}
         </div>
-        {@render buttons(label, aging.status, (status) => aging && (aging = { ...aging, status }))}
+        {@render buttons(label, aging.status, setAging)}
       </div>
     {/if}
     {#if value}
@@ -189,7 +167,7 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
           </span>
           {#if saved.value !== null}<span class="source">{t('details.current', { value: money(saved.value) })}</span>{/if}
         </div>
-        {@render buttons(label, value.status, (status) => value && (value = { ...value, status }))}
+        {@render buttons(label, value.status, setValue)}
       </div>
     {/if}
     <div class="row">

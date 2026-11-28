@@ -1,7 +1,7 @@
 import { mergeAging, NO_AGING, webUrl } from './aging'
 import { foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
 import { cleanShares, sameShares } from './grapes'
-import { suggestions, type Suggestion } from './review'
+import { merge, pendingCount, suggestions, type Suggestion, type SuggestionStatus } from './review'
 import type { Aging, Wine } from './types'
 
 /** A market value per bottle a lookup found, in the currency it was asked in. */
@@ -12,7 +12,7 @@ export interface ValueFound {
   sourceUrl: string | null
 }
 
-/** What a details lookup proposes for a wine; every part waits for the user's review. */
+/** What a details lookup found for a wine; the window and value may match what the wine has saved. */
 export interface DetailsFound {
   suggestions: Suggestion[]
   aging: Aging | null
@@ -32,11 +32,8 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 /** What a wine has saved that a details lookup can change outside the form. */
 export type Saved = Aging & Pick<Wine, 'value'>
 
-/**
- * The suggestions, drinking window and value a details lookup answers for `draft`, whose saved
- * window and value are `saved`. A window or value that would change nothing is left out.
- */
-export function readDetails(draft: WineDraft, saved: Saved, data: DetailsLookup, currency: string): DetailsFound {
+/** The suggestions, drinking window and value a details lookup answers for `draft`. */
+export function readDetails(draft: WineDraft, data: DetailsLookup, currency: string): DetailsFound {
   const completed = { ...draft }
   const grapes = readGrapeLookup(data.grapes)
   // A typical blend only fills an empty list: it never contradicts grapes the user entered.
@@ -63,9 +60,58 @@ export function readDetails(draft: WineDraft, saved: Saved, data: DetailsLookup,
   const value = readValue(data.value, currency)
   return {
     suggestions: list,
-    aging: aging && changesAging(saved, aging) ? aging : null,
-    value: value && value.amount !== saved.value ? value : null,
+    aging,
+    value,
   }
+}
+
+/** A finding with the user's decision on it. */
+export interface Decided<T> {
+  found: T
+  status: SuggestionStatus
+}
+
+/** What a details lookup leaves under review. */
+export interface DetailsReview {
+  suggestions: Suggestion[]
+  /** The draft a field goes back to when its accepted suggestion is rejected. */
+  base: WineDraft
+  aging: Decided<Aging> | null
+  value: Decided<ValueFound> | null
+}
+
+/**
+ * The review once an answer lands for the draft `now`, whose saved window and value are `saved`.
+ * Suggestions accepted in `earlier` stay so they can still be rejected. `answer` is null when the
+ * lookup failed; `lwin` holds what the LWIN match suggests.
+ */
+export function rebaseReview(now: WineDraft, saved: Saved, earlier: DetailsReview | null, answer: DetailsFound | null, lwin: Suggestion[]): DetailsReview {
+  const kept = earlier?.suggestions.filter((s) => s.status === 'accepted') ?? []
+  const base = { ...now }
+  for (const s of kept) {
+    Object.assign(base, { [s.field]: earlier!.base[s.field] })
+    if (s.field === 'grapes') base.grapeShares = earlier!.base.grapeShares
+  }
+  return {
+    suggestions: merge(kept, answer ? merge(answer.suggestions, lwin) : lwin),
+    base,
+    aging: answer ? refreshed(earlier?.aging ?? null, answer.aging, (a) => changesAging(saved, a)) : (earlier?.aging ?? null),
+    value: answer ? refreshed(earlier?.value ?? null, answer.value, (v) => v.amount !== saved.value) : (earlier?.value ?? null),
+  }
+}
+
+/**
+ * What a new finding leaves under review: an earlier decision on the same finding, or an
+ * accepted one when nothing new was found.
+ */
+function refreshed<T>(earlier: Decided<T> | null, found: T | null, changes: (found: T) => boolean): Decided<T> | null {
+  if (found === null || !changes(found)) return earlier?.status === 'accepted' ? earlier : null
+  return earlier && JSON.stringify(earlier.found) === JSON.stringify(found) ? earlier : { found, status: 'pending' }
+}
+
+/** True when `review` holds anything left for the user to decide. */
+export function hasPending(review: DetailsReview): boolean {
+  return pendingCount(review.suggestions) > 0 || review.aging?.status === 'pending' || review.value?.status === 'pending'
 }
 
 function changesAging(saved: Aging, found: Aging): boolean {
