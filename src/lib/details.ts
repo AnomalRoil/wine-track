@@ -56,7 +56,9 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
     list.unshift({ field: 'grapes', value: completed.grapes, ...about, source: 'claude', status: 'pending', edited: false })
   }
   // The taste profile is left to the drinking-window lookup, whose editor shows it.
-  const aging = foundAging({ ...data.aging, profile: null })
+  const found = foundAging({ ...data.aging, profile: null })
+  // A window with no advice counts as none, so a retry keeps the one already accepted.
+  const aging = found && changesAging(NO_AGING, found) ? found : null
   const value = readValue(data.value, currency)
   return {
     suggestions: list,

@@ -254,6 +254,9 @@ describe('rebaseReview', () => {
   it('leaves out a window with nothing to add', () => {
     const empty = { ...answer.aging, source: 'typical' as const, drinkFrom: null, peakFrom: null, peakUntil: null, drinkUntil: null, servingMinC: null, servingMaxC: null, decantMinutes: null }
     expect(rebaseReview(draft, saved, null, readDetails(draft, { ...answer, aging: empty }, 'EUR'), []).aging).toBeNull()
+    const accepted = { found: readDetails(draft, answer, 'EUR').aging!, status: 'accepted' as const }
+    const first: DetailsReview = { suggestions: [], base: draft, aging: accepted, value: null }
+    expect(rebaseReview(draft, saved, first, readDetails(draft, { ...answer, aging: empty }, 'EUR'), []).aging).toEqual(accepted)
   })
 
   it('keeps accepted suggestions, which still restore the field from before', () => {
