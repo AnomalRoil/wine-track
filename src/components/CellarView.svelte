@@ -12,7 +12,7 @@
   import { pushEntry, skipStale } from '../lib/navigation'
   import { matchesPerLayer, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
   import { byRecency } from '../lib/recent'
-  import { recent, touchWines } from '../lib/recent.svelte'
+  import { recent } from '../lib/recent.svelte'
   import { averageBuyPrices, bottlesOf } from '../lib/stock'
   import {
     currentStock,
@@ -115,6 +115,7 @@
       store.movements,
       cellarId,
       recent.touches,
+      Date.now(),
     ),
   )
 
@@ -180,7 +181,6 @@
   }
 
   function pick(wine: Wine) {
-    touchWines(wine.id)
     const slot = selected!
     selected = null
     return placeIn(slot, wine)

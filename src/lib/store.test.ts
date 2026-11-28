@@ -262,6 +262,44 @@ it('marks wines as recent when edited, stocked or placed, not when the write is 
   expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c'])
 })
 
+it('marks wines as recent when bottles return to the waiting list or are added', async () => {
+  const bottle = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a')
+  store.wines = ['a', 'b', 'c', 'd', 'e'].map((id) => makeWine({ id, name: id, producer: 'Domaine' }))
+  store.cellars = [cellar('home'), cellar('cave', 1)]
+  store.racks = [rack]
+  store.placements = [bottle]
+  store.movements = [
+    mv({ id: 'm0', wineId: 'a', quantity: 1, cellarId: 'home' }),
+    mv({ id: 'm1', wineId: 'b', quantity: 1, cellarId: 'home' }),
+    mv({ id: 'm2', wineId: 'c', quantity: 1, cellarId: 'cave' }),
+  ]
+  recent.touches = {}
+  const parsed = parseImport('name,producer,vintage,quantity,cellar\ne,Domaine,2020,2,home\n', 2026)
+  if (!parsed.ok) throw new Error(parsed.error)
+
+  const tasks = [
+    unplace(bottle),
+    removeMovement('m1'),
+    removeCellar('cave', 'home', 1),
+    addToWine('d', null, null, [mv({ id: 'm3', wineId: 'd', cellarId: 'home' })], storeGeneration()),
+    applyImport(parsed.rows, { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() }),
+  ]
+  await release(...tasks)
+
+  expect(store.movements.filter((m) => m.wineId === 'e')).toHaveLength(1)
+  expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
+})
+
+it('does not mark wines whose bottles leave the stock with their cellar', async () => {
+  store.cellars = [cellar('home'), cellar('cave', 1)]
+  store.movements = [mv({ id: 'm0', wineId: 'w1', quantity: 1, cellarId: 'cave' })]
+  recent.touches = {}
+
+  await release(removeCellar('cave', null, 1))
+
+  expect(recent.touches).toEqual({})
+})
+
 it('adds to the wines of an import already committed instead of duplicating them', async () => {
   store.wines = []
   const parsed = parseImport('name,producer,quantity,cellar\nClos,Dom,2,Cave\n', 2026)

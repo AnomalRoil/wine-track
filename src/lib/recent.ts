@@ -23,6 +23,13 @@ export function touch(touches: Touches, wineId: string, at: number): Touches {
   return newest({ ...touches, [wineId]: at })
 }
 
+/** Both sets of touches, keeping each wine's latest. */
+export function mergeTouches(a: Touches, b: Touches): Touches {
+  const merged = { ...a }
+  for (const [id, at] of Object.entries(b)) if (!(merged[id] >= at)) merged[id] = at
+  return newest(merged)
+}
+
 function newest(touches: Touches): Touches {
   const entries = Object.entries(touches)
   if (entries.length <= MAX_TOUCHES) return touches
@@ -48,13 +55,14 @@ function lastMovements(movements: Movement[], cellarId: string): Map<string, str
 
 /**
  * `items` most recent wine first: the latest of its creation, its last movement in `cellarId`
- * (dated at midnight, as movements carry no time) and its touch. Ties sort by name.
+ * (dated at midnight, as movements carry no time, and capped at `now` so a future date does
+ * not pin a wine on top) and its touch. Ties sort by name.
  */
-export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], cellarId: string, touches: Touches): T[] {
+export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], cellarId: string, touches: Touches, now: number): T[] {
   const last = lastMovements(movements, cellarId)
   const recency = (wine: Wine) => {
     const date = last.get(wine.id)
-    return Math.max(wine.createdAt, date ? dayStart(date) : 0, touches[wine.id] ?? 0)
+    return Math.max(wine.createdAt, date ? Math.min(dayStart(date), now) : 0, touches[wine.id] ?? 0)
   }
   const name = (wine: Wine) => wine.name || wine.producer
   return items

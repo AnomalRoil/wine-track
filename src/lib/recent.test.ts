@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byRecency, MAX_TOUCHES, parseTouches, touch, type Touches } from './recent'
+import { byRecency, MAX_TOUCHES, mergeTouches, parseTouches, touch, type Touches } from './recent'
 import { makeMovement as mv, makeWine } from './testing'
 import type { Movement } from './types'
 
@@ -32,12 +32,18 @@ describe('byRecency', () => {
       movements: [mv({ id: '1', wineId: 'c', date: '2025-01-01', cellarId: 'home' })],
       want: ['c', 'b', 'a'],
     },
+    {
+      name: 'future movement counts as now',
+      movements: [mv({ id: '1', wineId: 'a', date: '2026-12-01', cellarId: 'home' })],
+      touches: { b: day('2026-06-02') },
+      want: ['b', 'a', 'c'],
+    },
     { name: 'touch', touches: { b: day('2026-05-01') }, want: ['b', 'c', 'a'] },
     { name: 'ties by name', touches: { a: day('2026-05-01'), b: day('2026-05-01'), c: day('2026-05-01') }, want: ['a', 'b', 'c'] },
   ]
   for (const tc of cases) {
     it(tc.name, () => {
-      const got = byRecency(items, tc.movements ?? [], 'home', tc.touches ?? {}).map((i) => i.wine.id)
+      const got = byRecency(items, tc.movements ?? [], 'home', tc.touches ?? {}, day('2026-06-01')).map((i) => i.wine.id)
       expect(got).toEqual(tc.want)
     })
   }
@@ -79,5 +85,25 @@ describe('touch', () => {
     for (let i = 0; i <= MAX_TOUCHES; i++) touches = touch(touches, `w${i}`, i + 1)
     expect(Object.keys(touches)).toHaveLength(MAX_TOUCHES)
     expect(touches.w0).toBeUndefined()
+  })
+})
+
+describe('mergeTouches', () => {
+  const cases: { name: string; a: Touches; b: Touches; want: Touches }[] = [
+    { name: 'disjoint', a: { x: 1 }, b: { y: 2 }, want: { x: 1, y: 2 } },
+    { name: 'keeps the later', a: { x: 3, y: 1 }, b: { x: 2, y: 4 }, want: { x: 3, y: 4 } },
+    { name: 'empty', a: {}, b: {}, want: {} },
+  ]
+  for (const tc of cases) {
+    it(tc.name, () => {
+      expect(mergeTouches(tc.a, tc.b)).toEqual(tc.want)
+    })
+  }
+
+  it('keeps the latest past the limit', () => {
+    const a = Object.fromEntries(Array.from({ length: MAX_TOUCHES }, (_, i) => [`a${i}`, i + 10]))
+    const got = mergeTouches(a, { old: 1 })
+    expect(Object.keys(got)).toHaveLength(MAX_TOUCHES)
+    expect(got.old).toBeUndefined()
   })
 })

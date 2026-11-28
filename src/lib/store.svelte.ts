@@ -342,6 +342,7 @@ export function unplace(placement: Placement): Promise<boolean> {
   return writes(async () => {
     if (!holds(store.placements, placement)) return false
     await commitPlacements([], [placement.id])
+    touchWines(placement.wineId)
     return true
   })
 }
@@ -371,6 +372,7 @@ export function removeMovement(id: string, chosen: string[] = []): Promise<'remo
     if (!freed) return 'stale'
     await db.deleteMovement(id, freed)
     store.movements = store.movements.filter((x) => x.id !== id)
+    touchWines(m.wineId)
     if (freed.length > 0) store.placements = store.placements.filter((p) => !freed.includes(p.id))
     await freeStalePlacements()
     return 'removed'
@@ -418,6 +420,7 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
     const emptying = emptyCellar(stock, id, targetId, today(), () => crypto.randomUUID())
     await db.deleteCellar(id, emptying)
     store.movements.push(...emptying)
+    if (targetId) touchWines(...emptying.map((m) => m.wineId))
     store.cellars = store.cellars.filter((c) => c.id !== id)
     const rackIds = new Set(store.racks.filter((r) => r.cellarId === id).map((r) => r.id))
     store.racks = store.racks.filter((r) => !rackIds.has(r.id))
@@ -494,6 +497,7 @@ export function applyImport(rows: ImportRow[], ctx: Omit<PlanContext, 'cellars'>
     store.wines.push(...wines)
     store.cellars.push(...cellars)
     store.movements.push(...movements)
+    touchWines(...movements.map((m) => m.wineId))
     return plan
   })
 }
