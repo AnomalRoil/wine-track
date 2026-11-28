@@ -235,6 +235,7 @@ describe('rebaseReview', () => {
     { name: 'a new value', saved: 25, earlier: null, answer: found(price(32.5)), want: { found: price(32.5), status: 'pending' } },
     { name: 'the saved value', saved: 25, earlier: null, answer: found(price(25)), want: null },
     { name: 'the accepted value again', saved: 25, earlier: earlier('accepted'), answer: found(price(32.5)), want: { found: price(32.5), status: 'accepted' } },
+    { name: 'the saved value after another was accepted', saved: 25, earlier: earlier('accepted'), answer: found(price(25)), want: null },
     { name: 'another value after one was accepted', saved: 25, earlier: earlier('accepted'), answer: found(price(30)), want: { found: price(30), status: 'pending' } },
     { name: 'no value after one was accepted', saved: 25, earlier: earlier('accepted'), answer: found(null), want: { found: price(32.5), status: 'accepted' } },
     { name: 'no value after one was pending', saved: 25, earlier: earlier('pending'), answer: found(null), want: null },

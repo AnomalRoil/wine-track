@@ -102,10 +102,11 @@ export function rebaseReview(now: WineDraft, saved: Saved, earlier: DetailsRevie
 
 /**
  * What a new finding leaves under review: an earlier decision on the same finding, or an
- * accepted one when nothing new was found.
+ * accepted one when nothing was found. A finding that matches what is saved clears the review.
  */
 function refreshed<T>(earlier: Decided<T> | null, found: T | null, changes: (found: T) => boolean): Decided<T> | null {
-  if (found === null || !changes(found)) return earlier?.status === 'accepted' ? earlier : null
+  if (found === null) return earlier?.status === 'accepted' ? earlier : null
+  if (!changes(found)) return null
   return earlier && JSON.stringify(earlier.found) === JSON.stringify(found) ? earlier : { found, status: 'pending' }
 }
 

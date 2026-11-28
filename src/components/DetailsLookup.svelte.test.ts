@@ -353,3 +353,17 @@ it('keeps the note of accepted grapes when a second lookup finds others', async 
   expect(row.textContent).toContain('Typical blend for this appellation — not confirmed for this wine.')
   expect(row.textContent).not.toContain('pinot.example')
 })
+
+it('drops an accepted value when a second lookup finds the saved one', async () => {
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Value per bottle' }))
+  reply = ok({ ...answer, value: { ...answer.value, perBottle: 25 } })
+  await ask()
+  respond!()
+  await vi.waitFor(() => expect(button('Look up details online').disabled).toBe(false))
+  expect(screen.queryByRole('button', { name: 'Reject Value per bottle' })).toBeNull()
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ value: 25, valueHistory: [{ date: '2025-01-01', value: 25 }] })
+})
