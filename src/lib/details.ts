@@ -1,6 +1,6 @@
 import { mergeAging, NO_AGING, webUrl } from './aging'
 import { foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
-import { sameShares } from './grapes'
+import { cleanShares, sameShares } from './grapes'
 import { suggestions, type Suggestion } from './review'
 import type { Aging, Wine } from './types'
 
@@ -39,7 +39,8 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   const typical = data.grapes.confidence === 'typical-blend'
   if (data.grapes.confidence !== 'unknown' && grapes.grapes.length > 0 && !(typical && draft.grapes.length > 0)) {
     completed.grapes = grapes.grapes
-    completed.grapeShares = grapes.grapeShares
+    // A share the source does not state keeps the one the user entered.
+    completed.grapeShares = cleanShares(grapes.grapes, { ...draft.grapeShares, ...grapes.grapeShares })
   }
   const region = data.region?.trim() || draft.region
   const appellation = data.appellation?.trim() ?? ''
@@ -49,10 +50,8 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   if (data.color !== 'unknown') completed.color = data.color
   const list = suggestions(draft, completed, 'claude').map((s) => (s.field === 'grapes' ? { ...s, grapeShares: completed.grapeShares } : s))
   // Shares a source states for the grapes already listed are worth a suggestion too.
-  // A share the source does not state keeps the one the user entered.
-  const shares = { ...draft.grapeShares, ...completed.grapeShares }
-  if (!list.some((s) => s.field === 'grapes') && !sameShares(shares, draft.grapeShares)) {
-    list.unshift({ field: 'grapes', value: completed.grapes, grapeShares: shares, source: 'claude', status: 'pending', edited: false })
+  if (!list.some((s) => s.field === 'grapes') && !sameShares(completed.grapeShares, draft.grapeShares)) {
+    list.unshift({ field: 'grapes', value: completed.grapes, grapeShares: completed.grapeShares, source: 'claude', status: 'pending', edited: false })
   }
   // The taste profile is left to the drinking-window lookup, whose editor shows it.
   const aging = foundAging({ ...data.aging, profile: null })
