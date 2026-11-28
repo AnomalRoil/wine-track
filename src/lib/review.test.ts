@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, type WineDraft } from './extract'
-import { acceptPending, active, edit, formatValue, merge, pendingCount, resolve, setStatus, suggestions, type Suggestion } from './review'
+import { acceptPending, active, edit, formatValue, merge, pendingCount, reapply, resolve, setStatus, suggestions, type Suggestion } from './review'
 
 const draft: WineDraft = { ...emptyDraft(), name: 'Les Clos', producer: 'Dauvissat', region: 'Chablis' }
 
@@ -131,4 +131,46 @@ describe('formatValue', () => {
   it('shows grape shares', () =>
     expect(formatValue(pending({ field: 'grapes', value: ['Merlot', 'Malbec'], grapeShares: { Merlot: 87.5 } }))).toBe('Merlot 87.5%, Malbec'))
   it('shows a missing code as empty', () => expect(formatValue(pending({ field: 'lwin', value: null }))).toBe(''))
+})
+
+describe('reapply', () => {
+  const shared = { ...grapes, grapeShares: { Chardonnay: 100 } }
+  const list = [shared, country]
+  const accepted = setStatus(list, null, 'accepted')
+  const cases: { name: string; draft: WineDraft; prev: Suggestion[]; next: Suggestion[]; want: WineDraft }[] = [
+    { name: 'accepting fills the field', draft, prev: list, next: setStatus(list, country, 'accepted'), want: { ...draft, country: 'France' } },
+    {
+      name: 'accepting grapes brings their shares',
+      draft,
+      prev: list,
+      next: setStatus(list, shared, 'accepted'),
+      want: { ...draft, grapes: ['Chardonnay'], grapeShares: { Chardonnay: 100 } },
+    },
+    { name: 'rejecting a pending one changes nothing', draft, prev: list, next: setStatus(list, country, 'rejected'), want: draft },
+    {
+      name: 'rejecting an accepted one restores the field',
+      draft: { ...draft, country: 'France' },
+      prev: setStatus(list, country, 'accepted'),
+      next: setStatus(list, country, 'rejected'),
+      want: draft,
+    },
+    {
+      name: 'rejecting keeps what the user typed since',
+      draft: { ...draft, country: 'Italia' },
+      prev: setStatus(list, country, 'accepted'),
+      next: setStatus(list, country, 'rejected'),
+      want: { ...draft, country: 'Italia' },
+    },
+    {
+      name: 'an edited value replaces the accepted one',
+      draft: { ...draft, country: 'France', grapes: ['Chardonnay'], grapeShares: { Chardonnay: 100 } },
+      prev: accepted,
+      next: edit(accepted, accepted[1], 'Frankreich')!,
+      want: { ...draft, country: 'Frankreich', grapes: ['Chardonnay'], grapeShares: { Chardonnay: 100 } },
+    },
+    { name: 'an unchanged review leaves the draft', draft: { ...draft, name: 'Typed' }, prev: list, next: list, want: { ...draft, name: 'Typed' } },
+  ]
+  it.each(cases)('$name', ({ draft: current, prev, next, want }) => {
+    expect(reapply(current, draft, prev, next)).toEqual(want)
+  })
 })
