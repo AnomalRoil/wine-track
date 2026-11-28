@@ -292,3 +292,22 @@ it('keeps the form and the chosen picture when the write fails', async () => {
   expect(screen.getByText('Change picture')).toBeTruthy()
   expect(store.wines[0].photoId).toBeNull()
 })
+
+it('saves the other changes once an unreadable first picture is discarded', async () => {
+  vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
+  await openEditor()
+  await fireEvent.input(name(), { target: { value: 'Renamed' } })
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('The picture could not be read. Try another one.')
+  expect(screen.queryByRole('button', { name: 'Remove picture' })).toBeNull()
+
+  await fireEvent.click(button('Discard picture'))
+  expect(screen.queryByText('The picture could not be read. Try another one.')).toBeNull()
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: null })
+  expect(vi.mocked(db.putWine).mock.calls[0][1]).toBeNull()
+})

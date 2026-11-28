@@ -93,6 +93,7 @@ export const en = {
   'form.changePhoto': 'Change picture',
   'form.removePhoto': 'Remove picture',
   'form.photoFailed': 'The picture could not be read. Try another one.',
+  'form.discardPhoto': 'Discard picture',
 
   'detail.drinkBy': 'Drink before',
   'detail.tasteAgain': 'Taste again on',
@@ -335,6 +336,7 @@ export const fr: Messages<typeof en> = {
   'form.changePhoto': 'Changer la photo',
   'form.removePhoto': 'Retirer la photo',
   'form.photoFailed': 'Photo illisible. Essayez-en une autre.',
+  'form.discardPhoto': 'Abandonner la photo',
 
   'detail.drinkBy': 'À boire avant',
   'detail.tasteAgain': 'Regoûter le',
@@ -579,6 +581,7 @@ export const de: Messages<typeof en> = {
   'form.changePhoto': 'Foto ändern',
   'form.removePhoto': 'Foto entfernen',
   'form.photoFailed': 'Das Foto ist nicht lesbar. Versuchen Sie ein anderes.',
+  'form.discardPhoto': 'Foto verwerfen',
 
   'detail.drinkBy': 'Trinken vor',
   'detail.tasteAgain': 'Erneut verkosten am',

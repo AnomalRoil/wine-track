@@ -50,9 +50,14 @@
     }
   }
 
-  function remove() {
+  /** Drops the unreadable choice, keeping the picture as it was before it. */
+  function discard() {
     picks++
     failed = false
+  }
+
+  function remove() {
+    discard()
     choose(null)
   }
 
@@ -64,7 +69,7 @@
   /**
    * The picture to save once a photo being resized is ready: undefined when unchanged, null
    * when removed. Throws while the latest choice is unreadable, so the save stops until another
-   * picture is picked or the picture is removed.
+   * picture is picked, or the unreadable one is discarded or removed.
    */
   export async function change(): Promise<Photo | null | undefined> {
     while (task) await task
@@ -91,7 +96,12 @@
     <button type="button" class="link" {disabled} onclick={remove}>{t('form.removePhoto')}</button>
   {/if}
 </div>
-{#if failed}<p class="error">{t('form.photoFailed')}</p>{/if}
+{#if failed}
+  <p class="error">
+    {t('form.photoFailed')}
+    <button type="button" class="link" {disabled} onclick={discard}>{t('form.discardPhoto')}</button>
+  </p>
+{/if}
 
 <style>
   .photo-actions {
