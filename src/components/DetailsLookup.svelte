@@ -32,7 +32,7 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   const pending = $derived(current !== null && hasPending(current))
 
   // What is found answers for the wine as identified when asked. The user editing what identifies
-  // it, or closing the form, drops the answer; edits made by accepting a suggestion keep it.
+  // it, or closing the form, drops the answer; accepting or rejecting a suggestion keeps it.
   // Fields already accepted show in the form, so they stay.
   let lookups = 0
   const identity = (d: WineDraft) => `${wineQuery(d)}\n${d.sizeCl}`
@@ -87,10 +87,15 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
 
   function setReview(next: Suggestion[]) {
     if (!current) return
-    const applied = reapply($state.snapshot(draft), current.base, current.suggestions, next)
+    const before = $state.snapshot(draft)
+    const applied = reapply(before, current.base, current.suggestions, next)
+    // A value the user typed is a correction like one typed in the form, not part of the answer.
+    const typed = next.some((s) => s.edited && s.status === 'accepted' && !current!.suggestions.includes(s))
+    const keep = !typed || identity(applied) === identity(before)
     answersFor = identity(applied)
     draft = applied
-    current = { ...current, suggestions: next }
+    if (keep) current = { ...current, suggestions: next }
+    else clear()
   }
 
   function setAging(status: SuggestionStatus) {

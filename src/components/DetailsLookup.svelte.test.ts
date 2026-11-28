@@ -403,3 +403,19 @@ it('keeps the window and value found when a place suggestion is accepted or reje
 
   expect(store.wines[0]).toMatchObject({ appellation: 'Morgon', region: '', value: 32.5, drinkFrom: 2024 })
 })
+
+it('drops the window and value found once an appellation suggestion is edited', async () => {
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Value per bottle' }))
+  await fireEvent.click(button('Accept Drinking window'))
+  const review = button('Edit Appellation').closest('.details')!
+  await fireEvent.click(button('Edit Appellation'))
+  const input = review.querySelector('input')!
+  await fireEvent.input(input, { target: { value: 'Fleurie' } })
+  await fireEvent.keyDown(input, { key: 'Enter' })
+  expect(screen.queryByRole('button', { name: 'Reject Value per bottle' })).toBeNull()
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
+})
