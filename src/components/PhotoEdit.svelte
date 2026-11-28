@@ -14,8 +14,7 @@
   let photo = $state.raw<Photo | null | undefined>(undefined)
   let url = $state<string | null>(null)
   let failed = $state(false)
-  /** The photo being resized, resolving to false when it failed and is still the latest choice. */
-  let task: Promise<boolean> | null = null
+  let task: Promise<void> | null = null
   // Bumped by every choice and on close, so a photo still resizing then is dropped.
   let picks = 0
 
@@ -41,16 +40,13 @@
     })
   }
 
-  async function resize(file: File, current: number): Promise<boolean> {
+  async function resize(file: File, current: number) {
     try {
       const blob = await processPhoto(file)
       const next = { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
       if (current === picks) choose(next)
-      return true
     } catch {
-      if (current !== picks) return true
-      failed = true
-      return false
+      if (current === picks) failed = true
     }
   }
 
@@ -67,10 +63,12 @@
 
   /**
    * The picture to save once a photo being resized is ready: undefined when unchanged, null
-   * when removed. Throws when that photo fails, so the save stops while the error shows.
+   * when removed. Throws while the latest choice is unreadable, so the save stops until another
+   * picture is picked or the picture is removed.
    */
   export async function change(): Promise<Photo | null | undefined> {
-    while (task) if (!(await task)) throw new Error('picture unreadable')
+    while (task) await task
+    if (failed) throw new Error('picture unreadable')
     return photo
   }
 

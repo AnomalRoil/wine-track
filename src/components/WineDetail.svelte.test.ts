@@ -248,6 +248,37 @@ it('stops the save and shows why when the picture it waits for cannot be read', 
   expect(db.putWine).not.toHaveBeenCalled()
 })
 
+it('stops the save when the picture failed before Save', async () => {
+  vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('The picture could not be read. Try another one.')
+
+  await fireEvent.click(button('Save'))
+  await fireEvent.click(button('Save'))
+
+  await vi.waitFor(() => expect(button('Save').disabled).toBe(false))
+  expect(screen.getByLabelText('Wine name')).toBeTruthy()
+  expect(db.putWine).not.toHaveBeenCalled()
+})
+
+it('saves once another picture replaces an unreadable one', async () => {
+  vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('The picture could not be read. Try another one.')
+  await fireEvent.click(button('Save'))
+
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('Change picture')
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+  expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('resized')
+})
+
 it('keeps the form and the chosen picture when the write fails', async () => {
   vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
   await openEditor()
