@@ -7,8 +7,15 @@
   let {
     suggestions,
     disabled = false,
+    bulk = true,
     onchange,
-  }: { suggestions: Suggestion[]; disabled?: boolean; onchange: (next: Suggestion[]) => void } = $props()
+  }: {
+    suggestions: Suggestion[]
+    disabled?: boolean
+    /** Shows the accept and reject line actions. */
+    bulk?: boolean
+    onchange: (next: Suggestion[]) => void
+  } = $props()
 
   // By field and source: bulk actions replace the suggestion objects while one is edited.
   let editing = $state<Pick<Suggestion, 'field' | 'source'> | null>(null)
@@ -115,14 +122,16 @@
       </div>
     </div>
   {/each}
-  <div class="row">
-    {#if pendingCount(suggestions) > 0}
-      <button class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
-    {/if}
-    {#if suggestions.some((s) => s.status !== 'rejected')}
-      <button class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
-    {/if}
-  </div>
+  {#if bulk}
+    <div class="row">
+      {#if pendingCount(suggestions) > 0}
+        <button class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
+      {/if}
+      {#if suggestions.some((s) => s.status !== 'rejected')}
+        <button class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <style>

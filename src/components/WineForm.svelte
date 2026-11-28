@@ -25,6 +25,7 @@
     saving = false,
     busy = false,
     photoNote,
+    lookup,
     extra,
   }: {
     draft: WineDraft
@@ -40,6 +41,8 @@
     busy?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
+    /** An action rendered under the vintage, filling the fields below it. */
+    lookup?: Snippet
     /** Extra fields rendered above the actions. */
     extra?: Snippet
   } = $props()
@@ -194,6 +197,7 @@
     bind:value={draft.vintage}
     oninput={() => touch('vintage')}
   />
+  {@render lookup?.()}
 
   <label for="grape-input">{t('form.grapes')}</label>
   <ChipInput

@@ -16,6 +16,7 @@
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
+  import { acceptedPatch } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -39,6 +40,7 @@
   } from '../lib/store.svelte'
   import type { Placement, Tasting, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
+  import DetailsLookup from './DetailsLookup.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
   import Stars from './Stars.svelte'
@@ -77,6 +79,7 @@
   let opened = emptyDraft()
   let photoUrl = $state<string | null>(null)
   let aging = $state<AgingPanel>()
+  let details = $state<DetailsLookup>()
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -150,10 +153,12 @@
     if (!wine || saving || store.restoring) return
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
+    const found = details?.accepted() ?? { aging: null, value: null }
+    const date = today()
     saving = true
     let saved: boolean
     try {
-      saved = await patchWine(wine.id, () => fields, since)
+      saved = await patchWine(wine.id, (w) => ({ ...acceptedPatch(w, found, date), ...fields }), since)
     } finally {
       saving = false
     }
@@ -212,6 +217,9 @@
   <p class="muted">…</p>
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+    {#snippet lookup()}
+      <DetailsLookup bind:this={details} bind:draft disabled={saving || store.restoring} />
+    {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}
     {/snippet}
