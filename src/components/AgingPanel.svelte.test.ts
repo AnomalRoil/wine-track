@@ -64,14 +64,14 @@ it('keeps the draft after a restore and saves it on retry', async () => {
 })
 
 it('says the save failed, not that something changed, when the write fails', async () => {
-  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('closed', 'InvalidStateError'))
   renderPanel()
   await fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   await fireEvent.input(decant(), { target: { value: '30' } })
 
   await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-  expect(await screen.findByText('The changes could not be saved. Free up storage on this device and try again.')).toBeTruthy()
+  expect(await screen.findByText('The changes could not be saved. Try again.')).toBeTruthy()
   expect(decant().value).toBe('30')
 })
 

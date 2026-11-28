@@ -284,14 +284,14 @@ it('saves once another picture replaces an unreadable one', async () => {
 })
 
 it('keeps the form and the chosen picture when the write fails', async () => {
-  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('closed', 'InvalidStateError'))
   await openEditor()
   await pickPhoto(photoInput('Add picture'))
   await screen.findByText('Change picture')
 
   await fireEvent.click(button('Save'))
 
-  expect(await screen.findByText('The changes could not be saved. Free up storage on this device and try again.')).toBeTruthy()
+  expect(await screen.findByText('The changes could not be saved. Try again.')).toBeTruthy()
   expect(screen.queryByText('Something changed in the meantime. Check and try again.')).toBeNull()
   expect(screen.getByText('Change picture')).toBeTruthy()
   expect(store.wines[0].photoId).toBeNull()
