@@ -30,6 +30,7 @@
     currentStock,
     movementsFor,
     patchWine,
+    type Patched,
     removeTasting,
     removeWine,
     sortedCellars,
@@ -63,7 +64,7 @@
   let editing = $state(false)
   let since = 0
   let saving = $state(false)
-  let stale = $state(false)
+  let problem = $state<'stale' | 'failed' | null>(null)
   // Bumped when the editor opens or closes, so a save still pending then does not close the next one.
   let session = 0
   $effect(() => () => void session++)
@@ -142,7 +143,7 @@
     openedPhotoId = wine.photoId
     since = storeGeneration()
     session++
-    stale = false
+    problem = null
     editing = true
   }
 
@@ -156,7 +157,7 @@
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
     saving = true
-    let saved: boolean
+    let saved: Patched
     try {
       const photo = await photoEdit?.change()
       if (current !== session) return
@@ -169,11 +170,12 @@
       saving = false
     }
     if (current !== session) return
-    stale = !saved
-    if (saved) {
+    if (saved === 'saved') {
       editing = false
       return
     }
+    problem = saved
+    if (saved === 'failed') return
     // Rebase the kept changes onto the wine as it is now, so the next Save writes what the form shows.
     since = storeGeneration()
     if (!wine) return
@@ -228,7 +230,7 @@
       <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
-      {#if stale}<p class="error">{t('form.stale')}</p>{/if}
+      {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
     {/snippet}
   </WineForm>
 {:else}

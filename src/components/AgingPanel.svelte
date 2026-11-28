@@ -3,7 +3,7 @@
   import { cleanAging, lastYear, mergeAging, NO_AGING, phaseOf, profileAxes, timeline as timelineOf, WINDOW_KEYS } from '../lib/aging'
   import { thisYear } from '../lib/due'
   import { t } from '../lib/i18n.svelte'
-  import { patchWine, store, storeGeneration } from '../lib/store.svelte'
+  import { patchWine, store, storeGeneration, type Patched } from '../lib/store.svelte'
   import type { Aging, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
   import AgingTimeline from './AgingTimeline.svelte'
@@ -20,7 +20,7 @@
   let editing = $state(false)
   let draft = $state<Aging>({ ...NO_AGING })
   let saving = $state(false)
-  let stale = $state(false)
+  let problem = $state<'stale' | 'failed' | null>(null)
   let since = 0
   // Bumped when the editor opens or closes, so a save still pending then does not close the next one.
   let session = 0
@@ -35,7 +35,7 @@
       draft = mergeAging(NO_AGING, $state.snapshot(wine))
       since = storeGeneration()
       session++
-      stale = false
+      problem = null
       editing = true
       await tick()
     }
@@ -48,7 +48,7 @@
     if (saving || store.restoring) return
     const current = session
     saving = true
-    let saved: boolean
+    let saved: Patched
     try {
       const aging = cleanAging($state.snapshot(draft))
       saved = await patchWine(wine.id, () => aging, since)
@@ -56,10 +56,10 @@
       saving = false
     }
     if (current !== session) return
-    stale = !saved
-    if (saved) editing = false
+    if (saved === 'saved') editing = false
+    else problem = saved
     // The next Save applies the kept draft to the wine as it is now.
-    else since = storeGeneration()
+    if (saved === 'stale') since = storeGeneration()
   }
 
   function cancel() {
@@ -77,7 +77,7 @@
   {#if editing}
     <form onsubmit={save}>
       <AgingFields bind:aging={draft} {wine} />
-      {#if stale}<p class="error">{t('form.stale')}</p>{/if}
+      {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
 
       <div class="row actions">
         <button type="button" disabled={saving} onclick={cancel}>{t('form.cancel')}</button>
