@@ -290,6 +290,21 @@ it('marks wines as recent when bottles return to the waiting list or are added',
   expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
 })
 
+it('marks wines as recent when a smaller rack drops their bottles', async () => {
+  const kept = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a')
+  const dropped = place({ rackId: 'r', layer: 0, row: 2, column: 0 }, 'b')
+  store.racks = [rack]
+  store.placements = [kept, dropped]
+  recent.touches = {}
+
+  const resize = updateRack({ ...rack, rows: 2 }, [dropped.id])
+  await release(resize)
+
+  expect(await resize).toBe(true)
+  expect(store.placements).toEqual([kept])
+  expect(Object.keys(recent.touches)).toEqual(['b'])
+})
+
 it('does not mark wines whose bottles leave the stock with their cellar', async () => {
   store.cellars = [cellar('home'), cellar('cave', 1)]
   store.movements = [mv({ id: 'm0', wineId: 'w1', quantity: 1, cellarId: 'cave' })]

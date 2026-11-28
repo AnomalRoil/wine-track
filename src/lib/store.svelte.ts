@@ -431,14 +431,17 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
 
 /** Saves racks and empties the slots they no longer hold. */
 async function putRacks(racks: Rack[]): Promise<void> {
-  const dropped = racks.flatMap((r) => outside(r, store.placements)).map((p) => p.id)
+  const outsides = racks.flatMap((r) => outside(r, store.placements))
+  const dropped = outsides.map((p) => p.id)
   await db.putRacks($state.snapshot(racks), dropped)
   for (const r of racks) {
     const i = store.racks.findIndex((x) => x.id === r.id)
     if (i >= 0) store.racks[i] = r
     else store.racks.push(r)
   }
-  if (dropped.length > 0) store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  if (dropped.length === 0) return
+  store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  touchWines(...outsides.map((p) => p.wineId))
 }
 
 /** Adds a rack. False when its cellar is gone. */
