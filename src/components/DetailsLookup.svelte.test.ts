@@ -11,7 +11,7 @@ import { makeWine, sse } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
-vi.mock('../lib/lwinData.svelte', async (original) => ({ ...(await original()), matchLwin: vi.fn() }))
+vi.mock('../lib/lwinData.svelte', async (original) => ({ ...(await original<typeof import('../lib/lwinData.svelte')>()), matchLwin: vi.fn() }))
 
 const home = { id: 'home', name: '', position: 0, storage: {} }
 
