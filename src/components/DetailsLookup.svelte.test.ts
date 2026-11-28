@@ -296,6 +296,16 @@ it('shows the window and value the wine has now', async () => {
   expect(window.textContent).toContain('now 2025–2040 · peak 2028–2032')
 })
 
+it('shows that a window with only peak years drops the drinking years', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, drinkFrom: 2028, peakFrom: 2028, peakUntil: 2035, drinkUntil: 2035 })]
+  reply = ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, peakFrom: 2028, peakUntil: 2035, drinkUntil: null, servingMinC: null, servingMaxC: null } })
+  await lookUp()
+  respond!()
+  const window = (await screen.findByRole('button', { name: 'Accept Drinking window' })).closest('.field')!
+  expect(window.querySelector('.value')!.textContent).toBe('peak 2028–2035')
+  expect(window.textContent).toContain('now 2028–2035 · peak 2028–2035')
+})
+
 it('restores a rejected field to what a concurrent change saved', async () => {
   await lookUp()
   respond!()

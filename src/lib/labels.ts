@@ -1,4 +1,4 @@
-import { formatServing, WINDOW_KEYS, type TempUnit } from './aging'
+import { formatServing, type TempUnit } from './aging'
 import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
@@ -57,7 +57,7 @@ export function failureText(kind: FailureKind, detail?: string): string {
 
 /** "2024–2035 · peak 2026–2030 · 14–16 °C · Decant 30 min", leaving out what `a` does not state. */
 export function windowText(a: Aging, unit: TempUnit): string {
-  const years = WINDOW_KEYS.some((k) => a[k] !== null) ? `${a.drinkFrom ?? a.peakFrom ?? '…'}–${a.drinkUntil ?? a.peakUntil ?? '…'}` : null
+  const years = a.drinkFrom !== null || a.drinkUntil !== null ? `${a.drinkFrom ?? '…'}–${a.drinkUntil ?? '…'}` : null
   const peak = a.peakFrom !== null || a.peakUntil !== null ? t('details.peak', { years: `${a.peakFrom ?? '…'}–${a.peakUntil ?? '…'}` }) : null
   const decant = a.decantMinutes === null ? null : a.decantMinutes > 0 ? t('aging.decantFor', { n: a.decantMinutes }) : t('aging.noDecant')
   return [years, peak, formatServing(a.servingMinC, a.servingMaxC, unit), decant].filter(Boolean).join(' · ')
