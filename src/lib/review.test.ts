@@ -137,6 +137,7 @@ describe('reapply', () => {
   const shared = { ...grapes, grapeShares: { Chardonnay: 100 } }
   const list = [shared, country]
   const accepted = setStatus(list, null, 'accepted')
+  const blend = [pending({ field: 'grapes', value: ['Chardonnay', 'Aligoté'], grapeShares: { Chardonnay: 90, Aligoté: 10 } })]
   const cases: { name: string; draft: WineDraft; prev: Suggestion[]; next: Suggestion[]; want: WineDraft }[] = [
     { name: 'accepting fills the field', draft, prev: list, next: setStatus(list, country, 'accepted'), want: { ...draft, country: 'France' } },
     {
@@ -174,6 +175,13 @@ describe('reapply', () => {
       prev: setStatus(list, shared, 'accepted'),
       next: setStatus(list, shared, 'rejected'),
       want: { ...draft, grapes: ['Chardonnay'], grapeShares: { Chardonnay: 90 } },
+    },
+    {
+      name: 'rejecting restores grapes whose shares were only reordered',
+      draft: { ...draft, grapes: ['Chardonnay', 'Aligoté'], grapeShares: { Aligoté: 10, Chardonnay: 90 } },
+      prev: setStatus(blend, blend[0], 'accepted'),
+      next: setStatus(blend, blend[0], 'rejected'),
+      want: draft,
     },
     { name: 'an unchanged review leaves the draft', draft: { ...draft, name: 'Typed' }, prev: list, next: list, want: { ...draft, name: 'Typed' } },
   ]

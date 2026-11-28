@@ -1,6 +1,6 @@
 import { parseLwinCode } from './csvImport'
 import type { WineDraft } from './extract'
-import { cleanShares, parseGrapes, type GrapeShares } from './grapes'
+import { cleanShares, parseGrapes, sameShares, type GrapeShares } from './grapes'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -126,8 +126,8 @@ export function reapply(draft: WineDraft, base: WineDraft, prev: readonly Sugges
     const after = active(next).find((s) => s.field === field)
     const accepted = after?.status === 'accepted'
     if (before === after || (!accepted && before?.status !== 'accepted')) continue
-    const kept = (d: WineDraft) => JSON.stringify(field === 'grapes' ? [d.grapes, d.grapeShares] : d[field])
-    if (!accepted && kept(draft) !== kept(was)) continue
+    const kept = JSON.stringify(draft[field]) === JSON.stringify(was[field]) && (field !== 'grapes' || sameShares(draft.grapeShares, was.grapeShares))
+    if (!accepted && !kept) continue
     Object.assign(out, { [field]: now[field] })
     if (field === 'grapes') out.grapeShares = now.grapeShares
   }
