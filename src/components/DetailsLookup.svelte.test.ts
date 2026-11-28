@@ -129,3 +129,15 @@ it('drops a pending answer once the vintage changes', async () => {
   expect(screen.queryByRole('button', { name: 'Accept Region' })).toBeNull()
   expect(screen.queryByText('Review each suggestion. Accepted ones are saved with the wine.')).toBeNull()
 })
+
+it('drops the window and value found once the bottle size changes', async () => {
+  await lookUp()
+  respond!()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept Value per bottle' }))
+  await fireEvent.click(button('Accept Drinking window'))
+  await fireEvent.change(screen.getByLabelText('Bottle size'), { target: { value: '150' } })
+  expect(screen.queryByRole('button', { name: 'Reject Value per bottle' })).toBeNull()
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ sizeCl: 150, value: 25, drinkFrom: null })
+})

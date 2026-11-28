@@ -10,7 +10,7 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { money } from '../lib/money'
-  import { acceptPending, merge, reapply, setStatus, suggestions as suggest, type Suggestion, type SuggestionStatus } from '../lib/review'
+  import { acceptPending, merge, pendingCount, reapply, setStatus, suggestions as suggest, type Suggestion, type SuggestionStatus } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
   import type { Aging } from '../lib/types'
   import CompletionReview from './CompletionReview.svelte'
@@ -30,16 +30,23 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
   let value = $state.raw<{ found: ValueFound; status: SuggestionStatus } | null>(null)
 
   const shown = $derived(review.length > 0 || aging !== null || value !== null)
-  const pending = $derived(review.some((s) => s.status === 'pending') || aging?.status === 'pending' || value?.status === 'pending')
+  const pending = $derived(pendingCount(review) > 0 || aging?.status === 'pending' || value?.status === 'pending')
 
-  // A pending answer is dropped when the wine it asks about changes or the form closes.
+  // A pending answer, and the window and value found, are dropped when the wine they answer for
+  // changes or the form closes. Fields already accepted show in the form, so they stay.
   let lookups = 0
-  const asked = $derived(`${draft.name}\n${draft.producer}\n${draft.vintage}`)
+  const asked = $derived(`${draft.name}\n${draft.producer}\n${draft.vintage}\n${draft.sizeCl}`)
   $effect(() => {
     void asked
     return () => {
       lookups++
       lookingUp = false
+      note = null
+      review = []
+      base = null
+      grapesSource = null
+      aging = null
+      value = null
     }
   })
 
@@ -97,7 +104,8 @@ Accepted fields go into the draft; an accepted window and value wait for `accept
 
   function windowText(a: Aging): string {
     const years = WINDOW_KEYS.some((k) => a[k] !== null) ? `${a.drinkFrom ?? a.peakFrom ?? '…'}–${a.drinkUntil ?? a.peakUntil ?? '…'}` : null
-    return [years, formatServing(a.servingMinC, a.servingMaxC, settings.tempUnit)].filter(Boolean).join(' · ')
+    const decant = a.decantMinutes === null ? null : a.decantMinutes > 0 ? t('aging.decantFor', { n: a.decantMinutes }) : t('aging.noDecant')
+    return [years, formatServing(a.servingMinC, a.servingMaxC, settings.tempUnit), decant].filter(Boolean).join(' · ')
   }
 </script>
 
