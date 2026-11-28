@@ -55,14 +55,15 @@ function lastMovements(movements: Movement[], cellarId: string): Map<string, str
 
 /**
  * `items` most recent wine first: the latest of its creation, its last movement in `cellarId`
- * (dated at midnight, as movements carry no time, and capped at `now` so a future date does
- * not pin a wine on top) and its touch. Ties sort by name.
+ * (dated at midnight, as movements carry no time, and ignored when after `now` so a planned
+ * delivery does not pin a wine on top) and its touch. Ties sort by name.
  */
 export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], cellarId: string, touches: Touches, now: number): T[] {
   const last = lastMovements(movements, cellarId)
   const recency = (wine: Wine) => {
     const date = last.get(wine.id)
-    return Math.max(wine.createdAt, date ? Math.min(dayStart(date), now) : 0, touches[wine.id] ?? 0)
+    const moved = date ? dayStart(date) : 0
+    return Math.max(wine.createdAt, moved <= now ? moved : 0, touches[wine.id] ?? 0)
   }
   const name = (wine: Wine) => wine.name || wine.producer
   return items

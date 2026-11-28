@@ -33,10 +33,10 @@ describe('byRecency', () => {
       want: ['c', 'b', 'a'],
     },
     {
-      name: 'future movement counts as now',
+      name: 'future movement ignored',
       movements: [mv({ id: '1', wineId: 'a', date: '2026-12-01', cellarId: 'home' })],
-      touches: { b: day('2026-06-02') },
-      want: ['b', 'a', 'c'],
+      touches: { b: day('2026-05-01') },
+      want: ['b', 'c', 'a'],
     },
     { name: 'touch', touches: { b: day('2026-05-01') }, want: ['b', 'c', 'a'] },
     { name: 'ties by name', touches: { a: day('2026-05-01'), b: day('2026-05-01'), c: day('2026-05-01') }, want: ['a', 'b', 'c'] },
