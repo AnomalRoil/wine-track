@@ -11,6 +11,7 @@ export const en = {
   'diag.task.grapes': 'Grape lookup',
   'diag.task.aging': 'Drinking window',
   'diag.task.completion': 'Import completion',
+  'diag.task.details': 'Details lookup',
 } as const
 
 export const fr: Messages<typeof en> = {
@@ -24,6 +25,7 @@ export const fr: Messages<typeof en> = {
   'diag.task.grapes': 'Recherche des cépages',
   'diag.task.aging': 'Fenêtre de dégustation',
   'diag.task.completion': 'Complément d’import',
+  'diag.task.details': 'Recherche des détails',
 }
 
 export const de: Messages<typeof en> = {
@@ -37,4 +39,5 @@ export const de: Messages<typeof en> = {
   'diag.task.grapes': 'Rebsortensuche',
   'diag.task.aging': 'Trinkfenster',
   'diag.task.completion': 'Import-Ergänzung',
+  'diag.task.details': 'Detailsuche',
 }
