@@ -484,3 +484,49 @@ it('keeps unfinished text typed while a failed clear was pending', async () => {
   await vi.waitFor(() => expect(alert).toHaveBeenCalled())
   expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('100/')
 })
+
+it('keeps an unfinished date typed while a failed clear was pending', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  let reject!: (error: Error) => void
+  vi.mocked(db.putWine).mockImplementationOnce(() => new Promise((_, r) => (reject = r)))
+  store.wines[0].drinkBy = '2030-01-01'
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Drink before/))
+  const input = screen.getByLabelText<HTMLInputElement>('Drink before')
+  await fireEvent.input(input, { target: { value: '' } })
+  await fireEvent.change(input)
+
+  // A date input reports an unfinished date as '', like a cleared one.
+  await fireEvent.input(input, { target: { value: '' } })
+  reject(new Error('quota'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalled())
+  expect(input.value).toBe('')
+})
+
+it('shows the picture controls only in the edit page', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  for (const label of ['Take picture', 'Add picture', 'Change picture', 'Remove picture']) {
+    expect(screen.queryByText(label)).toBeNull()
+  }
+
+  await fireEvent.click(button('Edit wine'))
+
+  for (const label of ['Take picture', 'Change picture', 'Remove picture']) {
+    expect(screen.getByText(label)).toBeTruthy()
+  }
+})
+
+it('says the picture is being prepared while it is resized', async () => {
+  let resized!: (blob: Blob) => void
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
+  await openEditor()
+
+  await pickPhoto(photoInput('Add picture'))
+
+  expect(screen.getByRole('status').textContent).toBe('Preparing picture…')
+  resized(new Blob(['first'], { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(screen.queryByText('Preparing picture…')).toBeNull())
+  expect(screen.getByText('Change picture')).toBeTruthy()
+})

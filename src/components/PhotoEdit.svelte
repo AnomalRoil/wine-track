@@ -14,6 +14,7 @@
   let photo = $state.raw<Photo | null | undefined>(undefined)
   let url = $state<string | null>(null)
   let failed = $state(false)
+  let resizing = $state(false)
   let task: Promise<void> | null = null
   // Bumped by every choice and on close, so a photo still resizing then is dropped.
   let picks = 0
@@ -33,6 +34,7 @@
     if (!file) return
     const current = ++picks
     failed = false
+    resizing = true
     const pending = resize(file, current)
     task = pending
     void pending.then(() => {
@@ -47,6 +49,8 @@
       if (current === picks) choose(next)
     } catch {
       if (current === picks) failed = true
+    } finally {
+      if (current === picks) resizing = false
     }
   }
 
@@ -54,6 +58,7 @@
   function discard() {
     picks++
     failed = false
+    resizing = false
   }
 
   function remove() {
@@ -96,6 +101,9 @@
     <button type="button" class="link" {disabled} onclick={remove}>{t('form.removePhoto')}</button>
   {/if}
 </div>
+{#if resizing}
+  <p class="muted" role="status">{t('form.preparingPhoto')}</p>
+{/if}
 {#if failed}
   <p class="error">
     {t('form.photoFailed')}

@@ -92,6 +92,7 @@ export const en = {
   'form.addPhoto': 'Add picture',
   'form.changePhoto': 'Change picture',
   'form.removePhoto': 'Remove picture',
+  'form.preparingPhoto': 'Preparing picture…',
   'form.photoFailed': 'The picture could not be read. Try another one.',
   'form.discardPhoto': 'Discard picture',
 
@@ -335,6 +336,7 @@ export const fr: Messages<typeof en> = {
   'form.addPhoto': 'Ajouter une photo',
   'form.changePhoto': 'Changer la photo',
   'form.removePhoto': 'Retirer la photo',
+  'form.preparingPhoto': 'Préparation de la photo…',
   'form.photoFailed': 'Photo illisible. Essayez-en une autre.',
   'form.discardPhoto': 'Abandonner la photo',
 
@@ -580,6 +582,7 @@ export const de: Messages<typeof en> = {
   'form.addPhoto': 'Foto hinzufügen',
   'form.changePhoto': 'Foto ändern',
   'form.removePhoto': 'Foto entfernen',
+  'form.preparingPhoto': 'Foto wird vorbereitet…',
   'form.photoFailed': 'Das Foto ist nicht lesbar. Versuchen Sie ein anderes.',
   'form.discardPhoto': 'Foto verwerfen',
 
