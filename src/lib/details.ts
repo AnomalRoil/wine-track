@@ -1,7 +1,7 @@
 import { mergeAging, NO_AGING, webUrl } from './aging'
 import { foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
 import { cleanShares, sameShares } from './grapes'
-import { merge, pendingCount, suggestions, type Suggestion, type SuggestionStatus } from './review'
+import { REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
 import type { Aging, Wine } from './types'
 
 /** A market value per bottle a lookup found, in the currency it was asked in. */
@@ -67,54 +67,54 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   }
 }
 
-/** A finding with the user's decision on it. */
-export interface Decided<T> {
-  found: T
-  status: SuggestionStatus
-}
+/** One finding of a details lookup under review, and whether applying the review takes it. */
+export type ReviewRow =
+  | { kind: 'field'; suggestion: Suggestion; accepted: boolean }
+  | { kind: 'aging'; found: Aging; accepted: boolean }
+  | { kind: 'value'; found: ValueFound; accepted: boolean }
 
-/** What a details lookup leaves under review. */
-export interface DetailsReview {
-  suggestions: Suggestion[]
-  /** The draft a field goes back to when its accepted suggestion is rejected. */
-  base: WineDraft
-  aging: Decided<Aging> | null
-  value: Decided<ValueFound> | null
+function isEmpty(draft: WineDraft, field: ReviewField): boolean {
+  const value = draft[field]
+  return value === null || value.length === 0 || (typeof value === 'string' && value.trim() === '')
 }
 
 /**
- * The review once an answer lands for the draft `now`, whose saved window and value are `saved`.
- * Suggestions accepted in `earlier` stay so they can still be rejected. `answer` is null when the
- * lookup failed; `lwin` holds what the LWIN match suggests.
+ * The rows to review for what `found` and an LWIN match propose against `draft` and the window
+ * and value `current` holds, in form order. A row that only fills empty fields starts accepted;
+ * one that replaces a value does not.
  */
-export function rebaseReview(now: WineDraft, saved: Saved, earlier: DetailsReview | null, answer: DetailsFound | null, lwin: Suggestion[]): DetailsReview {
-  const kept = earlier?.suggestions.filter((s) => s.status === 'accepted') ?? []
-  const base = { ...now }
-  for (const s of kept) {
-    Object.assign(base, { [s.field]: earlier!.base[s.field] })
-    if (s.field === 'grapes') base.grapeShares = earlier!.base.grapeShares
-  }
-  return {
-    suggestions: merge(kept, answer ? merge(answer.suggestions, lwin) : lwin),
-    base,
-    aging: answer ? refreshed(earlier?.aging ?? null, answer.aging, (a) => changesAging(saved, a)) : (earlier?.aging ?? null),
-    value: answer ? refreshed(earlier?.value ?? null, answer.value, (v) => v.amount !== saved.value) : (earlier?.value ?? null),
-  }
+export function reviewRows(draft: WineDraft, current: Saved, found: DetailsFound, lwin: readonly Suggestion[]): ReviewRow[] {
+  // The web answer wins over the LWIN match for a field both propose.
+  const proposed = [...found.suggestions, ...lwin.filter((l) => !found.suggestions.some((s) => s.field === l.field))]
+  const rows: ReviewRow[] = REVIEW_FIELDS.flatMap((field) =>
+    proposed.filter((s) => s.field === field).map((s) => ({ kind: 'field' as const, suggestion: s, accepted: isEmpty(draft, field) })),
+  )
+  if (found.aging && changesAging(current, found.aging)) rows.push({ kind: 'aging', found: found.aging, accepted: !overwritesAging(current, found.aging) })
+  if (found.value && found.value.amount !== current.value) rows.push({ kind: 'value', found: found.value, accepted: current.value === null })
+  return rows
 }
 
-/**
- * What a new finding leaves under review: an earlier decision on the same finding, or an
- * accepted one when nothing was found. A finding that matches what is saved clears the review.
- */
-function refreshed<T>(earlier: Decided<T> | null, found: T | null, changes: (found: T) => boolean): Decided<T> | null {
-  if (found === null) return earlier?.status === 'accepted' ? earlier : null
-  if (!changes(found)) return null
-  return earlier && JSON.stringify(earlier.found) === JSON.stringify(found) ? earlier : { found, status: 'pending' }
+/** What applying the accepted `rows` changes: the draft, and the window and value to save with it, or null. */
+export function applyRows(draft: WineDraft, rows: readonly ReviewRow[]): { draft: WineDraft; aging: Aging | null; value: number | null } {
+  const next = { ...draft }
+  let aging: Aging | null = null
+  let value: number | null = null
+  for (const row of rows) {
+    if (!row.accepted) continue
+    if (row.kind === 'aging') aging = row.found
+    else if (row.kind === 'value') value = row.found.amount
+    else {
+      const s = row.suggestion
+      Object.assign(next, { [s.field]: s.value })
+      if (s.field === 'grapes') next.grapeShares = s.grapeShares ?? {}
+    }
+  }
+  return { draft: next, aging, value }
 }
 
-/** True when `review` holds anything left for the user to decide. */
-export function hasPending(review: DetailsReview): boolean {
-  return pendingCount(review.suggestions) > 0 || review.aging?.status === 'pending' || review.value?.status === 'pending'
+function overwritesAging(current: Aging, found: Aging): boolean {
+  const merged = mergeAging(current, found)
+  return (Object.keys(NO_AGING) as (keyof Aging)[]).some((k) => current[k] !== null && JSON.stringify(merged[k]) !== JSON.stringify(current[k]))
 }
 
 function changesAging(saved: Aging, found: Aging): boolean {

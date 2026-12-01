@@ -1,6 +1,6 @@
 import { parseLwinCode } from './csvImport'
 import type { WineDraft } from './extract'
-import { cleanShares, parseGrapes, sameShares, type GrapeShares } from './grapes'
+import { cleanShares, parseGrapes, type GrapeShares } from './grapes'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -115,24 +115,3 @@ export function edit(list: readonly Suggestion[], target: Suggestion, raw: strin
   return list.map((s) => (s === target ? ({ ...s, ...patch, status: 'accepted', edited: true } as Suggestion) : s))
 }
 
-/**
- * `draft` after the review went from `prev` to `next`: a field whose shown suggestion became
- * accepted takes its value; one that stopped being accepted goes back to its value in `base`,
- * unless the user changed it since.
- */
-export function reapply(draft: WineDraft, base: WineDraft, prev: readonly Suggestion[], next: readonly Suggestion[]): WineDraft {
-  const was = resolve(base, prev)
-  const now = resolve(base, next)
-  const out = { ...draft }
-  for (const field of REVIEW_FIELDS) {
-    const before = active(prev).find((s) => s.field === field)
-    const after = active(next).find((s) => s.field === field)
-    const accepted = after?.status === 'accepted'
-    if (before === after || (!accepted && before?.status !== 'accepted')) continue
-    const kept = JSON.stringify(draft[field]) === JSON.stringify(was[field]) && (field !== 'grapes' || sameShares(draft.grapeShares, was.grapeShares))
-    if (!accepted && !kept) continue
-    Object.assign(out, { [field]: now[field] })
-    if (field === 'grapes') out.grapeShares = now.grapeShares
-  }
-  return out
-}

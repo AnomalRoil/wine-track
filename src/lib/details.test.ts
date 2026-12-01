@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_AGING } from './aging'
-import { acceptedPatch, hasPending, readDetails, readValue, rebaseReview, valuePatch, type DetailsFound, type DetailsReview, type ValueFound } from './details'
+import { acceptedPatch, applyRows, readDetails, readValue, reviewRows, valuePatch, type DetailsFound, type ReviewRow, type Saved, type ValueFound } from './details'
 import { calls, clearCalls } from './diagnostics.svelte'
 import { canLookupDetails, detailsPrompt, emptyDraft, lookupDetails, type DetailsLookup, type WineDraft } from './extract'
+import type { Suggestion } from './review'
 import { makeWine, sse, type FakeMessage } from './testing'
 
 const draft: WineDraft = { ...emptyDraft(), producer: 'Château Montrose', name: 'Saint-Estèphe', vintage: 2016 }
@@ -227,47 +228,70 @@ describe('readDetails', () => {
 
 })
 
-describe('rebaseReview', () => {
+describe('reviewRows', () => {
+  const field = (f: Pick<Suggestion, 'field' | 'value'>, source: Suggestion['source'] = 'claude') =>
+    ({ ...f, source, status: 'pending', edited: false }) as Suggestion
   const price = (amount: number): ValueFound => ({ amount, confidence: 'listed-price', sourceUrl: null })
-  const found = (value: ValueFound | null): DetailsFound => ({ suggestions: [], aging: null, value })
-  const earlier = (status: 'pending' | 'accepted', amount = 32.5): DetailsReview => ({ suggestions: [], base: draft, aging: null, value: { found: price(amount), status } })
-  const cases: { name: string; saved: number | null; earlier: DetailsReview | null; answer: DetailsFound | null; want: DetailsReview['value'] }[] = [
-    { name: 'a new value', saved: 25, earlier: null, answer: found(price(32.5)), want: { found: price(32.5), status: 'pending' } },
-    { name: 'the saved value', saved: 25, earlier: null, answer: found(price(25)), want: null },
-    { name: 'the accepted value again', saved: 25, earlier: earlier('accepted'), answer: found(price(32.5)), want: { found: price(32.5), status: 'accepted' } },
-    { name: 'the saved value after another was accepted', saved: 25, earlier: earlier('accepted'), answer: found(price(25)), want: null },
-    { name: 'another value after one was accepted', saved: 25, earlier: earlier('accepted'), answer: found(price(30)), want: { found: price(30), status: 'pending' } },
-    { name: 'no value after one was accepted', saved: 25, earlier: earlier('accepted'), answer: found(null), want: { found: price(32.5), status: 'accepted' } },
-    { name: 'no value after one was pending', saved: 25, earlier: earlier('pending'), answer: found(null), want: null },
-    { name: 'a failed lookup', saved: 25, earlier: earlier('accepted'), answer: null, want: { found: price(32.5), status: 'accepted' } },
+  const window = { ...NO_AGING, drinkFrom: 2026, drinkUntil: 2055, servingMinC: 17, windowSource: { kind: 'critic' as const, url: null } }
+  const nothing: DetailsFound = { suggestions: [], aging: null, value: null }
+  type Row = [string, boolean]
+  const cases: { name: string; draft?: WineDraft; current?: Saved; found: DetailsFound; lwin?: Suggestion[]; want: Row[] }[] = [
+    { name: 'nothing found', found: nothing, want: [] },
+    {
+      name: 'empty fields start accepted, filled ones not',
+      draft: { ...draft, region: 'Médoc', grapes: ['Merlot'] },
+      found: { ...nothing, suggestions: [field({ field: 'grapes', value: ['Merlot', 'Cabernet Sauvignon'] }), field({ field: 'region', value: 'Bordeaux' }), field({ field: 'country', value: 'France' })] },
+      want: [['grapes', false], ['region', false], ['country', true]],
+    },
+    { name: 'a color always replaces one', found: { ...nothing, suggestions: [field({ field: 'color', value: 'white' })] }, want: [['color', false]] },
+    {
+      name: 'the LWIN match fills only fields the web answer leaves',
+      found: { ...nothing, suggestions: [field({ field: 'region', value: 'Bordeaux' })] },
+      lwin: [field({ field: 'region', value: 'Bordeaux Rive Gauche' }, 'lwin'), field({ field: 'lwin', value: '1234567' }, 'lwin')],
+      want: [['region', true], ['lwin', true]],
+    },
+    { name: 'a value for a wine with none', found: { ...nothing, value: price(30) }, want: [['value', true]] },
+    { name: 'a value replacing another', current: { ...saved, value: 25 }, found: { ...nothing, value: price(30) }, want: [['value', false]] },
+    { name: 'the value the wine has', current: { ...saved, value: 30 }, found: { ...nothing, value: price(30) }, want: [] },
+    { name: 'a window for a wine with none', found: { ...nothing, aging: window }, want: [['aging', true]] },
+    { name: 'a window replacing another', current: { ...saved, drinkFrom: 2024, drinkUntil: 2040 }, found: { ...nothing, aging: window }, want: [['aging', false]] },
+    { name: 'a serving range replacing another', current: { ...saved, servingMinC: 15 }, found: { ...nothing, aging: window }, want: [['aging', false]] },
+    { name: 'a window that only adds', current: { ...saved, decantMinutes: 60 }, found: { ...nothing, aging: window }, want: [['aging', true]] },
+    { name: 'the window the wine has', current: { ...saved, ...window }, found: { ...nothing, aging: window }, want: [] },
   ]
-  it.each(cases)('$name', ({ saved: value, earlier, answer, want }) => {
-    expect(rebaseReview(draft, { ...saved, value }, earlier, answer, []).value).toEqual(want)
+  it.each(cases)('$name', ({ draft: form = draft, current = saved, found, lwin = [], want }) => {
+    const rows = reviewRows(form, current, found, lwin)
+    expect(rows.map((r) => [r.kind === 'field' ? r.suggestion.field : r.kind, r.accepted])).toEqual(want)
   })
 
-  it('leaves out a window the wine already has', () => {
-    const aging = readDetails(draft, answer, 'EUR').aging!
-    expect(rebaseReview(draft, { ...saved, ...aging }, null, { suggestions: [], aging, value: null }, []).aging).toBeNull()
-    expect(rebaseReview(draft, saved, null, { suggestions: [], aging, value: null }, []).aging).toEqual({ found: aging, status: 'pending' })
+  it('keeps the web answer for a field the LWIN match also proposes', () => {
+    const rows = reviewRows(draft, saved, { ...nothing, suggestions: [field({ field: 'region', value: 'Bordeaux' })] }, [field({ field: 'region', value: 'Other' }, 'lwin')])
+    expect(rows).toEqual([{ kind: 'field', suggestion: field({ field: 'region', value: 'Bordeaux' }), accepted: true }])
+  })
+})
+
+describe('applyRows', () => {
+  const grapes = { ...readDetails(draft, answer, 'EUR').suggestions[0] }
+  const aging = readDetails(draft, answer, 'EUR').aging!
+  const value: ValueFound = { amount: 32.5, confidence: 'estimate', sourceUrl: null }
+  const region = { field: 'region', value: 'Bordeaux', source: 'claude', status: 'pending', edited: false } as const
+  const rows = (accepted: boolean): ReviewRow[] => [
+    { kind: 'field', suggestion: grapes, accepted },
+    { kind: 'field', suggestion: region, accepted },
+    { kind: 'aging', found: aging, accepted },
+    { kind: 'value', found: value, accepted },
+  ]
+
+  it('applies the accepted rows, grapes with their shares', () => {
+    expect(applyRows({ ...draft, grapeShares: { Malbec: 5 } }, rows(true))).toEqual({
+      draft: { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 }, region: 'Bordeaux' },
+      aging,
+      value: 32.5,
+    })
   })
 
-  it('leaves out a window with nothing to add', () => {
-    const empty = { ...answer.aging, source: 'typical' as const, drinkFrom: null, peakFrom: null, peakUntil: null, drinkUntil: null, servingMinC: null, servingMaxC: null, decantMinutes: null }
-    expect(rebaseReview(draft, saved, null, readDetails(draft, { ...answer, aging: empty }, 'EUR'), []).aging).toBeNull()
-    const accepted = { found: readDetails(draft, answer, 'EUR').aging!, status: 'accepted' as const }
-    const first: DetailsReview = { suggestions: [], base: draft, aging: accepted, value: null }
-    expect(rebaseReview(draft, saved, first, readDetails(draft, { ...answer, aging: empty }, 'EUR'), []).aging).toEqual(accepted)
-  })
-
-  it('keeps accepted suggestions, which still restore the field from before', () => {
-    const region = { field: 'region', value: 'Bordeaux', source: 'claude', status: 'accepted', edited: false } as const
-    const country = { field: 'country', value: 'France', source: 'claude', status: 'pending', edited: false } as const
-    const first: DetailsReview = { suggestions: [region, country], base: draft, aging: null, value: null }
-    const now = { ...draft, region: 'Bordeaux' }
-    const next = rebaseReview(now, saved, first, { suggestions: [], aging: null, value: null }, [])
-    expect(next.suggestions).toEqual([region])
-    expect(next.base).toEqual({ ...now, region: '' })
-    expect(hasPending(next)).toBe(false)
+  it('changes nothing for rejected rows', () => {
+    expect(applyRows(draft, rows(false))).toEqual({ draft, aging: null, value: null })
   })
 })
 

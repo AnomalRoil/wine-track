@@ -172,9 +172,7 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
-    const before = opened
     opened = editable(wine)
-    details?.rebase(before, opened)
     draft = { ...editable(wine), ...kept }
   }
 

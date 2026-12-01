@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { acceptPending, active, edit, formatValue, pendingCount, setStatus, type ReviewField, type Suggestion } from '../lib/review'
   import { WINE_COLORS } from '../lib/types'
@@ -8,18 +7,8 @@
   let {
     suggestions,
     disabled = false,
-    bulk = true,
-    note,
     onchange,
-  }: {
-    suggestions: Suggestion[]
-    disabled?: boolean
-    /** Shows the accept and reject line actions. */
-    bulk?: boolean
-    /** Shown under a suggestion's value. */
-    note?: Snippet<[Suggestion]>
-    onchange: (next: Suggestion[]) => void
-  } = $props()
+  }: { suggestions: Suggestion[]; disabled?: boolean; onchange: (next: Suggestion[]) => void } = $props()
 
   // By field and source: bulk actions replace the suggestion objects while one is edited.
   let editing = $state<Pick<Suggestion, 'field' | 'source'> | null>(null)
@@ -103,40 +92,37 @@
           <span class="value">{shown(s)}</span>
         {/if}
         <span class="source">{origin(s)}</span>
-        {@render note?.(s)}
       </div>
       <div class="buttons">
         {#if isEditing(s)}
-          <button type="button" class="icon" aria-label={t('form.save')} {disabled} onclick={save}><Icon name="check" size={20} /></button>
-          <button type="button" class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
+          <button class="icon" aria-label={t('form.save')} {disabled} onclick={save}><Icon name="check" size={20} /></button>
+          <button class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
         {:else}
           {#if s.status !== 'accepted'}
-            <button type="button" class="icon" aria-label={t('io.review.accept', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'accepted'))}>
+            <button class="icon" aria-label={t('io.review.accept', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'accepted'))}>
               <Icon name="check" size={20} />
             </button>
           {/if}
           {#if s.status !== 'rejected'}
-            <button type="button" class="icon" aria-label={t('io.review.reject', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'rejected'))}>
+            <button class="icon" aria-label={t('io.review.reject', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'rejected'))}>
               <Icon name="close" size={20} />
             </button>
           {/if}
-          <button type="button" class="icon" aria-label={t('io.review.edit', { field })} {disabled} onclick={() => start(s)}>
+          <button class="icon" aria-label={t('io.review.edit', { field })} {disabled} onclick={() => start(s)}>
             <Icon name="edit" size={20} />
           </button>
         {/if}
       </div>
     </div>
   {/each}
-  {#if bulk}
-    <div class="row">
-      {#if pendingCount(suggestions) > 0}
-        <button type="button" class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
-      {/if}
-      {#if suggestions.some((s) => s.status !== 'rejected')}
-        <button type="button" class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
-      {/if}
-    </div>
-  {/if}
+  <div class="row">
+    {#if pendingCount(suggestions) > 0}
+      <button class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
+    {/if}
+    {#if suggestions.some((s) => s.status !== 'rejected')}
+      <button class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
+    {/if}
+  </div>
 </div>
 
 <style>
