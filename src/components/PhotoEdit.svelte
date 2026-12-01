@@ -4,11 +4,7 @@
   import type { Photo } from '../lib/types'
   import Icon from './Icon.svelte'
 
-  let {
-    hasPhoto,
-    url: storedUrl,
-    disabled = false,
-  }: { hasPhoto: boolean; url: string | null; disabled?: boolean } = $props()
+  let { hasPhoto, url: storedUrl }: { hasPhoto: boolean; url: string | null } = $props()
 
   /** The picture chosen: undefined while the stored one stays, null once removed. */
   let photo = $state.raw<Photo | null | undefined>(undefined)
@@ -92,14 +88,14 @@
 <div class="row photo-actions">
   <label class="button">
     <Icon name="camera" size={20} />{t('form.takePhoto')}
-    <input type="file" accept="image/*" capture="environment" {disabled} onchange={pick} />
+    <input type="file" accept="image/*" capture="environment" onchange={pick} />
   </label>
   <label class="button">
     <Icon name="image" size={20} />{shown ? t('form.changePhoto') : t('form.addPhoto')}
-    <input type="file" accept="image/*" {disabled} onchange={pick} />
+    <input type="file" accept="image/*" onchange={pick} />
   </label>
   {#if shown}
-    <button type="button" class="link" {disabled} onclick={remove}>{t('form.removePhoto')}</button>
+    <button type="button" class="link" onclick={remove}>{t('form.removePhoto')}</button>
   {/if}
 </div>
 {#if resizing}
@@ -108,7 +104,7 @@
 {#if failed}
   <p class="error">
     {t('form.photoFailed')}
-    <button type="button" class="link" {disabled} onclick={discard}>{t('form.discardPhoto')}</button>
+    <button type="button" class="link" onclick={discard}>{t('form.discardPhoto')}</button>
   </p>
 {/if}
 

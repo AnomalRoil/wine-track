@@ -274,13 +274,23 @@ it('locks the picture while a save waits for it', async () => {
   await pickPhoto(input)
 
   await fireEvent.click(button('Save'))
-  expect(input.disabled).toBe(true)
+  expect(input.matches(':disabled')).toBe(true)
+  expect(photoInput('Take picture').matches(':disabled')).toBe(true)
   resized(new Blob(['first'], { type: 'image/jpeg' }))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
 
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
   expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('first')
+})
+
+it('locks the picture controls during a restore', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await openEditor()
+  store.restoring = true
+
+  await vi.waitFor(() => expect(photoInput('Change picture').matches(':disabled')).toBe(true))
+  expect(button('Remove picture').matches(':disabled')).toBe(true)
 })
 
 it('stops the save and shows why when the picture it waits for cannot be read', async () => {

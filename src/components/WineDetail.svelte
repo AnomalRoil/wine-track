@@ -244,7 +244,7 @@
     {#snippet photoNote()}
       <!-- A different stored picture after a stale save drops the pending choice, so the user checks it first. -->
       {#key openedPhotoId}
-        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
+        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
       {/key}
     {/snippet}
     {#snippet extra()}
