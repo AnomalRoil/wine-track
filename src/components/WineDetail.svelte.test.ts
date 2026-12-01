@@ -447,3 +447,21 @@ it('keeps a value typed while a failed value save was pending', async () => {
   await vi.waitFor(() => expect(alert).toHaveBeenCalled())
   expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('40')
 })
+
+it('keeps unfinished text typed while a failed clear was pending', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  let reject!: (error: Error) => void
+  vi.mocked(db.putWine).mockImplementationOnce(() => new Promise((_, r) => (reject = r)))
+  store.wines[0].value = 20
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Value per bottle/))
+  const input = screen.getByLabelText<HTMLInputElement>('Current value per bottle')
+  await fireEvent.input(input, { target: { value: '' } })
+  await fireEvent.change(input)
+
+  await fireEvent.input(input, { target: { value: '100/' } })
+  reject(new Error('quota'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalled())
+  expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('100/')
+})
