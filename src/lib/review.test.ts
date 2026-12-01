@@ -122,9 +122,15 @@ describe('edit', () => {
   for (const c of cases) {
     it(c.name, () => {
       const got = edit(list, list.find((s) => s.field === c.field)!, c.raw)
-      expect(got && got.find((s) => s.field === c.field)).toEqual(c.want)
+      expect(got && got.find((s) => s.field === c.field)).toEqual(c.want && expect.objectContaining(c.want))
     })
   }
+
+  it('clears edited once the value is back to the one proposed', () => {
+    const once = edit(list, country, 'Suisse')!
+    const back = edit(once, once.find((s) => s.field === 'country')!, 'France')!
+    expect(back.find((s) => s.field === 'country')).toMatchObject({ value: 'France', edited: false })
+  })
 })
 
 describe('edit grape provenance', () => {

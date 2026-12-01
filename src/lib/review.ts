@@ -15,7 +15,7 @@ export type SuggestionStatus = 'pending' | 'accepted' | 'rejected'
  * the user typed, the page that states them, and whether they are only the appellation's usual blend.
  */
 export type Suggestion = {
-  [F in ReviewField]: { field: F; value: WineDraft[F]; source: SuggestionSource; status: SuggestionStatus; edited: boolean } & (F extends 'grapes'
+  [F in ReviewField]: { field: F; value: WineDraft[F]; source: SuggestionSource; status: SuggestionStatus; edited: boolean; found?: string } & (F extends 'grapes'
     ? { grapeShares?: GrapeShares; sourceUrl?: string | null; typical?: boolean }
     : unknown)
 }[ReviewField]
@@ -95,8 +95,8 @@ export function formatValue(s: Suggestion): string {
  * Replaces `target`'s value by what the user typed and accepts it. An empty
  * entry rejects the suggestion; an invalid color or code, or grapes text with
  * no grape or an invalid part, returns null. Grapes edited to another blend
- * lose the page and typical-blend note of the ones found. `edited` is set only
- * when the value changes.
+ * lose the page and typical-blend note of the ones found. `edited` is set while
+ * the value differs from the one proposed, kept in `found`.
  */
 export function edit(list: readonly Suggestion[], target: Suggestion, raw: string): Suggestion[] | null {
   const text = raw.trim()
@@ -118,8 +118,7 @@ export function edit(list: readonly Suggestion[], target: Suggestion, raw: strin
     if (lwin === null) return null
     patch = { value: lwin }
   } else patch = { value: text }
-  const next = { ...target, ...patch, status: 'accepted' } as Suggestion
-  // Saving the value unchanged accepts it without marking it corrected.
-  const edited = target.edited || formatValue(next) !== formatValue(target)
-  return list.map((s) => (s === target ? { ...next, edited } : s))
+  const found = target.found ?? formatValue(target)
+  const next = { ...target, ...patch, status: 'accepted', found } as Suggestion
+  return list.map((s) => (s === target ? { ...next, edited: formatValue(next) !== found } : s))
 }

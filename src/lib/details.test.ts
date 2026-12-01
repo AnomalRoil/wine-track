@@ -230,6 +230,12 @@ describe('readDetails', () => {
     })
   })
 
+  it('keeps an entered share when the source spells the grape another way', () => {
+    const listed = { ...draft, grapes: ['merlot'], grapeShares: { merlot: 40 } }
+    const respelled = { ...answer, grapes: { ...answer.grapes, grapes: [{ name: 'Merlot', percent: null }] } }
+    expect(readDetails(listed, respelled, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', value: ['Merlot'], grapeShares: { Merlot: 40 } })
+  })
+
   it('never proposes dropping shares the user entered', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 50 } }
     const unstated = { ...answer, grapes: { ...answer.grapes, grapes: answer.grapes.grapes.map((g) => ({ ...g, percent: null })) } }

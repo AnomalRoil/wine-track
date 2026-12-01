@@ -88,10 +88,13 @@ and are dropped once the form names another wine or size.
   }
 
   function apply(next: ReviewRow[]) {
-    const applied = applyRows($state.snapshot(draft), next)
+    const before = $state.snapshot(draft)
+    const applied = applyRows(before, next)
     draft = applied.draft
     rows = null
     message = null
+    // What earlier reviews kept was found for the wine before a place or color this review corrects.
+    if (identity(applied.draft) !== identity(before)) kept = { aging: [], value: null }
     kept = { aging: applied.aging ? [...kept.aging, applied.aging] : kept.aging, value: applied.value ?? kept.value }
     keptFor = identity(applied.draft)
   }

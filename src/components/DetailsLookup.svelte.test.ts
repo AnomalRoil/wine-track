@@ -553,6 +553,23 @@ it('applies an appellation corrected in the review with the window and value', a
   expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 32.5, drinkFrom: 2024, drinkUntil: 2035 })
 })
 
+it('drops the window and value of an earlier review once a later one corrects the place', async () => {
+  await lookUp()
+  let dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  const none = { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: null, servingMaxC: null }
+  reply = ok({ ...answer, appellation: 'Fleurie', aging: none, value: { ...answer.value, confidence: 'unknown' } })
+  await ask()
+  dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Appellation' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
+  await save()
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
+})
+
 it('clears the lookup message once the wine changes', async () => {
   store.wines = [
     makeWine({

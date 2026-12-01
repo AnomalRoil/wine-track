@@ -40,8 +40,9 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   const typical = data.grapes.confidence === 'typical-blend'
   if (data.grapes.confidence !== 'unknown' && grapes.grapes.length > 0 && !(typical && draft.grapes.length > 0)) {
     completed.grapes = grapes.grapes
-    // A share the source does not state keeps the one the user entered.
-    completed.grapeShares = cleanShares(grapes.grapes, { ...draft.grapeShares, ...grapes.grapeShares })
+    // A share the source does not state keeps the one the user entered, whatever the spelling found.
+    const entered = Object.entries(draft.grapeShares).flatMap(([name, share]) => grapes.grapes.filter((g) => sameText(g, name)).map((g) => [g, share]))
+    completed.grapeShares = cleanShares(grapes.grapes, { ...Object.fromEntries(entered), ...grapes.grapeShares })
   }
   const region = data.region?.trim() || draft.region
   const appellation = data.appellation?.trim() ?? ''
