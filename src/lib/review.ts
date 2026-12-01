@@ -114,4 +114,3 @@ export function edit(list: readonly Suggestion[], target: Suggestion, raw: strin
   } else patch = { value: text }
   return list.map((s) => (s === target ? ({ ...s, ...patch, status: 'accepted', edited: true } as Suggestion) : s))
 }
-

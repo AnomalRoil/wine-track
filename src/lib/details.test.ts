@@ -225,7 +225,6 @@ describe('readDetails', () => {
     expect(readDetails(draft, typical, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', typical: true })
     expect(readDetails(draft, answer, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', typical: false })
   })
-
 })
 
 describe('reviewRows', () => {

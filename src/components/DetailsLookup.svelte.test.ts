@@ -131,7 +131,7 @@ it('applies the empty fields it found, and the window and value once accepted', 
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais')
   expect(screen.getByLabelText<HTMLInputElement>('Appellation').value).toBe('')
-  expect(screen.getByText(/^Saved with the wine: 2024–2035/)).toBeTruthy()
+  expect(screen.getByText(/^To save with the wine: 2024–2035/)).toBeTruthy()
   await save()
 
   expect(store.wines[0]).toMatchObject({
@@ -180,7 +180,7 @@ it('rejects every row with Reject all', async () => {
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
   expect(screen.getByLabelText<HTMLInputElement>('Country').value).toBe('')
-  expect(screen.queryByText(/^Saved with the wine/)).toBeNull()
+  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
 })
 
 it('keeps the form inert while the review is open', async () => {
@@ -323,4 +323,73 @@ it('shows the peak years of the window the wine has', async () => {
   const dialog = await review()
 
   expect(row(dialog, 'Drinking window').textContent).toContain('2025–2040 · peak 2028–2032 → 2024–2035')
+})
+
+it('applies a value still being edited', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Region' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Region' }), { target: { value: 'Beaujolais-Villages' } })
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais-Villages')
+})
+
+it('keeps the review open when the value being edited is invalid', async () => {
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: 100 }], confidence: 'printed-source', sourceUrl: null } })
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Grapes' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Grapes' }), { target: { value: 'Gamay 60, 5%' } })
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(dialog.getByRole('textbox', { name: 'Grapes' }).getAttribute('aria-invalid')).toBe('true')
+})
+
+it('shows the window as it would be saved', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, drinkFrom: 2025, drinkUntil: 2040, servingMinC: 14, servingMaxC: 16 })]
+  reply = ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: 15, servingMaxC: 17 } })
+  await lookUp()
+  const dialog = await review()
+
+  expect(row(dialog, 'Drinking window').textContent).toMatch(/2025–2040 · 14–16 °C → 2025–2040 · 15–17 °C/)
+})
+
+it('removes an applied window and value before saving', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await fireEvent.click(button('Remove'))
+
+  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
+  await save()
+  expect(store.wines[0]).toMatchObject({ region: 'Beaujolais', value: 25, drinkFrom: null })
+})
+
+it('drops a pending answer once the wine it asked about changes', async () => {
+  await lookUp()
+  await fireEvent.input(screen.getByLabelText('Vintage'), { target: { value: '2015' } })
+  respond!()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('leaves the value unselected while prices are hidden', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022 })]
+  settings.hidePrices = true
+  await lookUp()
+  const dialog = await review()
+
+  expect(pressed(dialog, 'Accept Value per bottle')).toBe('false')
+})
+
+it('stays open when tapped outside', async () => {
+  await lookUp()
+  await review()
+  await fireEvent.click(document.querySelector('.scrim')!)
+
+  expect(screen.getByRole('dialog')).toBeTruthy()
 })

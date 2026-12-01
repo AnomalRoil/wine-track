@@ -30,7 +30,7 @@ Applied fields go into the draft; an applied window and value wait for `accepted
     [kept.aging && windowText(kept.aging, settings.tempUnit), kept.value !== null && money(kept.value)].filter(Boolean).join(' · '),
   )
 
-  // A pending answer is dropped when the form closes or saving starts.
+  // A pending answer is dropped when the form closes, saving starts, or it no longer names the same wine.
   let lookups = 0
   $effect(() => {
     if (disabled) drop()
@@ -56,18 +56,23 @@ Applied fields go into the draft; an applied window and value wait for `accepted
     lookingUp = false
     // Compared with the form as it is now, so a field typed meanwhile is not proposed again.
     const now = $state.snapshot(draft)
+    if (identity(now) !== identity(sent)) return
     const match = matches[0] && confidentMatch(matches[0])
     const lwin = match ? suggestions(now, completeFromLwin(now, match), 'lwin') : []
     const found = result.ok ? readDetails(now, result.data, settings.currency) : { suggestions: [], aging: null, value: null }
-    const list = reviewRows(now, current, found, lwin)
+    // A value the user cannot see is never applied unasked.
+    const list = reviewRows(now, current, found, lwin).map((r) => (r.kind === 'value' && settings.hidePrices ? { ...r, accepted: false } : r))
     if (!result.ok) message = failureText(result.kind, result.detail)
     else if (list.length === 0) message = t('details.notFound')
     if (list.length > 0) rows = list
   }
 
-  function apply() {
-    if (!rows) return
-    const applied = applyRows($state.snapshot(draft), rows)
+  function identity(d: WineDraft): string {
+    return [d.name.trim(), d.producer.trim(), d.vintage ?? ''].join('\n')
+  }
+
+  function apply(next: ReviewRow[]) {
+    const applied = applyRows($state.snapshot(draft), next)
     draft = applied.draft
     kept = {
       aging: applied.aging ? (kept.aging ? mergeAging(kept.aging, applied.aging) : applied.aging) : kept.aging,
@@ -93,7 +98,12 @@ Applied fields go into the draft; an applied window and value wait for `accepted
 />
 {#if !online}<p class="muted">{t('details.offline')}</p>{/if}
 {#if message}<p class="muted">{message}</p>{/if}
-{#if toSave}<p class="muted">{t('details.toSave', { items: toSave })}</p>{/if}
+{#if toSave}
+  <p class="muted">
+    {t('details.toSave', { items: toSave })}
+    <button type="button" class="link" onclick={() => (kept = { aging: null, value: null })}>{t('details.dropSaved')}</button>
+  </p>
+{/if}
 
 {#if rows}
   <LookupReview {rows} {draft} {current} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />

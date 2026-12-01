@@ -4,7 +4,7 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
 -->
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { sourceHost } from '../lib/aging'
+  import { mergeAging, sourceHost } from '../lib/aging'
   import type { ReviewRow, Saved } from '../lib/details'
   import type { WineDraft } from '../lib/extract'
   import { t, type MessageKey } from '../lib/i18n.svelte'
@@ -29,7 +29,8 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
     /** The window and value the wine has, which the window and value rows replace. */
     current: Saved
     onchange: (next: ReviewRow[]) => void
-    onapply: () => void
+    /** Gets the rows to apply, with a value still being edited committed. */
+    onapply: (rows: ReviewRow[]) => void
     oncancel: () => void
   } = $props()
 
@@ -84,7 +85,7 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
   }
 
   function found(row: ReviewRow): string {
-    if (row.kind === 'aging') return windowText(row.found, settings.tempUnit)
+    if (row.kind === 'aging') return windowText(mergeAging(current, row.found), settings.tempUnit)
     if (row.kind === 'value') return money(row.found.amount)
     return shown(row.suggestion)
   }
@@ -104,14 +105,26 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
     invalid = false
   }
 
-  function save(i: number, s: Suggestion) {
+  /** The rows with the value being edited at `i` committed, or null when it is invalid. */
+  function commit(i: number, s: Suggestion): ReviewRow[] | null {
     const [next] = edit([s], s, text) ?? []
     if (!next) {
       invalid = true
-      return
+      return null
     }
-    onchange(rows.map((r, j) => (j === i ? { kind: 'field', suggestion: next, accepted: next.status === 'accepted' } : r)))
     editing = null
+    return rows.map((r, j) => (j === i ? { kind: 'field', suggestion: next, accepted: next.status === 'accepted' } : r))
+  }
+
+  function save(i: number, s: Suggestion) {
+    const next = commit(i, s)
+    if (next) onchange(next)
+  }
+
+  function apply() {
+    const row = editing === null ? null : rows[editing]
+    const next = row?.kind === 'field' ? commit(editing!, row.suggestion) : rows
+    if (next) onapply(next)
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -124,7 +137,7 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
 </script>
 
 <div bind:this={root} class="layer" {onkeydown} role="presentation">
-  <div class="scrim" onclick={oncancel} role="presentation"></div>
+  <div class="scrim"></div>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="{id}-title" tabindex="-1">
     <h2 id="{id}-title">{t('details.reviewTitle')}</h2>
     <p class="muted">{t('details.reviewHint')}</p>
@@ -186,7 +199,7 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
     </div>
     <div class="actions">
       <button type="button" class="link" onclick={oncancel}>{t('form.cancel')}</button>
-      <button type="button" class="primary" onclick={onapply}>{t('details.apply')}</button>
+      <button type="button" class="primary" onclick={apply}>{t('details.apply')}</button>
     </div>
   </div>
 </div>
