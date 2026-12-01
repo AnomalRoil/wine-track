@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
+import { flushSync } from 'svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as db from '../lib/db'
 import { emptyDraft, lookupGrapes } from '../lib/extract'
@@ -78,6 +79,20 @@ it('keeps a share typed while the lookup runs', async () => {
   await new Promise((resolve) => setTimeout(resolve))
   expect(share('Merlot').value).toBe('70')
   expect(screen.queryByLabelText('Percentage of Syrah')).toBeNull()
+})
+
+it('drops a lookup answer that lands once saving starts', async () => {
+  let answer!: (value: Awaited<ReturnType<typeof lookupGrapes>>) => void
+  vi.mocked(lookupGrapes).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  const props = $state({ draft: { ...emptyDraft(), name: 'Clos', grapes: ['Merlot'] }, title: 'New wine', saving: false, onsave: () => {}, oncancel: () => {} })
+  render(WineForm, props)
+  await fireEvent.click(screen.getByRole('button', { name: 'Look up grapes online' }))
+  props.saving = true
+  flushSync()
+
+  answer({ ok: true, data: { grapes: [{ name: 'Syrah', percent: 100 }], confidence: 'printed-source', sourceUrl: null } })
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(props.draft.grapes).toEqual(['Merlot'])
 })
 
 it('hides the source once the blend is edited', async () => {

@@ -414,7 +414,7 @@ it('keeps a wine and its tastings deleted while an edit waited', async () => {
   const tasted = saveTasting({ id: 't', wineId: wine.id, date: '2026-01-01', rating: 4, notes: '' }, { since: storeGeneration() })
   await release(removed, edited, tasted)
 
-  expect([await edited, await tasted]).toEqual([false, false])
+  expect([await edited, await tasted]).toEqual(['stale', false])
   expect(db.putWine).not.toHaveBeenCalled()
   expect(db.putTasting).not.toHaveBeenCalled()
   expect(store.wines).toEqual([])
@@ -645,7 +645,7 @@ it('refuses saves from editors opened during a slow restore', async () => {
   const renamed = patchWine('w1', () => ({ name: 'Stale' }), since)
   await release(edited, renamed)
 
-  expect([await edited, await renamed]).toEqual([false, false])
+  expect([await edited, await renamed]).toEqual([false, 'stale'])
   expect(db.putTasting).not.toHaveBeenCalled()
   expect(db.putWine).not.toHaveBeenCalled()
   expect(store.wines[0].name).toBe('Restored')
@@ -673,4 +673,45 @@ it('gives movements stored before purchase places an empty place', async () => {
 
   expect(store.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
   expect(snapshot.data.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
+})
+
+it('replaces a wine photo with an edit in one write', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  const photo = { id: 'new', blob: new Blob() }
+  const saved = patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo, replaces: 'old' })
+  await release(saved)
+
+  expect(await saved).toBe('saved')
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], photo, [], 'old']])
+  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: 'new' })
+})
+
+it('removes a wine photo', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await release(patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: 'old' }))
+
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], null, [], 'old']])
+  expect(store.wines[0].photoId).toBeNull()
+})
+
+it('refuses a photo change once the wine gained another photo', async () => {
+  const added = addToWine('w1', { id: 'dup', blob: new Blob() }, null, [], storeGeneration())
+  const changed = patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: null })
+  await release(added, changed)
+
+  expect(await changed).toBe('stale')
+  expect(db.putWine).toHaveBeenCalledTimes(1)
+  expect(store.wines[0].photoId).toBe('dup')
+})
+
+it('keeps the wine and its photo when an edit with a picture fails to write', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  const error = new DOMException('full', 'QuotaExceededError')
+  vi.mocked(db.putWine).mockRejectedValueOnce(error)
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  expect(await patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo: { id: 'new', blob: new Blob() }, replaces: 'old' })).toBe('failed')
+  expect(store.wines[0]).toMatchObject({ name: makeWine().name, photoId: 'old' })
+  expect(logged).toHaveBeenCalledWith(expect.any(String), error)
+  logged.mockRestore()
 })

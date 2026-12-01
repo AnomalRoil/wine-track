@@ -122,13 +122,20 @@ async function readData(tx: IDBTransaction): Promise<Data> {
   return { wines, tastings, cellars, movements, racks, placements }
 }
 
-/** Saves a wine and, for a new one, its label photo and stock additions, atomically. */
-export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = []): Promise<void> {
+/** Saves a wine with its new label photo and stock additions, deleting the photo it replaced, atomically. */
+export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = [], replacedPhotoId: string | null = null): Promise<void> {
   const d = await openDb()
   const tx = d.transaction(['wines', 'photos', 'movements'], 'readwrite')
-  tx.objectStore('wines').put(wine)
-  if (photo) tx.objectStore('photos').put(photo)
-  for (const m of movements) tx.objectStore('movements').put(m)
+  try {
+    if (photo) tx.objectStore('photos').put(photo)
+    if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
+    tx.objectStore('wines').put(wine)
+    for (const m of movements) tx.objectStore('movements').put(m)
+  } catch (e) {
+    // A put that throws synchronously, such as a DataCloneError, would otherwise commit the requests queued before it.
+    tx.abort()
+    throw e
+  }
   await done(tx)
 }
 
