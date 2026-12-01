@@ -44,14 +44,13 @@ function dayStart(date: string): number {
 }
 
 /**
- * `items` most recent wine first: the latest of its creation, its last movement in `cellarId`
+ * `items` most recent wine first: the latest of its creation, its last movement in any cellar
  * (dated at midnight, as movements carry no time, and ignored when after `now` so a planned
  * delivery does not pin a wine on top) and its touch. Ties sort by name.
  */
-export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], cellarId: string, touches: Touches, now: number): T[] {
+export function byRecency<T extends { wine: Wine }>(items: T[], movements: Movement[], touches: Touches, now: number): T[] {
   const moved = new Map<string, number>()
   for (const m of movements) {
-    if (m.cellarId !== cellarId && m.toCellarId !== cellarId) continue
     const at = dayStart(m.date)
     if (at <= now && at > (moved.get(m.wineId) ?? -Infinity)) moved.set(m.wineId, at)
   }

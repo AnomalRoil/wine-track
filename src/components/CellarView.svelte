@@ -113,7 +113,6 @@
         return wine ? [{ wine, n }] : []
       }),
       store.movements,
-      cellarId,
       recent.touches,
       Date.now(),
     ),

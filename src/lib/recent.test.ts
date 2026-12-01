@@ -13,19 +13,19 @@ describe('byRecency', () => {
   const cases: { name: string; movements?: Movement[]; touches?: Touches; want: string[] }[] = [
     { name: 'newest creation first', want: ['c', 'b', 'a'] },
     {
-      name: 'latest movement in the cellar',
+      name: 'latest movement',
       movements: [mv({ id: '1', wineId: 'a', date: '2026-04-01', cellarId: 'home' })],
       want: ['a', 'c', 'b'],
     },
     {
-      name: 'transfer into the cellar',
+      name: 'transfer',
       movements: [mv({ id: '1', wineId: 'a', kind: 'transfer', date: '2026-04-01', cellarId: 'cave', toCellarId: 'home' })],
       want: ['a', 'c', 'b'],
     },
     {
-      name: 'movement in another cellar ignored',
+      name: 'movement in another cellar counts',
       movements: [mv({ id: '1', wineId: 'a', date: '2026-04-01', cellarId: 'cave' })],
-      want: ['c', 'b', 'a'],
+      want: ['a', 'c', 'b'],
     },
     {
       name: 'older movement does not lower recency',
@@ -51,7 +51,7 @@ describe('byRecency', () => {
   ]
   for (const tc of cases) {
     it(tc.name, () => {
-      const got = byRecency(items, tc.movements ?? [], 'home', tc.touches ?? {}, day('2026-06-01')).map((i) => i.wine.id)
+      const got = byRecency(items, tc.movements ?? [], tc.touches ?? {}, day('2026-06-01')).map((i) => i.wine.id)
       expect(got).toEqual(tc.want)
     })
   }
