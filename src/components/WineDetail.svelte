@@ -188,14 +188,18 @@
     draft = { ...editable(wine), ...kept }
   }
 
-  // Bumped on a failed inline save to rebuild the inputs, which still show the rejected value.
-  let failures = $state(0)
-
-  async function update(patch: Partial<Wine> | ((wine: Wine) => Partial<Wine>)) {
-    if (!wine) return
-    if ((await patchWine(wine.id, typeof patch === 'function' ? patch : () => patch)) !== 'failed') return
-    failures++
+  /** Saves an inline edit and reports whether the save failed, after alerting. */
+  async function update(patch: Partial<Wine> | ((wine: Wine) => Partial<Wine>)): Promise<boolean> {
+    if (!wine) return false
+    if ((await patchWine(wine.id, typeof patch === 'function' ? patch : () => patch)) !== 'failed') return false
     alert(t('form.saveFailed'))
+    return true
+  }
+
+  async function saveDate(field: 'drinkBy' | 'tasteAgainOn', input: HTMLInputElement) {
+    const sent = input.value
+    // The input still shows the rejected date; leave it alone if the user has typed another since.
+    if ((await update({ [field]: sent || null })) && input.value === sent) input.value = wine?.[field] ?? ''
   }
 
   async function del() {
@@ -387,15 +391,13 @@
     {#if open === 'drinkBy'}
       <div class="group-item editor">
         <div class="row">
-          {#key failures}
-            <input
-              id="drinkby"
-              type="date"
-              aria-label={t('detail.drinkBy')}
-              value={wine.drinkBy}
-              onchange={(e) => update({ drinkBy: e.currentTarget.value || null })}
-            />
-          {/key}
+          <input
+            id="drinkby"
+            type="date"
+            aria-label={t('detail.drinkBy')}
+            value={wine.drinkBy}
+            onchange={(e) => saveDate('drinkBy', e.currentTarget)}
+          />
           {#if wine.drinkBy}<button class="link" onclick={() => update({ drinkBy: null })}>{t('detail.clear')}</button>{/if}
         </div>
         {#if wine.drinkBy}<StorageHint wineId={wine.id} until={wine.drinkBy} />{/if}
@@ -409,15 +411,13 @@
     {#if open === 'tasteAgain'}
       <div class="group-item editor">
         <div class="row">
-          {#key failures}
-            <input
-              id="tasteagain"
-              type="date"
-              aria-label={t('detail.tasteAgain')}
-              value={wine.tasteAgainOn}
-              onchange={(e) => update({ tasteAgainOn: e.currentTarget.value || null })}
-            />
-          {/key}
+          <input
+            id="tasteagain"
+            type="date"
+            aria-label={t('detail.tasteAgain')}
+            value={wine.tasteAgainOn}
+            onchange={(e) => saveDate('tasteAgainOn', e.currentTarget)}
+          />
           {#if wine.tasteAgainOn}<button class="link" onclick={() => update({ tasteAgainOn: null })}>{t('detail.clear')}</button>{/if}
         </div>
         <div class="chips">

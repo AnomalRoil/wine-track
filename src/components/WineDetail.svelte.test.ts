@@ -399,3 +399,51 @@ it('does not report a saved inline edit', async () => {
   await vi.waitFor(() => expect(store.wines[0].tasteAgainOn).not.toBeNull())
   expect(alert).not.toHaveBeenCalled()
 })
+
+it('reports a failed taste again chip and keeps the stored date', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockRejectedValueOnce(new Error('quota'))
+  store.wines[0].tasteAgainOn = '2030-01-01'
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Taste again on/))
+
+  await fireEvent.click(button('+1 yr'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('The changes could not be saved. Try again.'))
+  expect(screen.getByLabelText<HTMLInputElement>('Taste again on').value).toBe('2030-01-01')
+  expect(store.wines[0].tasteAgainOn).toBe('2030-01-01')
+})
+
+it('leaves an open date input alone when another inline save fails', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockRejectedValueOnce(new Error('quota'))
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Drink before/))
+  const input = screen.getByLabelText<HTMLInputElement>('Drink before')
+  input.focus()
+  input.value = '2031-06-01'
+
+  await fireEvent.click(button('Add to wishlist'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalled())
+  expect(screen.getByLabelText('Drink before')).toBe(input)
+  expect(input.value).toBe('2031-06-01')
+})
+
+it('keeps a value typed while a failed value save was pending', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  let reject!: (error: Error) => void
+  vi.mocked(db.putWine).mockImplementationOnce(() => new Promise((_, r) => (reject = r)))
+  store.wines[0].value = 20
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Value per bottle/))
+  const input = screen.getByLabelText<HTMLInputElement>('Current value per bottle')
+  await fireEvent.input(input, { target: { value: '35' } })
+  await fireEvent.change(input)
+
+  await fireEvent.input(input, { target: { value: '40' } })
+  reject(new Error('quota'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalled())
+  expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('40')
+})

@@ -18,13 +18,13 @@
   // Gains and losses stay neutral when prices are hidden, so the color does not hint at them.
   const tone = $derived(settings.hidePrices || added === null ? 0 : Math.sign(added))
 
-  // Bumped on a failed save to rebuild the input, which still shows the rejected value.
-  let failures = $state(0)
+  let typed = $derived(wine.value)
 
   async function setValue(value: number | null) {
     if ((await setWineValue(wine.id, value, today())) !== 'failed') return
-    failures++
     alert(t('form.saveFailed'))
+    // The input still shows the rejected value; leave it alone if the user has typed another since.
+    if (typed === value) typed = wine.value
   }
 </script>
 
@@ -36,7 +36,7 @@
   <p class="row"><span class="grow muted">{t('value.current')}</span>{money(wine.value ?? 0)}</p>
 {:else}
   <label for="value">{t('value.current')}</label>
-  {#key failures}<PriceInput id="value" value={wine.value} onchange={setValue} />{/key}
+  <PriceInput id="value" bind:value={typed} onchange={setValue} />
 {/if}
 {#if added !== null}
   <p class="row">
