@@ -56,7 +56,7 @@ describe('upgrade', () => {
   }
 })
 
-/** An in-memory IndexedDB with the stores already created, enough for single-version reads and writes. */
+/** An in-memory IndexedDB with the stores already created, enough for single-version reads and writes committed or aborted as a whole. */
 function memoryIndexedDb() {
   const stores = new Map<string, Map<IDBValidKey, unknown>>()
   for (const name of ['wines', 'tastings', 'cellars', 'movements', 'racks', 'placements', 'photos'])
@@ -69,19 +69,41 @@ function memoryIndexedDb() {
     })
     return r
   }
-  const objectStore = (name: string) => {
-    const rows = stores.get(name)!
-    return {
-      put: (value: { id: string }) => request(() => rows.set(value.id, structuredClone(value))),
-      delete: (key: IDBValidKey) => request(() => rows.delete(key)),
-      clear: () => request(() => rows.clear()),
-      getAll: () => request(() => [...rows.values()]),
-    }
-  }
   const database = {
     transaction: () => {
-      const tx = { objectStore, oncomplete: undefined as undefined | (() => void) }
-      setTimeout(() => tx.oncomplete?.())
+      const writes: (() => void)[] = []
+      const write = (apply: () => void) => {
+        writes.push(apply)
+        return request(() => undefined)
+      }
+      const objectStore = (name: string) => {
+        const rows = stores.get(name)!
+        return {
+          put: (value: { id: string }) => {
+            const copy = structuredClone(value)
+            return write(() => rows.set(value.id, copy))
+          },
+          delete: (key: IDBValidKey) => write(() => rows.delete(key)),
+          clear: () => write(() => rows.clear()),
+          getAll: () => request(() => [...rows.values()]),
+        }
+      }
+      let aborted = false
+      const tx = {
+        objectStore,
+        error: null,
+        oncomplete: undefined as undefined | (() => void),
+        onabort: undefined as undefined | (() => void),
+        abort: () => {
+          aborted = true
+          tx.onabort?.()
+        },
+      }
+      setTimeout(() => {
+        if (aborted) return
+        for (const apply of writes) apply()
+        tx.oncomplete?.()
+      })
       return tx
     },
   }
@@ -105,6 +127,15 @@ describe('photo changes', () => {
     const { data, photos } = await snapshot()
     expect(data.wines.map((w) => w.photoId)).toEqual(['new'])
     expect(photos.map((p) => p.id)).toEqual(['new'])
+  })
+
+  it('writes nothing when a later put throws', async () => {
+    const unclonable = { ...wine, photoId: 'new', name: (() => 'x') as unknown as string }
+    await expect(putWine(unclonable, photo('new'), [], 'old')).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve))
+    const { data, photos } = await snapshot()
+    expect(data.wines.map((w) => w.photoId)).toEqual(['old'])
+    expect(photos.map((p) => p.id)).toEqual(['old'])
   })
 
   it('removes the wine photo', async () => {

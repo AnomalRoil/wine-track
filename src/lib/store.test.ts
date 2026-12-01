@@ -621,8 +621,12 @@ it('refuses a photo change once the wine gained another photo', async () => {
 
 it('keeps the wine and its photo when an edit with a picture fails to write', async () => {
   store.wines = [makeWine({ photoId: 'old' })]
-  vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+  const error = new DOMException('full', 'QuotaExceededError')
+  vi.mocked(db.putWine).mockRejectedValueOnce(error)
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
 
   expect(await patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo: { id: 'new', blob: new Blob() }, replaces: 'old' })).toBe('failed')
   expect(store.wines[0]).toMatchObject({ name: makeWine().name, photoId: 'old' })
+  expect(logged).toHaveBeenCalledWith(expect.any(String), error)
+  logged.mockRestore()
 })

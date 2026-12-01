@@ -158,7 +158,8 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
     try {
       await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
-    } catch {
+    } catch (e) {
+      console.error('Saving the wine failed', e)
       return 'failed'
     }
     store.wines[i] = wine
