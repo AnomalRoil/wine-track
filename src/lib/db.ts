@@ -1,9 +1,9 @@
 import type { LwinMeta } from './lwin'
-import { defaultCellar, migrateWinesV1, type WineV1 } from './migrate'
+import { defaultCellar, migrateRacksV2, migrateWinesV1, type RackV2, type WineV1 } from './migrate'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
 const DB_NAME = 'wine-track'
-const DB_VERSION = 4
+const DB_VERSION = 5
 
 let db: IDBDatabase | null = null
 
@@ -69,6 +69,20 @@ export function upgrade(d: IDBDatabase, tx: IDBTransaction, oldVersion: number):
   if (oldVersion < 4) {
     // Downloaded reference data, keyed by name; never part of a backup.
     d.createObjectStore('cache')
+  }
+  if (oldVersion >= 3 && oldVersion < 5) {
+    const racks = tx.objectStore('racks')
+    const placements = tx.objectStore('placements')
+    racks.getAll().onsuccess = (ev) => {
+      const stored = (ev.target as IDBRequest<RackV2[]>).result
+      placements.getAll().onsuccess = (ev) => {
+        const migrated = migrateRacksV2(stored, (ev.target as IDBRequest<Placement[]>).result)
+        for (const r of migrated.racks) racks.put(r)
+        // Ids derive from the row, so every placement gets a new key.
+        placements.clear()
+        for (const p of migrated.placements) placements.put(p)
+      }
+    }
   }
 }
 

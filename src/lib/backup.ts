@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { MAX_YEAR, MIN_YEAR, webUrl } from './aging'
 import type { Data } from './db'
-import { defaultCellar, migrateWinesV1 } from './migrate'
+import { defaultCellar, migrateRacksV2, migrateWinesV1 } from './migrate'
 import { normalizeTasting, SCALES, SHADES } from './tasting'
 import { MAX_COLUMNS, MAX_DEPTH, MAX_ROWS, slotId } from './racks'
 import { RACK_LAYOUTS, WINDOW_SOURCES, type Photo } from './types'
@@ -122,6 +122,8 @@ const RackSchema = z.object({
   position: z.number(),
 })
 
+const RackV2Schema = RackSchema.extend({ layout: z.enum(['lying', 'standing', 'diamond']) })
+
 const PlacementSchema = z.object({
   id: z.string(),
   rackId: z.string(),
@@ -144,7 +146,8 @@ const BackupV1Schema = z.object({
   photos: z.array(PhotoSchema),
 })
 
-const BackupSchema = z.object({
+// Rows counted from the top.
+const BackupV2Schema = z.object({
   app: z.literal('wine-track'),
   version: z.literal(2),
   exportedAt: z.string(),
@@ -152,16 +155,21 @@ const BackupSchema = z.object({
   tastings: z.array(TastingSchema),
   cellars: z.array(CellarSchema).min(1),
   movements: z.array(MovementSchema),
-  racks: z.array(RackSchema).default([]),
+  racks: z.array(RackV2Schema).default([]),
   placements: z.array(PlacementSchema).default([]),
   photos: z.array(PhotoSchema),
+})
+
+const BackupSchema = BackupV2Schema.extend({
+  version: z.literal(3),
+  racks: z.array(RackSchema).default([]),
 })
 
 export type Backup = z.infer<typeof BackupSchema>
 export type BackupPhoto = Backup['photos'][number]
 
 export function serializeBackup(data: Data, photos: BackupPhoto[], exportedAt: string): string {
-  const backup: Backup = { app: 'wine-track', version: 2, exportedAt, ...data, photos }
+  const backup: Backup = { app: 'wine-track', version: 3, exportedAt, ...data, photos }
   return JSON.stringify(backup)
 }
 
@@ -181,8 +189,10 @@ export function parseBackup(json: string): Backup | null {
   }
   const current = BackupSchema.safeParse(raw)
   if (current.success) return current.data
+  const v2 = BackupV2Schema.safeParse(raw)
+  if (v2.success) return { ...v2.data, version: 3, ...migrateRacksV2(v2.data.racks, v2.data.placements) }
   const v1 = BackupV1Schema.safeParse(raw)
   if (!v1.success) return null
   const { wines, movements } = migrateWinesV1(v1.data.wines)
-  return { ...v1.data, version: 2, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] }
+  return { ...v1.data, version: 3, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] }
 }
