@@ -4,6 +4,7 @@ import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, w
 import { today } from './due'
 import { cleanShares } from './grapes'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
+import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
 import { serial } from './serial'
 import { normalizeTasting } from './tasting'
@@ -145,6 +146,7 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
     await db.putWine($state.snapshot(wine))
     store.wines[i] = wine
+    touchWines(id)
     return true
   })
 }
@@ -206,6 +208,7 @@ export function addToWine(id: string, photo: Photo | null, lwin: string | null, 
     }
     store.wines[i] = wine
     store.movements.push(...movements)
+    touchWines(id)
     return wine
   })
 }
@@ -285,6 +288,7 @@ async function recordMovements(movements: Movement[], freed: string[], placed: P
   if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
   await db.putMovements(movements, freed, placed)
   store.movements.push(...movements)
+  touchWines(...movements.map((m) => m.wineId))
   const gone = new Set([...freed, ...placed.map((p) => p.id)])
   if (gone.size > 0) store.placements = [...store.placements.filter((p) => !gone.has(p.id)), ...placed]
   await freeStalePlacements()
@@ -317,6 +321,7 @@ export function placeBottle(slot: Slot, wineId: string): Promise<boolean> {
   return writes(async () => {
     if (!canPlace(slot, wineId, store.racks, store.placements, stock)) return false
     await commitPlacements([place(slot, wineId)], [])
+    touchWines(wineId)
     return true
   })
 }
@@ -337,6 +342,7 @@ export function unplace(placement: Placement): Promise<boolean> {
   return writes(async () => {
     if (!holds(store.placements, placement)) return false
     await commitPlacements([], [placement.id])
+    touchWines(placement.wineId)
     return true
   })
 }
@@ -366,6 +372,7 @@ export function removeMovement(id: string, chosen: string[] = []): Promise<'remo
     if (!freed) return 'stale'
     await db.deleteMovement(id, freed)
     store.movements = store.movements.filter((x) => x.id !== id)
+    touchWines(m.wineId)
     if (freed.length > 0) store.placements = store.placements.filter((p) => !freed.includes(p.id))
     await freeStalePlacements()
     return 'removed'
@@ -413,6 +420,7 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
     const emptying = emptyCellar(stock, id, targetId, today(), () => crypto.randomUUID())
     await db.deleteCellar(id, emptying)
     store.movements.push(...emptying)
+    if (targetId) touchWines(...emptying.map((m) => m.wineId))
     store.cellars = store.cellars.filter((c) => c.id !== id)
     const rackIds = new Set(store.racks.filter((r) => r.cellarId === id).map((r) => r.id))
     store.racks = store.racks.filter((r) => !rackIds.has(r.id))
@@ -423,14 +431,17 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
 
 /** Saves racks and empties the slots they no longer hold. */
 async function putRacks(racks: Rack[]): Promise<void> {
-  const dropped = racks.flatMap((r) => outside(r, store.placements)).map((p) => p.id)
+  const outsides = racks.flatMap((r) => outside(r, store.placements))
+  const dropped = outsides.map((p) => p.id)
   await db.putRacks($state.snapshot(racks), dropped)
   for (const r of racks) {
     const i = store.racks.findIndex((x) => x.id === r.id)
     if (i >= 0) store.racks[i] = r
     else store.racks.push(r)
   }
-  if (dropped.length > 0) store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  if (dropped.length === 0) return
+  store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  touchWines(...outsides.map((p) => p.wineId))
 }
 
 /** Adds a rack. False when its cellar is gone. */
@@ -467,8 +478,10 @@ export function swapRacks(a: string, b: string): Promise<void> {
 export function removeRack(id: string): Promise<void> {
   return writes(async () => {
     await db.deleteRack(id)
+    const freed = store.placements.filter((p) => p.rackId === id).map((p) => p.wineId)
     store.racks = store.racks.filter((r) => r.id !== id)
     store.placements = store.placements.filter((p) => p.rackId !== id)
+    touchWines(...freed)
   })
 }
 
@@ -489,6 +502,7 @@ export function applyImport(rows: ImportRow[], ctx: Omit<PlanContext, 'cellars'>
     store.wines.push(...wines)
     store.cellars.push(...cellars)
     store.movements.push(...movements)
+    touchWines(...movements.map((m) => m.wineId))
     return plan
   })
 }
