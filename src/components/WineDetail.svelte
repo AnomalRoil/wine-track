@@ -153,7 +153,7 @@
     if (!wine || saving || store.restoring) return
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
-    const found = details?.accepted() ?? { aging: null, value: null }
+    const found = details?.accepted() ?? { aging: [], value: null }
     const date = today()
     saving = true
     let saved: boolean

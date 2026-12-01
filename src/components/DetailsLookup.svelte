@@ -1,12 +1,12 @@
 <!--
 @component Looks up what a wine entered by hand lacks and opens a review of what differs from the form.
 Applied fields go into the draft; an applied window and value wait for `accepted()` at save,
-and are dropped once the form names another wine or size.
+and are dropped once the form, or a correction typed in the review, names another wine or size.
 -->
 <script lang="ts">
   import { mergeAging } from '../lib/aging'
   import { applyRows, readDetails, reviewRows, type ReviewRow, type Saved } from '../lib/details'
-  import { canLookupDetails, lookupDetails, type WineDraft } from '../lib/extract'
+  import { canLookupDetails, lookupDetails, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
   import { failureText, windowText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
@@ -14,9 +14,12 @@ and are dropped once the form names another wine or size.
   import { money } from '../lib/money'
   import { suggestions } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
+  import type { ReviewField } from '../lib/review'
   import type { Aging } from '../lib/types'
   import LookupReview from './LookupReview.svelte'
   import NeedsKey from './NeedsKey.svelte'
+
+  const NAMING = new Set<ReviewField>(['region', 'appellation', 'country', 'color'])
 
   let { draft = $bindable(), saved, disabled = false }: { draft: WineDraft; saved: Saved; disabled?: boolean } = $props()
 
@@ -24,13 +27,14 @@ and are dropped once the form names another wine or size.
   let lookingUp = $state(false)
   let message = $state<string | null>(null)
   let rows = $state.raw<ReviewRow[] | null>(null)
-  let kept = $state.raw<{ aging: Aging | null; value: number | null }>({ aging: null, value: null })
+  /** The windows applied, in order, replayed onto the wine as it is at save. */
+  let kept = $state.raw<{ aging: Aging[]; value: number | null }>({ aging: [], value: null })
   /** The wine the kept window and value were found for. */
   let keptFor = $state<string | null>(null)
 
-  const current: Saved = $derived({ ...saved, ...(kept.aging && mergeAging(saved, kept.aging)), value: kept.value ?? saved.value })
+  const current: Saved = $derived({ ...saved, ...kept.aging.reduce<Aging>(mergeAging, saved), value: kept.value ?? saved.value })
   const toSave = $derived(
-    [kept.aging && windowText(kept.aging, settings.tempUnit), kept.value !== null && money(kept.value)].filter(Boolean).join(' · '),
+    [kept.aging.length > 0 && windowText(current, settings.tempUnit), kept.value !== null && money(kept.value)].filter(Boolean).join(' · '),
   )
 
   // A pending answer is dropped when the form closes, saving starts, or it no longer names the same wine.
@@ -38,12 +42,12 @@ and are dropped once the form names another wine or size.
   $effect(() => {
     if (disabled) drop()
   })
-  $effect(() => drop)
   $effect(() => {
-    if (keptFor !== null && identity(draft) !== keptFor) {
-      kept = { aging: null, value: null }
-      keptFor = null
-    }
+    identity(draft)
+    return drop
+  })
+  $effect(() => {
+    if (keptFor !== null && identity(draft) !== keptFor) forget()
   })
 
   function drop() {
@@ -77,19 +81,26 @@ and are dropped once the form names another wine or size.
   }
 
   function identity(d: WineDraft): string {
-    return [d.name.trim(), d.producer.trim(), d.vintage ?? '', d.sizeCl].join('\n')
+    return `${lookupKey(d)}\n${d.sizeCl}`
+  }
+
+  function forget() {
+    kept = { aging: [], value: null }
+    keptFor = null
   }
 
   function apply(next: ReviewRow[]) {
     const applied = applyRows($state.snapshot(draft), next)
     draft = applied.draft
-    kept = { aging: applied.aging ? mergeAging(current, applied.aging) : kept.aging, value: applied.value ?? kept.value }
-    keptFor = identity(applied.draft)
     rows = null
+    // A place or color typed in the review names a wine the lookup was not asked about.
+    if (next.some((r) => r.accepted && r.kind === 'field' && r.suggestion.edited && NAMING.has(r.suggestion.field))) return forget()
+    kept = { aging: applied.aging ? [...kept.aging, applied.aging] : kept.aging, value: applied.value ?? kept.value }
+    keptFor = identity(applied.draft)
   }
 
-  /** The drinking window and value per bottle applied from a review, for the save to merge. */
-  export function accepted(): { aging: Aging | null; value: number | null } {
+  /** The drinking windows, in the order applied, and value per bottle applied from reviews, for the save to merge. */
+  export function accepted(): { aging: Aging[]; value: number | null } {
     return kept
   }
 </script>
@@ -108,7 +119,7 @@ and are dropped once the form names another wine or size.
 {#if toSave}
   <p class="muted">
     {t('details.toSave', { items: toSave })}
-    <button type="button" class="link" {disabled} onclick={() => (kept = { aging: null, value: null })}>{t('details.dropSaved')}</button>
+    <button type="button" class="link" {disabled} onclick={forget}>{t('details.dropSaved')}</button>
   </p>
 {/if}
 
