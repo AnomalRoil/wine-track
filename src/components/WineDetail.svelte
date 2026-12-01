@@ -30,6 +30,7 @@
     currentStock,
     movementsFor,
     patchWine,
+    type Patched,
     removeTasting,
     removeWine,
     sortedCellars,
@@ -37,7 +38,7 @@
     storeGeneration,
     tastingsFor,
   } from '../lib/store.svelte'
-  import type { Placement, Tasting, Wine } from '../lib/types'
+  import type { Photo, Placement, Tasting, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
@@ -47,6 +48,7 @@
   import TastingForm from './TastingForm.svelte'
   import TastingSummary from './TastingSummary.svelte'
   import ValuePanel from './ValuePanel.svelte'
+  import PhotoEdit from './PhotoEdit.svelte'
   import WineForm from './WineForm.svelte'
 
   let {
@@ -62,7 +64,7 @@
   let editing = $state(false)
   let since = 0
   let saving = $state(false)
-  let stale = $state(false)
+  let problem = $state<'stale' | 'failed' | null>(null)
   // Bumped when the editor opens or closes, so a save still pending then does not close the next one.
   let session = 0
   $effect(() => () => void session++)
@@ -76,6 +78,9 @@
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */
   let opened = emptyDraft()
   let photoUrl = $state<string | null>(null)
+  let photoEdit = $state<PhotoEdit>()
+  /** The photo the editor replaces, as the wine had it when the editor opened or rebased. */
+  let openedPhotoId = $state<string | null>(null)
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
@@ -135,9 +140,10 @@
     if (!wine) return
     opened = editable(wine)
     draft = editable(wine)
+    openedPhotoId = wine.photoId
     since = storeGeneration()
     session++
-    stale = false
+    problem = null
     editing = true
   }
 
@@ -149,31 +155,54 @@
   async function saveEdit() {
     if (!wine || saving || store.restoring) return
     const current = session
-    const fields = changedFields($state.snapshot(draft), opened)
     saving = true
-    let saved: boolean
+    let saved: Patched
     try {
-      saved = await patchWine(wine.id, () => fields, since)
+      let photo: Photo | null | undefined
+      try {
+        photo = await photoEdit?.change()
+      } catch {
+        // The picture could not be read; PhotoEdit shows why and the form stays open.
+        return
+      }
+      if (current !== session || !wine) return
+      const fields = changedFields($state.snapshot(draft), opened)
+      const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
+      saved = await patchWine(wine.id, () => fields, since, picture)
     } finally {
       saving = false
     }
     if (current !== session) return
-    stale = !saved
-    if (saved) {
+    if (saved === 'saved') {
       editing = false
       return
     }
+    problem = saved
+    if (saved === 'failed') return
     // Rebase the kept changes onto the wine as it is now, so the next Save writes what the form shows.
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
     opened = editable(wine)
+    openedPhotoId = wine.photoId
     draft = { ...editable(wine), ...kept }
   }
 
-  async function update(patch: Partial<Wine>) {
-    if (!wine) return
-    await patchWine(wine.id, () => patch)
+  /** Saves an inline edit and reports whether the save failed, after alerting. */
+  async function update(patch: Partial<Wine> | ((wine: Wine) => Partial<Wine>)): Promise<boolean> {
+    if (!wine) return false
+    if ((await patchWine(wine.id, typeof patch === 'function' ? patch : () => patch)) !== 'failed') return false
+    alert(t('form.saveFailed'))
+    return true
+  }
+
+  // Counts input events per date field: a cleared and an unfinished date both read as ''.
+  const dateEdits = { drinkBy: 0, tasteAgainOn: 0 }
+
+  async function saveDate(field: 'drinkBy' | 'tasteAgainOn', input: HTMLInputElement) {
+    const edit = dateEdits[field]
+    // The input still shows the rejected date; leave it alone if the user has typed since.
+    if ((await update({ [field]: input.value || null })) && dateEdits[field] === edit) input.value = wine?.[field] ?? ''
   }
 
   async function del() {
@@ -211,9 +240,15 @@
 {#if !wine}
   <p class="muted">…</p>
 {:else if editing}
-  <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+  <WineForm bind:draft title={t('form.editWine')} photoUrl={photoEdit ? photoEdit.preview() : photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+    {#snippet photoNote()}
+      <!-- A different stored picture after a stale save drops the pending choice, so the user checks it first. -->
+      {#key openedPhotoId}
+        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
+      {/key}
+    {/snippet}
     {#snippet extra()}
-      {#if stale}<p class="error">{t('form.stale')}</p>{/if}
+      {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
     {/snippet}
   </WineForm>
 {:else}
@@ -225,7 +260,7 @@
       class:wished={wine.wished}
       aria-pressed={wine.wished}
       aria-label={wine.wished ? t('stock.wished') : t('stock.wish')}
-      onclick={() => patchWine(wine.id, (w) => ({ wished: !w.wished }))}
+      onclick={() => update((w) => ({ wished: !w.wished }))}
     >
       <Icon name="heart" filled={wine.wished} />
     </button>
@@ -367,7 +402,8 @@
             type="date"
             aria-label={t('detail.drinkBy')}
             value={wine.drinkBy}
-            onchange={(e) => update({ drinkBy: e.currentTarget.value || null })}
+            oninput={() => dateEdits.drinkBy++}
+            onchange={(e) => saveDate('drinkBy', e.currentTarget)}
           />
           {#if wine.drinkBy}<button class="link" onclick={() => update({ drinkBy: null })}>{t('detail.clear')}</button>{/if}
         </div>
@@ -387,7 +423,8 @@
             type="date"
             aria-label={t('detail.tasteAgain')}
             value={wine.tasteAgainOn}
-            onchange={(e) => update({ tasteAgainOn: e.currentTarget.value || null })}
+            oninput={() => dateEdits.tasteAgainOn++}
+            onchange={(e) => saveDate('tasteAgainOn', e.currentTarget)}
           />
           {#if wine.tasteAgainOn}<button class="link" onclick={() => update({ tasteAgainOn: null })}>{t('detail.clear')}</button>{/if}
         </div>

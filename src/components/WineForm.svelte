@@ -34,7 +34,7 @@
     photoUrl?: string | null
     onsave: () => void
     oncancel: () => void
-    /** Disables the actions while the caller writes. */
+    /** Disables the form while the caller writes. */
     saving?: boolean
     /** Another request is filling the draft, so saving and the grape lookup wait for it, and a pending lookup answer is dropped. */
     busy?: boolean
@@ -92,12 +92,13 @@
   }
 
   // A pending lookup is dropped when the wine it asks about or its grapes change meanwhile,
-  // or when another request starts filling the draft.
+  // or when another request starts filling the draft or the caller starts saving it.
   let lookups = 0
   const asked = $derived(`${lookupKey(draft)}\n${blend}`)
   $effect(() => {
     void asked
     void busy
+    void saving
     return () => {
       lookups++
       lookingUp = false
@@ -154,124 +155,133 @@
 <form bind:this={form} onsubmit={submit}>
   <h1>{title}</h1>
 
-  {#if photoUrl}
-    <img class="preview" src={photoUrl} alt="" />
-  {/if}
-  {@render photoNote?.()}
+  <fieldset disabled={saving}>
+    {#if photoUrl}
+      <img class="preview" src={photoUrl} alt="" />
+    {/if}
+    {@render photoNote?.()}
 
-  <label for="name">{t('form.name')}</label>
-  <input id="name" type="text" autocomplete="off" bind:value={draft.name} oninput={() => { touch('name'); suggest() }} />
+    <label for="name">{t('form.name')}</label>
+    <input id="name" type="text" autocomplete="off" bind:value={draft.name} oninput={() => { touch('name'); suggest() }} />
 
-  <label for="producer">{t('form.producer')}</label>
-  <input id="producer" type="text" autocomplete="off" bind:value={draft.producer} oninput={() => { touch('producer'); suggest() }} />
-  {#if suggestions.length > 0}
-    <ul class="suggestions group" aria-label={t('lwin.suggestions')}>
-      {#each suggestions as { wine } (wine.lwin)}
-        <li>
-          <button type="button" onclick={() => pick(wine)}>
-            <span>{displayName(wine)}</span>
-            <span class="muted">{place(wine)}</span>
-          </button>
-        </li>
+    <label for="producer">{t('form.producer')}</label>
+    <input id="producer" type="text" autocomplete="off" bind:value={draft.producer} oninput={() => { touch('producer'); suggest() }} />
+    {#if suggestions.length > 0}
+      <ul class="suggestions group" aria-label={t('lwin.suggestions')}>
+        {#each suggestions as { wine } (wine.lwin)}
+          <li>
+            <button type="button" onclick={() => pick(wine)}>
+              <span>{displayName(wine)}</span>
+              <span class="muted">{place(wine)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if draft.lwin}
+      <p class="muted lwin">
+        {t('lwin.code', { code: draft.lwin })}
+        <button type="button" class="link" onclick={() => { draft.lwin = null; touch('lwin') }}>{t('lwin.unlink')}</button>
+      </p>
+    {/if}
+
+    <label for="vintage">{t('form.vintage')}</label>
+    <input
+      id="vintage"
+      type="number"
+      inputmode="numeric"
+      placeholder={t('form.nonVintage')}
+      min="1800"
+      max="2100"
+      bind:value={draft.vintage}
+      oninput={() => touch('vintage')}
+    />
+
+    <label for="grape-input">{t('form.grapes')}</label>
+    <ChipInput
+      bind:this={grapeInput}
+      bind:values={draft.grapes}
+      bind:shares={draft.grapeShares}
+      id="grape-input"
+      onchange={() => touch('grapes', 'grapeShares')}
+      placeholder={t('form.addGrape')}
+      suggestions={distinctGrapes(store.wines)}
+    />
+    <NeedsKey
+      label={lookingUp ? t('form.lookingUp') : t('form.lookupGrapes')}
+      link
+      disabled={lookingUp || busy || !canLookupGrapes(draft)}
+      onclick={doLookup}
+    />
+    {#if total !== null && total !== 100}
+      <p class="warn">{t('form.sharesTotal', { total: total.toLocaleString(settings.locale) })}</p>
+    {/if}
+    {#if lookupNote || sourceUrl}
+      <p class="muted">
+        {lookupNote ?? ''}
+        {#if sourceUrl}
+          <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('form.lookupSource', { site: sourceHost(sourceUrl) ?? '' })}</a>
+        {/if}
+      </p>
+    {/if}
+
+    <label for="appellation">{t('form.appellation')}</label>
+    <input id="appellation" type="text" bind:value={draft.appellation} oninput={() => touch('appellation')} />
+
+    <label for="region">{t('form.region')}</label>
+    <input id="region" type="text" bind:value={draft.region} oninput={() => touch('region')} />
+
+    <label for="country">{t('form.country')}</label>
+    <input id="country" type="text" bind:value={draft.country} oninput={() => touch('country')} />
+
+    <label for="color-chips">{t('form.color')}</label>
+    <div class="chips" id="color-chips">
+      {#each WINE_COLORS as color (color)}
+        <button
+          type="button"
+          class="chip"
+          class:active={draft.color === color}
+          onclick={() => { draft.color = color; touch('color') }}
+        >
+          {t(`color.${color}`)}
+        </button>
       {/each}
-    </ul>
-  {/if}
-  {#if draft.lwin}
-    <p class="muted lwin">
-      {t('lwin.code', { code: draft.lwin })}
-      <button type="button" class="link" onclick={() => { draft.lwin = null; touch('lwin') }}>{t('lwin.unlink')}</button>
-    </p>
-  {/if}
+    </div>
 
-  <label for="vintage">{t('form.vintage')}</label>
-  <input
-    id="vintage"
-    type="number"
-    inputmode="numeric"
-    placeholder={t('form.nonVintage')}
-    min="1800"
-    max="2100"
-    bind:value={draft.vintage}
-    oninput={() => touch('vintage')}
-  />
+    <label for="size">{t('form.size')}</label>
+    <select id="size" bind:value={draft.sizeCl} onchange={() => touch('sizeCl')}>
+      {#each sizes as cl (cl)}
+        <option value={cl}>{sizeLabel(cl)}</option>
+      {/each}
+    </select>
 
-  <label for="grape-input">{t('form.grapes')}</label>
-  <ChipInput
-    bind:this={grapeInput}
-    bind:values={draft.grapes}
-    bind:shares={draft.grapeShares}
-    id="grape-input"
-    onchange={() => touch('grapes', 'grapeShares')}
-    placeholder={t('form.addGrape')}
-    suggestions={distinctGrapes(store.wines)}
-  />
-  <NeedsKey
-    label={lookingUp ? t('form.lookingUp') : t('form.lookupGrapes')}
-    link
-    disabled={lookingUp || busy || !canLookupGrapes(draft)}
-    onclick={doLookup}
-  />
-  {#if total !== null && total !== 100}
-    <p class="warn">{t('form.sharesTotal', { total: total.toLocaleString(settings.locale) })}</p>
-  {/if}
-  {#if lookupNote || sourceUrl}
-    <p class="muted">
-      {lookupNote ?? ''}
-      {#if sourceUrl}
-        <a href={sourceUrl} target="_blank" rel="noopener noreferrer">{t('form.lookupSource', { site: sourceHost(sourceUrl) ?? '' })}</a>
-      {/if}
-    </p>
-  {/if}
+    <label for="tag-input">{t('form.tags')}</label>
+    <ChipInput
+      bind:this={tagInput}
+      bind:values={draft.tags}
+      id="tag-input"
+      onchange={() => touch('tags')}
+      placeholder={t('form.addTag')}
+      suggestions={distinctTags(store.wines)}
+    />
 
-  <label for="appellation">{t('form.appellation')}</label>
-  <input id="appellation" type="text" bind:value={draft.appellation} oninput={() => touch('appellation')} />
+    {@render extra?.()}
 
-  <label for="region">{t('form.region')}</label>
-  <input id="region" type="text" bind:value={draft.region} oninput={() => touch('region')} />
-
-  <label for="country">{t('form.country')}</label>
-  <input id="country" type="text" bind:value={draft.country} oninput={() => touch('country')} />
-
-  <label for="color-chips">{t('form.color')}</label>
-  <div class="chips" id="color-chips">
-    {#each WINE_COLORS as color (color)}
-      <button
-        type="button"
-        class="chip"
-        class:active={draft.color === color}
-        onclick={() => { draft.color = color; touch('color') }}
-      >
-        {t(`color.${color}`)}
-      </button>
-    {/each}
-  </div>
-
-  <label for="size">{t('form.size')}</label>
-  <select id="size" bind:value={draft.sizeCl} onchange={() => touch('sizeCl')}>
-    {#each sizes as cl (cl)}
-      <option value={cl}>{sizeLabel(cl)}</option>
-    {/each}
-  </select>
-
-  <label for="tag-input">{t('form.tags')}</label>
-  <ChipInput
-    bind:this={tagInput}
-    bind:values={draft.tags}
-    id="tag-input"
-    onchange={() => touch('tags')}
-    placeholder={t('form.addTag')}
-    suggestions={distinctTags(store.wines)}
-  />
-
-  {@render extra?.()}
-
-  <div class="row actions">
-    <button type="button" disabled={saving} onclick={oncancel}>{t('form.cancel')}</button>
-    <button type="submit" class="primary grow" disabled={saving || busy}>{t('form.save')}</button>
-  </div>
+    <div class="row actions">
+      <button type="button" disabled={saving} onclick={oncancel}>{t('form.cancel')}</button>
+      <button type="submit" class="primary grow" disabled={saving || busy}>{t('form.save')}</button>
+    </div>
+  </fieldset>
 </form>
 
 <style>
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
   .preview {
     max-width: 40%;
     border-radius: 10px;

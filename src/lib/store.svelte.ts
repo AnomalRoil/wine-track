@@ -131,21 +131,39 @@ export function movementsFor(wineId: string): Movement[] {
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
+/** A wine's new label photo, or null to remove it, chosen in an editor that showed `replaces`. */
+export interface PhotoChange {
+  photo: Photo | null
+  /** The wine's photoId as the editor showed it. */
+  replaces: string | null
+}
+
+/** How a wine edit ended: 'stale' when the data changed under the editor, 'failed' when the write did. */
+export type Patched = 'saved' | 'stale' | 'failed'
+
 /**
- * Changes a wine, applying `patch` to the wine as the previous writes left it. False when it
- * is gone, or when a restore ran since `since`, a storeGeneration() read when an editor opened.
+ * Changes a wine, applying `patch` to the wine as the previous writes left it, and `picture`
+ * in the same write, deleting the photo it replaces. Stale when the wine is gone, when a
+ * restore ran since `since`, a storeGeneration() read when an editor opened, or when the
+ * wine's photo is no longer the one `picture` replaces.
  */
-export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation): Promise<boolean> {
+export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation, picture?: PhotoChange): Promise<Patched> {
   return writes(async () => {
-    if (since !== generation) return false
+    if (since !== generation) return 'stale'
     const i = store.wines.findIndex((w) => w.id === id)
-    if (i < 0) return false
-    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])) }
+    if (i < 0) return 'stale'
+    if (picture && store.wines[i].photoId !== picture.replaces) return 'stale'
+    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoId: picture.photo?.id ?? null }) }
     // An edit of the grapes alone must not leave shares of grapes it removed.
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
-    await db.putWine($state.snapshot(wine))
+    try {
+      await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
+    } catch (e) {
+      console.error('Saving the wine failed', e)
+      return 'failed'
+    }
     store.wines[i] = wine
-    return true
+    return 'saved'
   })
 }
 
@@ -153,7 +171,7 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
  * Sets a wine's current value, recording it in the history once per `date`. Compares against
  * the value the previous writes left, so a correction queued behind an edit still lands.
  */
-export function setWineValue(id: string, value: number | null, date: string): Promise<boolean> {
+export function setWineValue(id: string, value: number | null, date: string): Promise<Patched> {
   return patchWine(id, (w) =>
     value === w.value ? {} : { value, valueHistory: [...w.valueHistory.filter((p) => p.date !== date), { date, value }] },
   )
