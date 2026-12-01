@@ -34,8 +34,8 @@
     onup: (() => void) | null
   } = $props()
 
-  // Drawn top first; row 0 is the bottom row.
-  const rows = $derived(Array.from({ length: rack.rows }, (_, i) => rack.rows - 1 - i))
+  // Row 0 comes first in the DOM, so focus order matches slot order; the grid draws it at the bottom.
+  const rows = $derived(Array.from({ length: rack.rows }, (_, i) => i))
   const columns = $derived(Array.from({ length: rack.columns }, (_, i) => i))
   const filled = $derived([...placements.values()].filter((p) => p.rackId === rack.id).length)
 
@@ -71,6 +71,10 @@
 
   <div class="scroll">
     <div class="grid {rack.layout}" style:--columns={rack.columns}>
+      <div class="line numbers">
+        <span class="axis"></span>
+        {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
+      </div>
       {#each rows as row (row)}
         <div class="line {rowOffset(rack.layout, row) ?? ''}">
           <span class="axis">{String.fromCharCode(65 + row)}</span>
@@ -90,10 +94,6 @@
           {/each}
         </div>
       {/each}
-      <div class="line numbers">
-        <span class="axis"></span>
-        {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
-      </div>
     </div>
   </div>
 </section>
@@ -128,7 +128,7 @@
   .grid {
     --slot: max(30px, min(44px, calc((100vw - 4.5rem) / (var(--columns) + 1))));
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 2px;
     width: max-content;
     margin: 0 auto;
