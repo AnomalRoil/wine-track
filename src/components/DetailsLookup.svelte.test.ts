@@ -541,26 +541,51 @@ it('drops the window and value found once the appellation is corrected', async (
   expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
 })
 
-it('drops the window and value found once the appellation is corrected in the review', async () => {
+it('applies an appellation corrected in the review with the window and value', async () => {
   await lookUp()
   const dialog = await review()
   await fireEvent.click(dialog.getByRole('button', { name: 'Edit Appellation' }))
   await fireEvent.input(dialog.getByRole('textbox', { name: 'Appellation' }), { target: { value: 'Fleurie' } })
   await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
 
-  expect(screen.getByLabelText<HTMLInputElement>('Appellation').value).toBe('Fleurie')
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 32.5, drinkFrom: 2024, drinkUntil: 2035 })
 })
 
-it('keeps the window and value found when the appellation editor is saved unchanged', async () => {
+it('clears the lookup message once the wine changes', async () => {
+  store.wines = [
+    makeWine({
+      name: 'Côte du Py',
+      producer: 'Foillard',
+      vintage: 2022,
+      region: 'Beaujolais',
+      appellation: 'Morgon',
+      country: 'France',
+      value: 32.5,
+      drinkFrom: 2024,
+      drinkUntil: 2035,
+      servingMinC: 14,
+      servingMaxC: 16,
+      windowSource: { kind: 'merchant', url: 'https://shop.example/py' },
+    }),
+  ]
+  await lookUp()
+  respond!()
+  await screen.findByText('No new details found.')
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Morgon' } })
+
+  expect(screen.queryByText('No new details found.')).toBeNull()
+})
+
+it('clears the lookup message once a review is applied', async () => {
+  vi.mocked(matchLwin).mockImplementation(async (drafts) => drafts.map(() => [{ wine: morgon, score: 1 }]))
+  reply = unauthorized
   await lookUp()
   const dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Appellation' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
-  expect(screen.getByText(/^To save with the wine/)).toBeTruthy()
+  expect(screen.queryByText(rejected)).toBeNull()
 })
 
 it('keeps a profile changed meanwhile when saving after a stale save', async () => {

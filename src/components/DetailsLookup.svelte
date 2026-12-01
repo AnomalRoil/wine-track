@@ -1,7 +1,7 @@
 <!--
 @component Looks up what a wine entered by hand lacks and opens a review of what differs from the form.
 Applied fields go into the draft; an applied window and value wait for `accepted()` at save,
-and are dropped once the form, or a correction typed in the review, names another wine or size.
+and are dropped once the form names another wine or size.
 -->
 <script lang="ts">
   import { mergeAging } from '../lib/aging'
@@ -14,12 +14,9 @@ and are dropped once the form, or a correction typed in the review, names anothe
   import { money } from '../lib/money'
   import { suggestions } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
-  import type { ReviewField } from '../lib/review'
   import type { Aging } from '../lib/types'
   import LookupReview from './LookupReview.svelte'
   import NeedsKey from './NeedsKey.svelte'
-
-  const NAMING = new Set<ReviewField>(['region', 'appellation', 'country', 'color'])
 
   let { draft = $bindable(), saved, disabled = false }: { draft: WineDraft; saved: Saved; disabled?: boolean } = $props()
 
@@ -54,6 +51,7 @@ and are dropped once the form, or a correction typed in the review, names anothe
     lookups++
     lookingUp = false
     rows = null
+    message = null
   }
 
   async function lookup() {
@@ -93,8 +91,7 @@ and are dropped once the form, or a correction typed in the review, names anothe
     const applied = applyRows($state.snapshot(draft), next)
     draft = applied.draft
     rows = null
-    // A place or color typed in the review names a wine the lookup was not asked about.
-    if (next.some((r) => r.accepted && r.kind === 'field' && r.suggestion.edited && NAMING.has(r.suggestion.field))) return forget()
+    message = null
     kept = { aging: applied.aging ? [...kept.aging, applied.aging] : kept.aging, value: applied.value ?? kept.value }
     keptFor = identity(applied.draft)
   }
