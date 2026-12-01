@@ -94,31 +94,33 @@ export function formatValue(s: Suggestion): string {
 /**
  * Replaces `target`'s value by what the user typed and accepts it. An empty
  * entry rejects the suggestion; an invalid color or code, or grapes text with
- * no grape or an invalid part, returns null. Grapes edited to another blend
- * lose the page and typical-blend note of the ones found. `edited` is set while
- * the value differs from the one proposed, kept in `found`.
+ * no grape or an invalid part, returns null. `edited` is set while the value
+ * differs from the one proposed, kept in `found`; grapes keep the page and
+ * typical-blend note of the blend found, which only back them while not edited.
  */
 export function edit(list: readonly Suggestion[], target: Suggestion, raw: string): Suggestion[] | null {
   const text = raw.trim()
   if (text === '') return setStatus(list, target, 'rejected')
-  let patch: { value: WineDraft[ReviewField]; grapeShares?: GrapeShares; sourceUrl?: null; typical?: false }
+  const found = target.found ?? formatValue(target)
+  let patch: { value: WineDraft[ReviewField]; grapeShares?: GrapeShares }
+  let edited: boolean
   if (target.field === 'grapes') {
     const { grapes, grapeShares, invalid } = parseGrapes(text)
     if (grapes.length === 0 || invalid.length > 0) return null
     patch = { value: grapes, grapeShares }
-    // The source and typical-blend note only back the grapes as found.
-    const found = parseGrapes(formatValue(target))
-    const changed = !same(found.grapes, grapes) || !sameShares(found.grapeShares, grapeShares)
-    if (changed && (target.sourceUrl || target.typical)) patch = { ...patch, sourceUrl: null, typical: false }
-  } else if (target.field === 'color') {
-    if (!WINE_COLORS.includes(text as WineColor)) return null
-    patch = { value: text as WineColor }
-  } else if (target.field === 'lwin') {
-    const lwin = parseLwinCode(text)
-    if (lwin === null) return null
-    patch = { value: lwin }
-  } else patch = { value: text }
-  const found = target.found ?? formatValue(target)
-  const next = { ...target, ...patch, status: 'accepted', found } as Suggestion
-  return list.map((s) => (s === target ? { ...next, edited: formatValue(next) !== found } : s))
+    const original = parseGrapes(found)
+    edited = !same(original.grapes, grapes) || !sameShares(original.grapeShares, grapeShares)
+  } else {
+    if (target.field === 'color') {
+      if (!WINE_COLORS.includes(text as WineColor)) return null
+      patch = { value: text as WineColor }
+    } else if (target.field === 'lwin') {
+      const lwin = parseLwinCode(text)
+      if (lwin === null) return null
+      patch = { value: lwin }
+    } else patch = { value: text }
+    edited = formatValue({ ...target, ...patch } as Suggestion) !== found
+  }
+  const next = { ...target, ...patch, status: 'accepted', found, edited } as Suggestion
+  return list.map((s) => (s === target ? next : s))
 }

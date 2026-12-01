@@ -223,7 +223,7 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     {#if row.kind === 'field'}
       {@const s = row.suggestion}
       {t(`io.review.source.${s.source}`)}{#if s.edited}{' · '}{t('io.review.edited')}{/if}
-      {#if s.field === 'grapes'}
+      {#if s.field === 'grapes' && !s.edited}
         {#if s.typical}· {t('form.lookupTypical')}{/if}
         {#if s.sourceUrl}· <a href={s.sourceUrl} target="_blank" rel="noopener noreferrer">{sourceHost(s.sourceUrl)}</a>{/if}
       {/if}

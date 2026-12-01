@@ -136,11 +136,17 @@ describe('edit', () => {
 describe('edit grape provenance', () => {
   const found = pending({ field: 'grapes', value: ['Gamay'], grapeShares: { Gamay: 100 }, sourceUrl: 'https://foillard.example', typical: true })
   const cases = [
-    { name: 'other grapes', raw: 'Merlot 100%', want: { sourceUrl: null, typical: false } },
-    { name: 'other share', raw: 'Gamay 90%', want: { sourceUrl: null, typical: false } },
-    { name: 'same blend', raw: ' Gamay 100% ', want: { sourceUrl: 'https://foillard.example', typical: true } },
+    { name: 'other grapes', raw: 'Merlot 100%', want: { edited: true } },
+    { name: 'other share', raw: 'Gamay 90%', want: { edited: true } },
+    { name: 'same blend', raw: ' Gamay 100% ', want: { edited: false } },
   ]
   for (const c of cases) it(c.name, () => expect(edit([found], found, c.raw)![0]).toMatchObject(c.want))
+
+  it('backs the blend again once an edit is reverted', () => {
+    const once = edit([found], found, 'Gamay 90%')!
+    const back = edit(once, once[0], 'Gamay 100%')![0]
+    expect(back).toMatchObject({ edited: false, sourceUrl: 'https://foillard.example', typical: true })
+  })
 })
 
 describe('formatValue', () => {

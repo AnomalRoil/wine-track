@@ -30,6 +30,8 @@ and are dropped once the form names another wine or size.
   let keptFor = $state<string | null>(null)
 
   const current: Saved = $derived({ ...saved, ...kept.aging.reduce<Aging>(mergeAging, saved), value: kept.value ?? saved.value })
+  /** What the review replaces: the saved wine once it corrects the wine's identity, since that drops the kept findings. */
+  const base: Saved = $derived(rows && changesIdentity(draft, rows) ? saved : current)
   const toSave = $derived(
     [kept.aging.length > 0 && windowText(current, settings.tempUnit), kept.value !== null && money(kept.value)].filter(Boolean).join(' · '),
   )
@@ -82,6 +84,10 @@ and are dropped once the form names another wine or size.
     return `${lookupKey(d)}\n${d.sizeCl}`
   }
 
+  function changesIdentity(d: WineDraft, list: readonly ReviewRow[]): boolean {
+    return identity(applyRows(d, list).draft) !== identity(d)
+  }
+
   function forget() {
     kept = { aging: [], value: null }
     keptFor = null
@@ -94,7 +100,7 @@ and are dropped once the form names another wine or size.
     rows = null
     message = null
     // What earlier reviews kept was found for the wine before a place or color this review corrects.
-    if (identity(applied.draft) !== identity(before)) kept = { aging: [], value: null }
+    if (changesIdentity(before, next)) kept = { aging: [], value: null }
     kept = { aging: applied.aging ? [...kept.aging, applied.aging] : kept.aging, value: applied.value ?? kept.value }
     keptFor = identity(applied.draft)
   }
@@ -124,5 +130,5 @@ and are dropped once the form names another wine or size.
 {/if}
 
 {#if rows}
-  <LookupReview {rows} {draft} {current} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />
+  <LookupReview {rows} {draft} current={base} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />
 {/if}

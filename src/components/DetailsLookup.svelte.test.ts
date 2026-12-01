@@ -451,6 +451,27 @@ it('saves the serving range shown after two one-sided lookups', async () => {
   expect(store.wines[0]).toMatchObject({ servingMinC: 14, servingMaxC: 16 })
 })
 
+it('previews the window from the saved wine when the review corrects the place', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, servingMinC: 16, servingMaxC: 18 })]
+  const temperature = (servingMinC: number | null, servingMaxC: number | null) =>
+    ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC, servingMaxC } })
+  reply = temperature(null, 12)
+  await lookUp()
+  let dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  reply = ok({ ...answer, appellation: 'Fleurie', aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: 14, servingMaxC: null } })
+  await ask()
+  dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Appellation' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  expect(row(dialog, 'Drinking window').textContent).toMatch(/16–18 °C → 14–18 °C/)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', servingMinC: 14, servingMaxC: 18 })
+})
+
 it('closes only the review on Back, keeping the unsaved form', async () => {
   await edit()
   await fireEvent.input(screen.getByLabelText('Country'), { target: { value: 'Italia' } })
@@ -497,7 +518,7 @@ it('cannot remove an applied window and value while saving', async () => {
   finish()
 })
 
-it('drops the grapes source once the grapes are edited', async () => {
+it('drops the grapes source while the grapes are edited', async () => {
   reply = ok({
     ...answer,
     grapes: { grapes: [{ name: 'Gamay', percent: 100 }], confidence: 'printed-source', sourceUrl: 'https://foillard.example/py' },
@@ -510,6 +531,10 @@ it('drops the grapes source once the grapes are edited', async () => {
   await fireEvent.keyDown(input, { key: 'Enter' })
 
   expect(row(dialog, 'Grapes').textContent).not.toContain('foillard.example')
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Grapes' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Grapes' }), { target: { value: 'Gamay 100%' } })
+  await fireEvent.keyDown(dialog.getByRole('textbox', { name: 'Grapes' }), { key: 'Enter' })
+  expect(row(dialog, 'Grapes').textContent).toContain('foillard.example')
 })
 
 it('frees the button at once when the wine changes during a lookup', async () => {
