@@ -1,5 +1,5 @@
 import * as db from './db'
-import { defaultCellar, normalizeCellar, normalizeMovement, normalizeRack, normalizeWine } from './migrate'
+import { defaultCellar, normalizeCellar, normalizeMovement, normalizeWine } from './migrate'
 import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
 import { today } from './due'
 import { cleanShares } from './grapes'
@@ -86,7 +86,6 @@ export function backupSnapshot(): Promise<{ data: db.Data; photos: Photo[] }> {
       tastings: data.tastings.map(normalizeTasting),
       cellars: data.cellars.map(normalizeCellar),
       movements: data.movements.map(normalizeMovement),
-      racks: data.racks.map(normalizeRack),
     }
     return { data: normalized, photos }
   })
@@ -105,7 +104,7 @@ async function load(): Promise<void> {
   const cellarIds = new Set(all.cellars.map((c) => c.id))
   const orphans = all.racks.filter((r) => !cellarIds.has(r.cellarId))
   for (const r of orphans) await db.deleteRack(r.id)
-  store.racks = all.racks.filter((r) => cellarIds.has(r.cellarId)).map(normalizeRack)
+  store.racks = all.racks.filter((r) => cellarIds.has(r.cellarId))
   store.placements = all.placements
   await freeStalePlacements()
   store.loaded = true

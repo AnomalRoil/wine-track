@@ -65,7 +65,7 @@ async function release(...tasks: Promise<unknown>[]): Promise<void> {
 }
 
 const cellar = (id: string, position = 0): Cellar => ({ id, name: id, position, storage: {} })
-const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, depth: 1, layout: 'lying', shift: 'right', position: 0 }
+const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, depth: 1, layout: 'lying', position: 0 }
 
 beforeEach(() => {
   pending = []
@@ -588,17 +588,4 @@ it('gives movements stored before purchase places an empty place', async () => {
 
   expect(store.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
   expect(snapshot.data.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
-})
-
-it('gives racks stored before shift directions the shift that keeps their drawing', async () => {
-  const { shift: _, ...older } = { ...rack, layout: 'diamond' as const, rows: 4 }
-  const data = { wines: [makeWine()], tastings: [], cellars: [cellar('home')], movements: [], racks: [older], placements: [] } as unknown as db.Data
-  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(data))
-  vi.mocked(db.snapshot).mockResolvedValue({ data: structuredClone(data), photos: [] })
-
-  await release(restore(data, []))
-  const snapshot = await backupSnapshot()
-
-  expect(store.racks).toEqual([{ ...older, shift: 'left' }])
-  expect(snapshot.data.racks).toEqual([{ ...older, shift: 'left' }])
 })

@@ -192,7 +192,7 @@ it('Cancel and Escape close the key dialog without saving', async () => {
 
 it('Closing the key dialog keeps a slot capture in CellarView', async () => {
   vi.mocked(processPhoto).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }))
-  store.racks = [{ id: 'r', cellarId: 'home', name: '', columns: 1, rows: 1, depth: 1, layout: 'lying', shift: 'right', position: 0 }]
+  store.racks = [{ id: 'r', cellarId: 'home', name: '', columns: 1, rows: 1, depth: 1, layout: 'lying', position: 0 }]
   render(CellarView, { onopen: () => {} })
   await fireEvent.click(document.querySelector('[data-slot]')!)
   const gallery = document.querySelector<HTMLInputElement>('input[type=file]:not([capture])')!

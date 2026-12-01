@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
   import { rackName, slotLabel, wineLabel } from '../lib/labels'
-  import { isShifted, matchesPerLayer, slotId, type Slot } from '../lib/racks'
+  import { matchesPerLayer, rowOffset, slotId, type Slot } from '../lib/racks'
   import type { Placement, Rack, Wine } from '../lib/types'
   import Icon from './Icon.svelte'
   import SlotBottle from './SlotBottle.svelte'
@@ -34,7 +34,8 @@
     onup: (() => void) | null
   } = $props()
 
-  const rows = $derived(Array.from({ length: rack.rows }, (_, i) => i))
+  // Drawn top first; row 0 is the bottom row.
+  const rows = $derived(Array.from({ length: rack.rows }, (_, i) => rack.rows - 1 - i))
   const columns = $derived(Array.from({ length: rack.columns }, (_, i) => i))
   const filled = $derived([...placements.values()].filter((p) => p.rackId === rack.id).length)
 
@@ -71,7 +72,7 @@
   <div class="scroll">
     <div class="grid {rack.layout}" style:--columns={rack.columns}>
       {#each rows as row (row)}
-        <div class="line" class:shifted={isShifted(rack, row)}>
+        <div class="line {rowOffset(rack.layout, row) ?? ''}">
           <span class="axis">{String.fromCharCode(65 + row)}</span>
           {#each columns as column (column)}
             {@const c = cell(row, column)}
@@ -89,7 +90,7 @@
           {/each}
         </div>
       {/each}
-      <div class="line numbers" class:shifted={isShifted(rack, rack.rows - 1)}>
+      <div class="line numbers">
         <span class="axis"></span>
         {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
       </div>
@@ -142,12 +143,15 @@
     align-items: center;
   }
 
-  .line.shifted {
-    padding-left: calc(var(--slot) / 2);
+  /* Every line pads half a slot on one side, so odd rows sit half a slot off the bottom row and the numbers line up under it. */
+  .grid.diamond-right .line:not(.right),
+  .grid.diamond-left .line.left {
+    padding-right: calc(var(--slot) / 2);
   }
 
-  .grid.diamond .line:not(.shifted) {
-    padding-right: calc(var(--slot) / 2);
+  .grid.diamond-right .line.right,
+  .grid.diamond-left .line:not(.left) {
+    padding-left: calc(var(--slot) / 2);
   }
 
   .axis {

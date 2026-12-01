@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { migrateWinesV1, normalizeRack, normalizeWine } from './migrate'
+import { legacyLayout, migrateRacksV2, migrateWinesV1, normalizeWine, type RackV2 } from './migrate'
+import { place, rowOffset } from './racks'
 import { makeWine } from './testing'
 
 describe('normalizeWine grape shares', () => {
@@ -51,16 +52,40 @@ describe('normalizeWine window source', () => {
   })
 })
 
-describe('normalizeRack', () => {
-  const stored = { id: 'r', cellarId: 'main', name: '', columns: 6, depth: 1, layout: 'diamond' as const, position: 0 }
+describe('legacyLayout', () => {
+  // Before rows counted from the bottom, odd rows from the top were drawn half a slot to the right.
+  for (let rows = 1; rows <= 6; rows++) {
+    it(`draws ${rows} rows as before`, () => {
+      const layout = legacyLayout(rows)
+      const drawnRight = Array.from({ length: rows }, (_, fromTop) => {
+        const offset = rowOffset(layout, rows - 1 - fromTop)
+        return layout === 'diamond-right' ? offset === 'right' : offset === null
+      })
+      expect(drawnRight).toEqual(Array.from({ length: rows }, (_, fromTop) => fromTop % 2 === 1))
+    })
+  }
+})
+
+describe('migrateRacksV2', () => {
+  const rack = (id: string, rows: number, layout: RackV2['layout']): RackV2 => ({ id, cellarId: 'main', name: '', columns: 3, rows, depth: 2, layout, position: 0 })
+  const at = (rackId: string, layer: number, row: number, column: number) => place({ rackId, layer, row, column }, 'w')
+  const racks = [rack('four', 4, 'diamond'), rack('five', 5, 'diamond'), rack('flat', 3, 'standing')]
   const cases = [
-    { name: 'an even row count starts above left', rack: { ...stored, rows: 4 }, want: 'left' },
-    { name: 'an odd row count starts above right', rack: { ...stored, rows: 5 }, want: 'right' },
-    { name: 'keeps a stored shift', rack: { ...stored, rows: 4, shift: 'right' as const }, want: 'right' },
+    { name: 'top row of a 4-row rack', p: at('four', 0, 0, 1), want: at('four', 0, 3, 1) },
+    { name: 'bottom row of a 4-row rack', p: at('four', 1, 3, 2), want: at('four', 1, 0, 2) },
+    { name: 'middle row of a 5-row rack', p: at('five', 0, 2, 0), want: at('five', 0, 2, 0) },
+    { name: 'second row of a 5-row rack', p: at('five', 0, 1, 0), want: at('five', 0, 3, 0) },
+    { name: 'standing rack', p: at('flat', 0, 0, 0), want: at('flat', 0, 2, 0) },
+    { name: 'outside its rack', p: at('four', 0, 4, 0), want: at('four', 0, 4, 0) },
+    { name: 'unknown rack', p: at('gone', 0, 1, 0), want: at('gone', 0, 1, 0) },
   ]
   for (const c of cases) {
     it(c.name, () => {
-      expect(normalizeRack(c.rack)).toEqual({ ...c.rack, shift: c.want })
+      expect(migrateRacksV2(racks, [c.p]).placements).toEqual([c.want])
     })
   }
+
+  it('gives diamond racks the shifted layout that keeps their drawing', () => {
+    expect(migrateRacksV2(racks, []).racks.map((r) => r.layout)).toEqual(['diamond-left', 'diamond-right', 'standing'])
+  })
 })

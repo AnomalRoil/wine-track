@@ -1,5 +1,5 @@
 import { bottlesOf, type Stock } from './stock'
-import type { Movement, Placement, Rack, RackShift } from './types'
+import type { Movement, Placement, Rack, RackLayout } from './types'
 
 export const MAX_COLUMNS = 24
 /** Rows are lettered A–Z. */
@@ -9,6 +9,7 @@ export const MAX_DEPTH = 2
 export interface Slot {
   rackId: string
   layer: number
+  /** 0 is the bottom row, so adding or removing rows changes the top of the rack only. */
   row: number
   column: number
 }
@@ -17,21 +18,17 @@ export function slotId(s: Slot): string {
   return `${s.rackId}/${s.layer}/${s.row}/${s.column}`
 }
 
-/** "B3": rows lettered from the top, columns numbered from the left. */
+/** "B3": rows lettered from the bottom, columns numbered from the left. */
 export function slotName(s: Pick<Slot, 'row' | 'column'>): string {
   return `${String.fromCharCode(65 + s.row)}${s.column + 1}`
 }
 
-/** Whether row `row`, counted from the top, is drawn half a slot to the right of the unshifted rows. */
-export function isShifted(rack: Pick<Rack, 'layout' | 'rows' | 'shift'>, row: number): boolean {
-  if (rack.layout !== 'diamond') return false
-  const fromBottom = rack.rows - 1 - row
-  return (fromBottom % 2 === 1) !== (rack.shift === 'left')
-}
-
-/** The shift that draws a rack of `rows` rows as before racks had one: odd rows from the top shifted right. */
-export function legacyShift(rows: number): RackShift {
-  return rows % 2 === 0 ? 'left' : 'right'
+/** The side row `row` sits on, half a slot off the bottom row 0; null when it lines up with it. */
+export function rowOffset(layout: RackLayout, row: number): 'right' | 'left' | null {
+  if (row % 2 === 0) return null
+  if (layout === 'diamond-right') return 'right'
+  if (layout === 'diamond-left') return 'left'
+  return null
 }
 
 export function place(slot: Slot, wineId: string): Placement {

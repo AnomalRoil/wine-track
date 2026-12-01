@@ -132,13 +132,12 @@ export interface Cellar {
   storage: StorageAnswers
 }
 
-export const RACK_LAYOUTS = ['lying', 'standing', 'diamond'] as const
-/** How bottles sit in a rack: lying necks out, standing, or lying in rows shifted by half a slot. */
+export const RACK_LAYOUTS = ['lying', 'standing', 'diamond-right', 'diamond-left'] as const
+/**
+ * How bottles sit in a rack: lying necks out, standing, or lying in rows shifted by half a slot,
+ * the second row from the bottom sitting to the right or to the left of the bottom row.
+ */
 export type RackLayout = (typeof RACK_LAYOUTS)[number]
-
-export const RACK_SHIFTS = ['right', 'left'] as const
-/** Which side of the bottom row the row above it starts on, in shifted-rows racks. */
-export type RackShift = (typeof RACK_SHIFTS)[number]
 
 /** A grid of bottle slots in a cellar. */
 export interface Rack {
@@ -150,13 +149,11 @@ export interface Rack {
   /** 1 for a single layer, 2 for front and back. */
   depth: number
   layout: RackLayout
-  /** Only drawn for the `diamond` layout; slots keep their coordinates either way. */
-  shift: RackShift
   /** Display order within the cellar, ascending. */
   position: number
 }
 
-/** One bottle of a wine sitting in a rack slot. Rows and columns count from 0, top left; layer 0 is the front. */
+/** One bottle of a wine sitting in a rack slot. Rows and columns count from 0, bottom left; layer 0 is the front. */
 export interface Placement {
   /** Derived from the slot, so a slot never holds two bottles. */
   id: string

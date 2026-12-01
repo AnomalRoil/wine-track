@@ -41,11 +41,11 @@ describe('backup', () => {
       tastings: [tasting, detailed],
       cellars: [{ id: 'main', name: '', position: 0, storage: { temperature: 'cool', light: 'bright' } }],
       movements: [makeMovement({ unitPrice: 12.5, place: 'Lavinia' })],
-      racks: [{ id: 'r1', cellarId: 'main', name: 'Left wall', columns: 6, rows: 4, depth: 2, layout: 'diamond' as const, shift: 'left' as const, position: 0 }],
+      racks: [{ id: 'r1', cellarId: 'main', name: 'Left wall', columns: 6, rows: 4, depth: 2, layout: 'diamond-left' as const, position: 0 }],
       placements: [{ id: 'r1/1/0/2', rackId: 'r1', layer: 1, row: 0, column: 2, wineId: 'w1' }],
     }
     const parsed = parseBackup(serializeBackup(data, [photo, tastingPhoto], '2026-08-28T10:00:00Z'))
-    expect(parsed).toEqual({ app: 'wine-track', version: 2, exportedAt: '2026-08-28T10:00:00Z', ...data, photos: [photo, tastingPhoto] })
+    expect(parsed).toEqual({ app: 'wine-track', version: 3, exportedAt: '2026-08-28T10:00:00Z', ...data, photos: [photo, tastingPhoto] })
   })
 
   it('fills aging fields, grape shares and the LWIN missing from an older version 2 backup', () => {
@@ -67,12 +67,6 @@ describe('backup', () => {
     const { place, ...older } = makeMovement({ unitPrice: 12.5 })
     const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [older], photos: [] })
     expect(parseBackup(json)?.movements).toEqual([makeMovement({ unitPrice: 12.5 })])
-  })
-
-  it('gives racks from a backup made before row shifts the shift they were drawn with', () => {
-    const older = { id: 'r1', cellarId: 'main', name: '', columns: 6, rows: 4, depth: 1, layout: 'diamond', position: 0 }
-    const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [], racks: [older], photos: [] })
-    expect(parseBackup(json)?.racks).toEqual([{ ...older, shift: 'left' }])
   })
 
   it('gives wines from a backup made before appellations no appellation', () => {
@@ -105,6 +99,28 @@ describe('backup', () => {
     expect(parsed?.placements).toEqual([])
   })
 
+  it('turns version 2 racks upside down, keeping bottles and shifted rows where they were drawn', () => {
+    const rack = { cellarId: 'main', name: '', columns: 3, depth: 1, position: 0 }
+    const racks = [
+      { ...rack, id: 'four', rows: 4, layout: 'diamond' },
+      { ...rack, id: 'five', rows: 5, layout: 'diamond' },
+      { ...rack, id: 'flat', rows: 2, layout: 'lying' },
+    ]
+    const at = (rackId: string, row: number, column: number) => ({ id: `${rackId}/0/${row}/${column}`, rackId, layer: 0, row, column, wineId: 'w1' })
+    const placements = [at('four', 0, 1), at('four', 3, 0), at('five', 0, 2), at('five', 4, 0), at('flat', 1, 1)]
+    const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [wine], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [], racks, placements, photos: [] })
+    const parsed = parseBackup(json)
+    expect(parsed?.version).toBe(3)
+    expect(parsed?.racks.map((r) => r.layout)).toEqual(['diamond-left', 'diamond-right', 'lying'])
+    expect(parsed?.placements).toEqual([at('four', 3, 1), at('four', 0, 0), at('five', 4, 2), at('five', 0, 0), at('flat', 0, 1)])
+  })
+
+  it('rejects the legacy diamond layout in a version 3 backup', () => {
+    const racks = [{ id: 'r', cellarId: 'main', name: '', columns: 1, rows: 1, depth: 1, layout: 'diamond', position: 0 }]
+    const json = JSON.stringify({ app: 'wine-track', version: 3, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [], racks, photos: [] })
+    expect(parseBackup(json)).toBeNull()
+  })
+
   it('upgrades a version 1 backup, turning stock counters into additions', () => {
     const v1Wine = {
       id: 'w1',
@@ -123,7 +139,7 @@ describe('backup', () => {
     }
     const json = JSON.stringify({ app: 'wine-track', version: 1, exportedAt: '', wines: [v1Wine, { ...v1Wine, id: 'w2', bottlesOwned: 0 }], tastings: [tasting], photos: [] })
     const parsed = parseBackup(json)
-    expect(parsed?.version).toBe(2)
+    expect(parsed?.version).toBe(3)
     expect(parsed?.cellars).toEqual([{ id: 'main', name: '', position: 0, storage: {} }])
     expect(parsed?.wines.map((w) => [w.id, w.appellation, w.sizeCl, w.tags, w.wished, w.value, w.drinkFrom, w.profile])).toEqual([
       ['w1', '', 75, [], false, null, null, null],
@@ -170,7 +186,7 @@ describe('backup', () => {
     { name: 'not JSON', json: 'not json {' },
     { name: 'foreign JSON', json: '{"foo": "bar"}' },
     { name: 'wrong app', json: '{"app":"other","version":2,"exportedAt":"","wines":[],"tastings":[],"cellars":[{"id":"a","name":"","position":0}],"movements":[],"photos":[]}' },
-    { name: 'unknown version', json: '{"app":"wine-track","version":3,"exportedAt":"","wines":[],"tastings":[],"photos":[]}' },
+    { name: 'unknown version', json: '{"app":"wine-track","version":4,"exportedAt":"","wines":[],"tastings":[],"photos":[]}' },
     { name: 'no cellar', json: '{"app":"wine-track","version":2,"exportedAt":"","wines":[],"tastings":[],"cellars":[],"movements":[],"photos":[]}' },
     { name: 'placement id not matching its slot', json: '{"app":"wine-track","version":2,"exportedAt":"","wines":[],"tastings":[],"cellars":[{"id":"a","name":"","position":0}],"movements":[],"racks":[],"placements":[{"id":"x","rackId":"r","layer":0,"row":0,"column":0,"wineId":"w"}],"photos":[]}' },
     { name: 'rack too wide', json: '{"app":"wine-track","version":2,"exportedAt":"","wines":[],"tastings":[],"cellars":[{"id":"a","name":"","position":0}],"movements":[],"racks":[{"id":"r","cellarId":"a","name":"","columns":99,"rows":1,"depth":1,"layout":"lying","position":0}],"photos":[]}' },
