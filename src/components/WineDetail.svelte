@@ -188,9 +188,14 @@
     draft = { ...editable(wine), ...kept }
   }
 
-  async function update(patch: Partial<Wine>) {
+  // Bumped on a failed inline save to rebuild the inputs, which still show the rejected value.
+  let failures = $state(0)
+
+  async function update(patch: Partial<Wine> | ((wine: Wine) => Partial<Wine>)) {
     if (!wine) return
-    await patchWine(wine.id, () => patch)
+    if ((await patchWine(wine.id, typeof patch === 'function' ? patch : () => patch)) !== 'failed') return
+    failures++
+    alert(t('form.saveFailed'))
   }
 
   async function del() {
@@ -245,7 +250,7 @@
       class:wished={wine.wished}
       aria-pressed={wine.wished}
       aria-label={wine.wished ? t('stock.wished') : t('stock.wish')}
-      onclick={() => patchWine(wine.id, (w) => ({ wished: !w.wished }))}
+      onclick={() => update((w) => ({ wished: !w.wished }))}
     >
       <Icon name="heart" filled={wine.wished} />
     </button>
@@ -382,13 +387,15 @@
     {#if open === 'drinkBy'}
       <div class="group-item editor">
         <div class="row">
-          <input
-            id="drinkby"
-            type="date"
-            aria-label={t('detail.drinkBy')}
-            value={wine.drinkBy}
-            onchange={(e) => update({ drinkBy: e.currentTarget.value || null })}
-          />
+          {#key failures}
+            <input
+              id="drinkby"
+              type="date"
+              aria-label={t('detail.drinkBy')}
+              value={wine.drinkBy}
+              onchange={(e) => update({ drinkBy: e.currentTarget.value || null })}
+            />
+          {/key}
           {#if wine.drinkBy}<button class="link" onclick={() => update({ drinkBy: null })}>{t('detail.clear')}</button>{/if}
         </div>
         {#if wine.drinkBy}<StorageHint wineId={wine.id} until={wine.drinkBy} />{/if}
@@ -402,13 +409,15 @@
     {#if open === 'tasteAgain'}
       <div class="group-item editor">
         <div class="row">
-          <input
-            id="tasteagain"
-            type="date"
-            aria-label={t('detail.tasteAgain')}
-            value={wine.tasteAgainOn}
-            onchange={(e) => update({ tasteAgainOn: e.currentTarget.value || null })}
-          />
+          {#key failures}
+            <input
+              id="tasteagain"
+              type="date"
+              aria-label={t('detail.tasteAgain')}
+              value={wine.tasteAgainOn}
+              onchange={(e) => update({ tasteAgainOn: e.currentTarget.value || null })}
+            />
+          {/key}
           {#if wine.tasteAgainOn}<button class="link" onclick={() => update({ tasteAgainOn: null })}>{t('detail.clear')}</button>{/if}
         </div>
         <div class="chips">

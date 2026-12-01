@@ -25,6 +25,7 @@ const home = { id: 'home', name: '', position: 0, storage: {} }
 
 beforeEach(() => {
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
   pending = []
   vi.mocked(db.putWine).mockImplementation(() => new Promise<void>((resolve) => pending.push(resolve)))
   vi.mocked(db.getLwin).mockResolvedValue(undefined)
@@ -41,7 +42,7 @@ async function openEditor() {
 }
 
 const name = () => screen.getByLabelText<HTMLInputElement>('Wine name')
-const button = (label: string) => screen.getByRole<HTMLButtonElement>('button', { name: label })
+const button = (label: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name: label })
 
 it('keeps the draft after a restore and saves it on retry', async () => {
   await openEditor()
@@ -343,4 +344,58 @@ it('lets an unexpected save error through', async () => {
     for (const listener of listeners) process.on('unhandledRejection', listener)
   }
   expect(button('Save').disabled).toBe(false)
+})
+
+it('reports a failed inline save and shows the stored date again', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockRejectedValueOnce(new Error('quota'))
+  store.wines[0].drinkBy = '2030-01-01'
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Drink before/))
+  const input = screen.getByLabelText<HTMLInputElement>('Drink before')
+
+  await fireEvent.change(input, { target: { value: '2031-06-01' } })
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('The changes could not be saved. Try again.'))
+  expect(screen.getByLabelText<HTMLInputElement>('Drink before').value).toBe('2030-01-01')
+  expect(store.wines[0].drinkBy).toBe('2030-01-01')
+})
+
+it('reports a failed wishlist toggle', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockRejectedValueOnce(new Error('quota'))
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  await fireEvent.click(button('Add to wishlist'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('The changes could not be saved. Try again.'))
+  expect(button('Add to wishlist').getAttribute('aria-pressed')).toBe('false')
+})
+
+it('reports a failed value save and shows the stored value again', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockRejectedValueOnce(new Error('quota'))
+  store.wines[0].value = 20
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Value per bottle/))
+  const input = screen.getByLabelText<HTMLInputElement>('Current value per bottle')
+
+  await fireEvent.input(input, { target: { value: '35' } })
+  await fireEvent.change(input)
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('The changes could not be saved. Try again.'))
+  expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('20')
+  expect(store.wines[0].value).toBe(20)
+})
+
+it('does not report a saved inline edit', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  vi.mocked(db.putWine).mockResolvedValue()
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Taste again on/))
+
+  await fireEvent.click(button('+1 yr'))
+
+  await vi.waitFor(() => expect(store.wines[0].tasteAgainOn).not.toBeNull())
+  expect(alert).not.toHaveBeenCalled()
 })
