@@ -134,6 +134,17 @@ describe('lookupAging', () => {
     expect(sent()[1].messages).toEqual([{ role: 'user', content: agingPrompt(draft) }, { role: 'assistant', content: [search] }])
   })
 
+  it('sends back every paused part of the turn after consecutive pauses', async () => {
+    const first = { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'Montrose 2016' } }
+    const second = { type: 'server_tool_use', id: 's2', name: 'web_search', input: { query: 'Montrose 2016 window' } }
+    reply
+      .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [first] })
+      .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [second] })
+      .mockReturnValueOnce(answered(answer))
+    expect(await lookupAging(auth, 'claude-opus-5', draft)).toEqual({ ok: true, data: answer })
+    expect(sent()[2].messages).toEqual([{ role: 'user', content: agingPrompt(draft) }, { role: 'assistant', content: [first, second] }])
+  })
+
   it('bounds every attempt by one deadline and reports it as a timeout', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
     expect(await lookupAging(auth, 'claude-opus-5', draft)).toEqual({ ok: false, kind: 'timeout' })

@@ -90,6 +90,7 @@ describe('status changes', () => {
 describe('edit', () => {
   const list = [grapes, country, pending({ field: 'color', value: 'white' }), pending({ field: 'lwin', value: '1066553' })]
   const cases: { name: string; field: Suggestion['field']; raw: string; want: Suggestion | null }[] = [
+    { name: 'unchanged text', field: 'country', raw: ' France ', want: { ...country, status: 'accepted' } },
     { name: 'text', field: 'country', raw: ' Suisse ', want: pending({ field: 'country', value: 'Suisse', source: 'lwin', status: 'accepted', edited: true }) },
     { name: 'grape list', field: 'grapes', raw: 'Merlot; Cabernet Franc, Merlot', want: pending({ field: 'grapes', value: ['Merlot', 'Cabernet Franc'], grapeShares: {}, status: 'accepted', edited: true }) },
     {

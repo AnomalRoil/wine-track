@@ -95,7 +95,8 @@ export function formatValue(s: Suggestion): string {
  * Replaces `target`'s value by what the user typed and accepts it. An empty
  * entry rejects the suggestion; an invalid color or code, or grapes text with
  * no grape or an invalid part, returns null. Grapes edited to another blend
- * lose the page and typical-blend note of the ones found.
+ * lose the page and typical-blend note of the ones found. `edited` is set only
+ * when the value changes.
  */
 export function edit(list: readonly Suggestion[], target: Suggestion, raw: string): Suggestion[] | null {
   const text = raw.trim()
@@ -117,5 +118,8 @@ export function edit(list: readonly Suggestion[], target: Suggestion, raw: strin
     if (lwin === null) return null
     patch = { value: lwin }
   } else patch = { value: text }
-  return list.map((s) => (s === target ? ({ ...s, ...patch, status: 'accepted', edited: true } as Suggestion) : s))
+  const next = { ...target, ...patch, status: 'accepted' } as Suggestion
+  // Saving the value unchanged accepts it without marking it corrected.
+  const edited = target.edited || formatValue(next) !== formatValue(target)
+  return list.map((s) => (s === target ? { ...next, edited } : s))
 }
