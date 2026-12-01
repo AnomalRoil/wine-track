@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, matchesPerLayer, moveTransfers, outside, place, placementsOf, planMove, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
+import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, matchesPerLayer, moveTransfers, outside, place, placementsOf, planMove, rowOffset, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
 import { computeStock } from './stock'
 import { makeMovement as mv } from './testing'
 import type { Rack } from './types'
@@ -28,6 +28,25 @@ describe('slotName', () => {
   }
 })
 
+describe('rowOffset', () => {
+  const cases = [
+    { layout: 'diamond-right', row: 0, want: null },
+    { layout: 'diamond-right', row: 1, want: 'right' },
+    { layout: 'diamond-right', row: 2, want: null },
+    { layout: 'diamond-right', row: 25, want: 'right' },
+    { layout: 'diamond-left', row: 0, want: null },
+    { layout: 'diamond-left', row: 1, want: 'left' },
+    { layout: 'diamond-left', row: 4, want: null },
+    { layout: 'lying', row: 1, want: null },
+    { layout: 'standing', row: 3, want: null },
+  ] as const
+  for (const c of cases) {
+    it(`${c.layout} row ${c.row}`, () => {
+      expect(rowOffset(c.layout, c.row)).toBe(c.want)
+    })
+  }
+})
+
 describe('outside', () => {
   const placements = [
     place({ rackId: 'r2', layer: 0, row: 0, column: 3 }, 'w1'),
@@ -38,7 +57,7 @@ describe('outside', () => {
   const cases = [
     { name: 'same size', next: rack({ id: 'r2', depth: 2 }), want: [] },
     { name: 'fewer columns', next: rack({ id: 'r2', depth: 2, columns: 3 }), want: ['r2/0/0/3'] },
-    { name: 'fewer rows', next: rack({ id: 'r2', depth: 2, rows: 2 }), want: ['r2/0/2/0'] },
+    { name: 'fewer rows drops the top row', next: rack({ id: 'r2', depth: 2, rows: 2 }), want: ['r2/0/2/0'] },
     { name: 'single layer', next: rack({ id: 'r2', depth: 1 }), want: ['r2/1/0/0'] },
   ]
   for (const c of cases) {

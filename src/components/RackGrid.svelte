@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
   import { rackName, slotLabel, wineLabel } from '../lib/labels'
-  import { matchesPerLayer, slotId, type Slot } from '../lib/racks'
+  import { matchesPerLayer, rowOffset, slotId, type Slot } from '../lib/racks'
   import type { Placement, Rack, Wine } from '../lib/types'
   import Icon from './Icon.svelte'
   import SlotBottle from './SlotBottle.svelte'
@@ -34,6 +34,7 @@
     onup: (() => void) | null
   } = $props()
 
+  // Row 0 comes first in the DOM, so focus order matches slot order; the grid draws it at the bottom.
   const rows = $derived(Array.from({ length: rack.rows }, (_, i) => i))
   const columns = $derived(Array.from({ length: rack.columns }, (_, i) => i))
   const filled = $derived([...placements.values()].filter((p) => p.rackId === rack.id).length)
@@ -70,8 +71,12 @@
 
   <div class="scroll">
     <div class="grid {rack.layout}" style:--columns={rack.columns}>
+      <div class="line numbers">
+        <span class="axis"></span>
+        {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
+      </div>
       {#each rows as row (row)}
-        <div class="line" class:shifted={rack.layout === 'diamond' && row % 2 === 1}>
+        <div class="line {rowOffset(rack.layout, row) ?? ''}">
           <span class="axis">{String.fromCharCode(65 + row)}</span>
           {#each columns as column (column)}
             {@const c = cell(row, column)}
@@ -89,10 +94,6 @@
           {/each}
         </div>
       {/each}
-      <div class="line numbers">
-        <span class="axis"></span>
-        {#each columns as column (column)}<span class="axis col">{column + 1}</span>{/each}
-      </div>
     </div>
   </div>
 </section>
@@ -127,7 +128,7 @@
   .grid {
     --slot: max(30px, min(44px, calc((100vw - 4.5rem) / (var(--columns) + 1))));
     display: flex;
-    flex-direction: column;
+    flex-direction: column-reverse;
     gap: 2px;
     width: max-content;
     margin: 0 auto;
@@ -142,12 +143,15 @@
     align-items: center;
   }
 
-  .line.shifted {
-    padding-left: calc(var(--slot) / 2);
+  /* Every line pads half a slot on one side, so odd rows sit half a slot off the bottom row and the numbers line up under it. */
+  .grid.diamond-right .line:not(.right),
+  .grid.diamond-left .line.left {
+    padding-right: calc(var(--slot) / 2);
   }
 
-  .grid.diamond .line:not(.shifted):not(.numbers) {
-    padding-right: calc(var(--slot) / 2);
+  .grid.diamond-right .line.right,
+  .grid.diamond-left .line:not(.left) {
+    padding-left: calc(var(--slot) / 2);
   }
 
   .axis {
