@@ -1,6 +1,7 @@
 <!--
 @component Looks up what a wine entered by hand lacks and opens a review of what differs from the form.
-Applied fields go into the draft; an applied window and value wait for `accepted()` at save.
+Applied fields go into the draft; an applied window and value wait for `accepted()` at save,
+and are dropped once the form names another wine or size.
 -->
 <script lang="ts">
   import { mergeAging } from '../lib/aging'
@@ -24,6 +25,8 @@ Applied fields go into the draft; an applied window and value wait for `accepted
   let message = $state<string | null>(null)
   let rows = $state.raw<ReviewRow[] | null>(null)
   let kept = $state.raw<{ aging: Aging | null; value: number | null }>({ aging: null, value: null })
+  /** The wine the kept window and value were found for. */
+  let keptFor = $state<string | null>(null)
 
   const current: Saved = $derived({ ...saved, ...(kept.aging && mergeAging(saved, kept.aging)), value: kept.value ?? saved.value })
   const toSave = $derived(
@@ -36,6 +39,12 @@ Applied fields go into the draft; an applied window and value wait for `accepted
     if (disabled) drop()
   })
   $effect(() => drop)
+  $effect(() => {
+    if (keptFor !== null && identity(draft) !== keptFor) {
+      kept = { aging: null, value: null }
+      keptFor = null
+    }
+  })
 
   function drop() {
     lookups++
@@ -68,16 +77,14 @@ Applied fields go into the draft; an applied window and value wait for `accepted
   }
 
   function identity(d: WineDraft): string {
-    return [d.name.trim(), d.producer.trim(), d.vintage ?? ''].join('\n')
+    return [d.name.trim(), d.producer.trim(), d.vintage ?? '', d.sizeCl].join('\n')
   }
 
   function apply(next: ReviewRow[]) {
     const applied = applyRows($state.snapshot(draft), next)
     draft = applied.draft
-    kept = {
-      aging: applied.aging ? (kept.aging ? mergeAging(kept.aging, applied.aging) : applied.aging) : kept.aging,
-      value: applied.value ?? kept.value,
-    }
+    kept = { aging: applied.aging ? mergeAging(current, applied.aging) : kept.aging, value: applied.value ?? kept.value }
+    keptFor = identity(applied.draft)
     rows = null
   }
 
@@ -101,7 +108,7 @@ Applied fields go into the draft; an applied window and value wait for `accepted
 {#if toSave}
   <p class="muted">
     {t('details.toSave', { items: toSave })}
-    <button type="button" class="link" onclick={() => (kept = { aging: null, value: null })}>{t('details.dropSaved')}</button>
+    <button type="button" class="link" {disabled} onclick={() => (kept = { aging: null, value: null })}>{t('details.dropSaved')}</button>
   </p>
 {/if}
 

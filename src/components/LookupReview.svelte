@@ -1,6 +1,7 @@
 <!--
 @component Shows what a details lookup found next to what the wine has, for the user to pick what to apply.
 It moves itself to `document.body` and keeps the page under it inert until it closes.
+It owns a history entry, so the back button cancels it instead of leaving the form.
 -->
 <script lang="ts">
   import { onMount } from 'svelte'
@@ -10,6 +11,7 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { windowText } from '../lib/labels'
   import { money } from '../lib/money'
+  import { pushEntry, type Entry } from '../lib/navigation'
   import { edit, formatValue, type ReviewField, type Suggestion } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
   import { WINE_COLORS } from '../lib/types'
@@ -56,7 +58,14 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
     const page = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'))
     for (const el of page) el.setAttribute('inert', '')
     root.querySelector<HTMLElement>('[role="dialog"]')?.focus()
+    const state = history.state as Entry | null
+    const depth = (state?.depth ?? 0) + 1
+    pushEntry({ ...state, depth, dialog: true })
+    const onpop = () => oncancel()
+    window.addEventListener('popstate', onpop, { once: true })
     return () => {
+      window.removeEventListener('popstate', onpop)
+      if ((history.state as Entry | null)?.depth === depth) history.back()
       // Svelte only removes the nodes it finds under the form, which no longer holds this one.
       root.remove()
       for (const el of page) el.removeAttribute('inert')
@@ -95,8 +104,8 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
   }
 
   function setAll(accepted: boolean) {
-    editing = null
-    onchange(rows.map((r) => ({ ...r, accepted })))
+    const next = committed()
+    if (next) onchange(next.map((r) => ({ ...r, accepted })))
   }
 
   function start(i: number, s: Suggestion) {
@@ -121,9 +130,14 @@ It moves itself to `document.body` and keeps the page under it inert until it cl
     if (next) onchange(next)
   }
 
-  function apply() {
+  /** The rows with the value being edited committed, or null when it is invalid. */
+  function committed(): ReviewRow[] | null {
     const row = editing === null ? null : rows[editing]
-    const next = row?.kind === 'field' ? commit(editing!, row.suggestion) : rows
+    return row?.kind === 'field' ? commit(editing!, row.suggestion) : rows
+  }
+
+  function apply() {
+    const next = committed()
     if (next) onapply(next)
   }
 

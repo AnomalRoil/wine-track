@@ -1,6 +1,6 @@
 import { parseLwinCode } from './csvImport'
 import type { WineDraft } from './extract'
-import { cleanShares, parseGrapes, type GrapeShares } from './grapes'
+import { cleanShares, parseGrapes, sameShares, type GrapeShares } from './grapes'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -94,16 +94,21 @@ export function formatValue(s: Suggestion): string {
 /**
  * Replaces `target`'s value by what the user typed and accepts it. An empty
  * entry rejects the suggestion; an invalid color or code, or grapes text with
- * no grape or an invalid part, returns null.
+ * no grape or an invalid part, returns null. Grapes edited to another blend
+ * lose the page and typical-blend note of the ones found.
  */
 export function edit(list: readonly Suggestion[], target: Suggestion, raw: string): Suggestion[] | null {
   const text = raw.trim()
   if (text === '') return setStatus(list, target, 'rejected')
-  let patch: { value: WineDraft[ReviewField]; grapeShares?: GrapeShares }
+  let patch: { value: WineDraft[ReviewField]; grapeShares?: GrapeShares; sourceUrl?: null; typical?: false }
   if (target.field === 'grapes') {
     const { grapes, grapeShares, invalid } = parseGrapes(text)
     if (grapes.length === 0 || invalid.length > 0) return null
     patch = { value: grapes, grapeShares }
+    // The source and typical-blend note only back the grapes as found.
+    const found = parseGrapes(formatValue(target))
+    const changed = !same(found.grapes, grapes) || !sameShares(found.grapeShares, grapeShares)
+    if (changed && (target.sourceUrl || target.typical)) patch = { ...patch, sourceUrl: null, typical: false }
   } else if (target.field === 'color') {
     if (!WINE_COLORS.includes(text as WineColor)) return null
     patch = { value: text as WineColor }

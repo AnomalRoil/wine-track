@@ -393,3 +393,101 @@ it('stays open when tapped outside', async () => {
 
   expect(screen.getByRole('dialog')).toBeTruthy()
 })
+
+it('drops an applied window and value once the vintage changes', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await fireEvent.input(screen.getByLabelText('Vintage'), { target: { value: '2015' } })
+
+  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
+  await save()
+  expect(store.wines[0]).toMatchObject({ vintage: 2015, region: 'Beaujolais', value: 25, drinkFrom: null, valueHistory: [{ date: '2025-01-01', value: 25 }] })
+})
+
+it('drops a pending answer once the bottle size changes', async () => {
+  await lookUp()
+  await fireEvent.change(screen.getByLabelText('Bottle size'), { target: { value: '150' } })
+  respond!()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('saves the serving range shown after two one-sided lookups', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, servingMinC: 16, servingMaxC: 18 })]
+  const temperature = (servingMinC: number | null, servingMaxC: number | null) =>
+    ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC, servingMaxC } })
+  reply = temperature(null, 12)
+  await lookUp()
+  let dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  reply = temperature(14, null)
+  await ask()
+  dialog = await review()
+  expect(row(dialog, 'Drinking window').textContent).toMatch(/12–16 °C → 14–16 °C/)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ servingMinC: 14, servingMaxC: 16 })
+})
+
+it('closes only the review on Back, keeping the unsaved form', async () => {
+  await lookUp()
+  await fireEvent.input(screen.getByLabelText('Country'), { target: { value: 'Italia' } })
+  await review()
+  history.back()
+
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByLabelText<HTMLInputElement>('Country').value).toBe('Italia')
+  expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('')
+})
+
+it('leaves no history entry once the review is applied', async () => {
+  await lookUp()
+  const dialog = await review()
+  expect(history.state?.dialog).toBe(true)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  await vi.waitFor(() => expect(history.state?.dialog).toBeFalsy())
+  expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais')
+})
+
+it('keeps a value being edited on Accept all', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Region' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Region' }), { target: { value: 'Beaujolais-Villages' } })
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais-Villages')
+})
+
+it('cannot remove an applied window and value while saving', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  let finish!: () => void
+  vi.mocked(db.putWine).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+  await fireEvent.click(button('Save'))
+
+  expect(button('Remove').disabled).toBe(true)
+  finish()
+})
+
+it('drops the grapes source once the grapes are edited', async () => {
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: 100 }], confidence: 'printed-source', sourceUrl: 'https://foillard.example/py' } })
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Grapes' }))
+  const input = dialog.getByRole('textbox', { name: 'Grapes' })
+  await fireEvent.input(input, { target: { value: 'Merlot 100%' } })
+  await fireEvent.keyDown(input, { key: 'Enter' })
+
+  expect(row(dialog, 'Grapes').textContent).not.toContain('foillard.example')
+})
