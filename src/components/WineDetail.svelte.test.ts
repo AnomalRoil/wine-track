@@ -196,6 +196,31 @@ it('adds a picture to a wine without one on save', async () => {
   expect(store.wines[0].photoId).toBe(photo!.id)
 })
 
+it('previews the chosen picture and drops the preview once removed', async () => {
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('Change picture')
+  expect(document.querySelector<HTMLImageElement>('img.preview')?.src).toBe('blob:photo')
+
+  await fireEvent.click(button('Remove picture'))
+
+  expect(document.querySelector('img.preview')).toBeNull()
+})
+
+it('saves a removal without waiting for the picture still being resized', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise(() => {}))
+  await openEditor()
+  await pickPhoto(photoInput('Change picture'))
+  await fireEvent.click(button('Remove picture'))
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
+})
+
 it('leaves the stored picture alone when the edit is cancelled', async () => {
   store.wines = [makeWine({ photoId: 'old' })]
   await openEditor()

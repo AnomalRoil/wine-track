@@ -57,6 +57,7 @@
   /** Drops the unreadable choice, keeping the picture as it was before it. */
   function discard() {
     picks++
+    task = null
     failed = false
     resizing = false
   }
