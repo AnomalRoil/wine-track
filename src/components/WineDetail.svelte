@@ -201,10 +201,13 @@
     return true
   }
 
+  // Counts input events per date field: a cleared and an unfinished date both read as ''.
+  const dateEdits = { drinkBy: 0, tasteAgainOn: 0 }
+
   async function saveDate(field: 'drinkBy' | 'tasteAgainOn', input: HTMLInputElement) {
-    const sent = input.value
-    // The input still shows the rejected date; leave it alone if the user has typed another since.
-    if ((await update({ [field]: sent || null })) && input.value === sent) input.value = wine?.[field] ?? ''
+    const edit = dateEdits[field]
+    // The input still shows the rejected date; leave it alone if the user has typed since.
+    if ((await update({ [field]: input.value || null })) && dateEdits[field] === edit) input.value = wine?.[field] ?? ''
   }
 
   async function del() {
@@ -246,7 +249,7 @@
     {#snippet photoNote()}
       <!-- A different stored picture after a stale save drops the pending choice, so the user checks it first. -->
       {#key openedPhotoId}
-        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
+        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
       {/key}
     {/snippet}
     {#snippet lookup()}
@@ -407,6 +410,7 @@
             type="date"
             aria-label={t('detail.drinkBy')}
             value={wine.drinkBy}
+            oninput={() => dateEdits.drinkBy++}
             onchange={(e) => saveDate('drinkBy', e.currentTarget)}
           />
           {#if wine.drinkBy}<button class="link" onclick={() => update({ drinkBy: null })}>{t('detail.clear')}</button>{/if}
@@ -427,6 +431,7 @@
             type="date"
             aria-label={t('detail.tasteAgain')}
             value={wine.tasteAgainOn}
+            oninput={() => dateEdits.tasteAgainOn++}
             onchange={(e) => saveDate('tasteAgainOn', e.currentTarget)}
           />
           {#if wine.tasteAgainOn}<button class="link" onclick={() => update({ tasteAgainOn: null })}>{t('detail.clear')}</button>{/if}

@@ -4,16 +4,13 @@
   import type { Photo } from '../lib/types'
   import Icon from './Icon.svelte'
 
-  let {
-    hasPhoto,
-    url: storedUrl,
-    disabled = false,
-  }: { hasPhoto: boolean; url: string | null; disabled?: boolean } = $props()
+  let { hasPhoto, url: storedUrl }: { hasPhoto: boolean; url: string | null } = $props()
 
   /** The picture chosen: undefined while the stored one stays, null once removed. */
   let photo = $state.raw<Photo | null | undefined>(undefined)
   let url = $state<string | null>(null)
   let failed = $state(false)
+  let resizing = $state(false)
   let task: Promise<void> | null = null
   // Bumped by every choice and on close, so a photo still resizing then is dropped.
   let picks = 0
@@ -33,6 +30,7 @@
     if (!file) return
     const current = ++picks
     failed = false
+    resizing = true
     const pending = resize(file, current)
     task = pending
     void pending.then(() => {
@@ -47,13 +45,17 @@
       if (current === picks) choose(next)
     } catch {
       if (current === picks) failed = true
+    } finally {
+      if (current === picks) resizing = false
     }
   }
 
   /** Drops the unreadable choice, keeping the picture as it was before it. */
   function discard() {
     picks++
+    task = null
     failed = false
+    resizing = false
   }
 
   function remove() {
@@ -86,20 +88,23 @@
 <div class="row photo-actions">
   <label class="button">
     <Icon name="camera" size={20} />{t('form.takePhoto')}
-    <input type="file" accept="image/*" capture="environment" {disabled} onchange={pick} />
+    <input type="file" accept="image/*" capture="environment" onchange={pick} />
   </label>
   <label class="button">
     <Icon name="image" size={20} />{shown ? t('form.changePhoto') : t('form.addPhoto')}
-    <input type="file" accept="image/*" {disabled} onchange={pick} />
+    <input type="file" accept="image/*" onchange={pick} />
   </label>
   {#if shown}
-    <button type="button" class="link" {disabled} onclick={remove}>{t('form.removePhoto')}</button>
+    <button type="button" class="link" onclick={remove}>{t('form.removePhoto')}</button>
   {/if}
 </div>
+{#if resizing}
+  <p class="muted" role="status">{t('form.preparingPhoto')}</p>
+{/if}
 {#if failed}
   <p class="error">
     {t('form.photoFailed')}
-    <button type="button" class="link" {disabled} onclick={discard}>{t('form.discardPhoto')}</button>
+    <button type="button" class="link" onclick={discard}>{t('form.discardPhoto')}</button>
   </p>
 {/if}
 

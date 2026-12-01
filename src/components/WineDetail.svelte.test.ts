@@ -196,6 +196,31 @@ it('adds a picture to a wine without one on save', async () => {
   expect(store.wines[0].photoId).toBe(photo!.id)
 })
 
+it('previews the chosen picture and drops the preview once removed', async () => {
+  await openEditor()
+  await pickPhoto(photoInput('Add picture'))
+  await screen.findByText('Change picture')
+  expect(document.querySelector<HTMLImageElement>('img.preview')?.src).toBe('blob:photo')
+
+  await fireEvent.click(button('Remove picture'))
+
+  expect(document.querySelector('img.preview')).toBeNull()
+})
+
+it('saves a removal without waiting for the picture still being resized', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise(() => {}))
+  await openEditor()
+  await pickPhoto(photoInput('Change picture'))
+  await fireEvent.click(button('Remove picture'))
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
+})
+
 it('leaves the stored picture alone when the edit is cancelled', async () => {
   store.wines = [makeWine({ photoId: 'old' })]
   await openEditor()
@@ -249,13 +274,23 @@ it('locks the picture while a save waits for it', async () => {
   await pickPhoto(input)
 
   await fireEvent.click(button('Save'))
-  expect(input.disabled).toBe(true)
+  expect(input.matches(':disabled')).toBe(true)
+  expect(photoInput('Take picture').matches(':disabled')).toBe(true)
   resized(new Blob(['first'], { type: 'image/jpeg' }))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
 
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
   expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('first')
+})
+
+it('locks the picture controls during a restore', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await openEditor()
+  store.restoring = true
+
+  await vi.waitFor(() => expect(photoInput('Change picture').matches(':disabled')).toBe(true))
+  expect(button('Remove picture').matches(':disabled')).toBe(true)
 })
 
 it('stops the save and shows why when the picture it waits for cannot be read', async () => {
@@ -483,4 +518,50 @@ it('keeps unfinished text typed while a failed clear was pending', async () => {
 
   await vi.waitFor(() => expect(alert).toHaveBeenCalled())
   expect(screen.getByLabelText<HTMLInputElement>('Current value per bottle').value).toBe('100/')
+})
+
+it('keeps an unfinished date typed while a failed clear was pending', async () => {
+  vi.stubGlobal('alert', vi.fn())
+  let reject!: (error: Error) => void
+  vi.mocked(db.putWine).mockImplementationOnce(() => new Promise((_, r) => (reject = r)))
+  store.wines[0].drinkBy = '2030-01-01'
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button(/^Drink before/))
+  const input = screen.getByLabelText<HTMLInputElement>('Drink before')
+  await fireEvent.input(input, { target: { value: '' } })
+  await fireEvent.change(input)
+
+  // A date input reports an unfinished date as '', like a cleared one.
+  await fireEvent.input(input, { target: { value: '' } })
+  reject(new Error('quota'))
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalled())
+  expect(input.value).toBe('')
+})
+
+it('shows the picture controls only in the edit page', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  for (const label of ['Take picture', 'Add picture', 'Change picture', 'Remove picture']) {
+    expect(screen.queryByText(label)).toBeNull()
+  }
+
+  await fireEvent.click(button('Edit wine'))
+
+  for (const label of ['Take picture', 'Change picture', 'Remove picture']) {
+    expect(screen.getByText(label)).toBeTruthy()
+  }
+})
+
+it('says the picture is being prepared while it is resized', async () => {
+  let resized!: (blob: Blob) => void
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
+  await openEditor()
+
+  await pickPhoto(photoInput('Add picture'))
+
+  expect(screen.getByRole('status').textContent).toBe('Preparing picture…')
+  resized(new Blob(['first'], { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(screen.queryByText('Preparing picture…')).toBeNull())
+  expect(screen.getByText('Change picture')).toBeTruthy()
 })
