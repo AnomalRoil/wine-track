@@ -222,6 +222,25 @@ it('removes the stored picture on save', async () => {
   expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([null, [], 'old'])
 })
 
+it('drops a pending removal when a restore brings another picture', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await openEditor()
+  await fireEvent.click(button('Remove picture'))
+  const wines = [makeWine({ photoId: 'restored' })]
+  vi.mocked(db.loadAll).mockResolvedValue({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] })
+  await restore({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] }, [])
+
+  await fireEvent.click(button('Save'))
+  expect(await screen.findByText('Something changed in the meantime. Check and try again.')).toBeTruthy()
+  expect(screen.getByText('Change picture')).toBeTruthy()
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+  expect(store.wines[0].photoId).toBe('restored')
+})
+
 it('locks the picture while a save waits for it', async () => {
   let resized!: (blob: Blob) => void
   vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))

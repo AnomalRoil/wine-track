@@ -80,7 +80,7 @@
   let photoUrl = $state<string | null>(null)
   let photoEdit = $state<PhotoEdit>()
   /** The photo the editor replaces, as the wine had it when the editor opened or rebased. */
-  let openedPhotoId: string | null = null
+  let openedPhotoId = $state<string | null>(null)
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
@@ -239,7 +239,10 @@
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} photoUrl={photoEdit ? photoEdit.preview() : photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
     {#snippet photoNote()}
-      <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
+      <!-- A different stored picture after a stale save drops the pending choice, so the user checks it first. -->
+      {#key openedPhotoId}
+        <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
+      {/key}
     {/snippet}
     {#snippet extra()}
       {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
