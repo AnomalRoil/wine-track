@@ -1,7 +1,7 @@
 <!--
 @component Looks up what a wine entered by hand lacks and opens a review of what differs from the form.
 Applied fields go into the draft; an applied window and value wait for `accepted()` at save,
-and are dropped once the form, or a correction typed in the review, names another wine or size.
+and are dropped once the form names another wine or size.
 -->
 <script lang="ts">
   import { mergeAging } from '../lib/aging'
@@ -14,12 +14,9 @@ and are dropped once the form, or a correction typed in the review, names anothe
   import { money } from '../lib/money'
   import { suggestions } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
-  import type { ReviewField } from '../lib/review'
   import type { Aging } from '../lib/types'
   import LookupReview from './LookupReview.svelte'
   import NeedsKey from './NeedsKey.svelte'
-
-  const NAMING = new Set<ReviewField>(['region', 'appellation', 'country', 'color'])
 
   let { draft = $bindable(), saved, disabled = false }: { draft: WineDraft; saved: Saved; disabled?: boolean } = $props()
 
@@ -33,6 +30,8 @@ and are dropped once the form, or a correction typed in the review, names anothe
   let keptFor = $state<string | null>(null)
 
   const current: Saved = $derived({ ...saved, ...kept.aging.reduce<Aging>(mergeAging, saved), value: kept.value ?? saved.value })
+  /** What the review replaces: the saved wine once it corrects the wine's identity, since that drops the kept findings. */
+  const base: Saved = $derived(rows && changesIdentity(draft, rows) ? saved : current)
   const toSave = $derived(
     [kept.aging.length > 0 && windowText(current, settings.tempUnit), kept.value !== null && money(kept.value)].filter(Boolean).join(' · '),
   )
@@ -54,6 +53,7 @@ and are dropped once the form, or a correction typed in the review, names anothe
     lookups++
     lookingUp = false
     rows = null
+    message = null
   }
 
   async function lookup() {
@@ -84,17 +84,23 @@ and are dropped once the form, or a correction typed in the review, names anothe
     return `${lookupKey(d)}\n${d.sizeCl}`
   }
 
+  function changesIdentity(d: WineDraft, list: readonly ReviewRow[]): boolean {
+    return identity(applyRows(d, list).draft) !== identity(d)
+  }
+
   function forget() {
     kept = { aging: [], value: null }
     keptFor = null
   }
 
   function apply(next: ReviewRow[]) {
-    const applied = applyRows($state.snapshot(draft), next)
+    const before = $state.snapshot(draft)
+    const applied = applyRows(before, next)
     draft = applied.draft
     rows = null
-    // A place or color typed in the review names a wine the lookup was not asked about.
-    if (next.some((r) => r.accepted && r.kind === 'field' && r.suggestion.edited && NAMING.has(r.suggestion.field))) return forget()
+    message = null
+    // What earlier reviews kept was found for the wine before a place or color this review corrects.
+    if (changesIdentity(before, next)) kept = { aging: [], value: null }
     kept = { aging: applied.aging ? [...kept.aging, applied.aging] : kept.aging, value: applied.value ?? kept.value }
     keptFor = identity(applied.draft)
   }
@@ -124,5 +130,5 @@ and are dropped once the form, or a correction typed in the review, names anothe
 {/if}
 
 {#if rows}
-  <LookupReview {rows} {draft} {current} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />
+  <LookupReview {rows} {draft} current={base} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />
 {/if}
