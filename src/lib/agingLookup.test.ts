@@ -2,37 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_AGING } from './aging'
 import { calls, clearCalls } from './diagnostics.svelte'
 import { agingPrompt, emptyDraft, foundAging, lookupAging, type AgingLookup, type WineDraft } from './extract'
+import { sse, type FakeMessage } from './testing'
 import type { Aging } from './types'
-
-interface FakeMessage {
-  stop_reason: string
-  content: { type: string; [field: string]: unknown }[]
-  usage?: Record<string, unknown>
-}
-
-/** Encodes `message` as the server-sent events the Messages API streams. */
-function sse(message: FakeMessage): Response {
-  const usage = { input_tokens: 1, output_tokens: 1, ...message.usage }
-  const events: [string, object][] = [
-    ['message_start', { type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: null, stop_sequence: null, usage } }],
-  ]
-  message.content.forEach((block, index) => {
-    if (block.type === 'text') {
-      events.push(['content_block_start', { type: 'content_block_start', index, content_block: { ...block, text: '' } }])
-      events.push(['content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } }])
-    } else if (block.type === 'server_tool_use') {
-      events.push(['content_block_start', { type: 'content_block_start', index, content_block: { ...block, input: {} } }])
-      events.push(['content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } }])
-    } else {
-      events.push(['content_block_start', { type: 'content_block_start', index, content_block: block }])
-    }
-    events.push(['content_block_stop', { type: 'content_block_stop', index }])
-  })
-  events.push(['message_delta', { type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage }])
-  events.push(['message_stop', { type: 'message_stop' }])
-  const body = events.map(([name, data]) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`).join('')
-  return new Response(body, { headers: { 'content-type': 'text/event-stream', 'request-id': 'req_1' } })
-}
 
 /** Answers each request the app sends to the API; a Response is returned as is, a message is streamed. */
 const reply = vi.fn<(body: Record<string, unknown>) => FakeMessage | Response>()
@@ -161,6 +132,17 @@ describe('lookupAging', () => {
     reply.mockReturnValueOnce({ stop_reason: 'pause_turn', content: [search] }).mockReturnValueOnce(answered(answer))
     expect(await lookupAging(auth, 'claude-opus-5', draft)).toEqual({ ok: true, data: answer })
     expect(sent()[1].messages).toEqual([{ role: 'user', content: agingPrompt(draft) }, { role: 'assistant', content: [search] }])
+  })
+
+  it('sends back every paused part of the turn after consecutive pauses', async () => {
+    const first = { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'Montrose 2016' } }
+    const second = { type: 'server_tool_use', id: 's2', name: 'web_search', input: { query: 'Montrose 2016 window' } }
+    reply
+      .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [first] })
+      .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [second] })
+      .mockReturnValueOnce(answered(answer))
+    expect(await lookupAging(auth, 'claude-opus-5', draft)).toEqual({ ok: true, data: answer })
+    expect(sent()[2].messages).toEqual([{ role: 'user', content: agingPrompt(draft) }, { role: 'assistant', content: [first, second] }])
   })
 
   it('bounds every attempt by one deadline and reports it as a timeout', async () => {

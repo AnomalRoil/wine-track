@@ -3,8 +3,8 @@ export interface Entry {
   depth: number
   /** Set once an entry was pushed over this one, so an entry lies ahead even after a reload. */
   next?: boolean
-  /** Set on the entry of the key dialog. */
-  keyDialog?: boolean
+  /** Set on the entry of a dialog, which closes when its entry is left. */
+  dialog?: boolean
 }
 
 /** Depth of the entry shown, and whether the last move went forward. */
@@ -22,7 +22,7 @@ if (typeof window !== 'undefined') {
     position.depth = depth
     // An open dialog's entry is the current one, so arriving on a dialog entry means its dialog
     // is gone: the views never see it.
-    if (entry?.keyDialog) {
+    if (entry?.dialog) {
       e.stopImmediatePropagation()
       skipStale()
     }

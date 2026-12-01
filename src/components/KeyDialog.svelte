@@ -34,7 +34,7 @@ Mount it on `document.body`; every way out goes through one history entry, so th
     const page = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'))
     for (const el of page) el.setAttribute('inert', '')
     const state = history.state as Entry | null
-    pushEntry({ ...state, depth: (state?.depth ?? 0) + 1, keyDialog: true })
+    pushEntry({ ...state, depth: (state?.depth ?? 0) + 1, dialog: true })
     field.focus()
 
     const onpop = async () => {

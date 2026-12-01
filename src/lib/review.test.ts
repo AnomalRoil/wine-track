@@ -90,6 +90,7 @@ describe('status changes', () => {
 describe('edit', () => {
   const list = [grapes, country, pending({ field: 'color', value: 'white' }), pending({ field: 'lwin', value: '1066553' })]
   const cases: { name: string; field: Suggestion['field']; raw: string; want: Suggestion | null }[] = [
+    { name: 'unchanged text', field: 'country', raw: ' France ', want: { ...country, status: 'accepted' } },
     { name: 'text', field: 'country', raw: ' Suisse ', want: pending({ field: 'country', value: 'Suisse', source: 'lwin', status: 'accepted', edited: true }) },
     { name: 'grape list', field: 'grapes', raw: 'Merlot; Cabernet Franc, Merlot', want: pending({ field: 'grapes', value: ['Merlot', 'Cabernet Franc'], grapeShares: {}, status: 'accepted', edited: true }) },
     {
@@ -124,6 +125,16 @@ describe('edit', () => {
       expect(got && got.find((s) => s.field === c.field)).toEqual(c.want)
     })
   }
+})
+
+describe('edit grape provenance', () => {
+  const found = pending({ field: 'grapes', value: ['Gamay'], grapeShares: { Gamay: 100 }, sourceUrl: 'https://foillard.example', typical: true })
+  const cases = [
+    { name: 'other grapes', raw: 'Merlot 100%', want: { sourceUrl: null, typical: false } },
+    { name: 'other share', raw: 'Gamay 90%', want: { sourceUrl: null, typical: false } },
+    { name: 'same blend', raw: ' Gamay 100% ', want: { sourceUrl: 'https://foillard.example', typical: true } },
+  ]
+  for (const c of cases) it(c.name, () => expect(edit([found], found, c.raw)![0]).toMatchObject(c.want))
 })
 
 describe('formatValue', () => {

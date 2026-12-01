@@ -16,6 +16,7 @@
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
+  import { acceptedPatch } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -40,6 +41,7 @@
   } from '../lib/store.svelte'
   import type { Photo, Placement, Tasting, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
+  import DetailsLookup from './DetailsLookup.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
   import Stars from './Stars.svelte'
@@ -82,6 +84,7 @@
   /** The photo the editor replaces, as the wine had it when the editor opened or rebased. */
   let openedPhotoId = $state<string | null>(null)
   let aging = $state<AgingPanel>()
+  let details = $state<DetailsLookup>()
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -167,8 +170,10 @@
       }
       if (current !== session || !wine) return
       const fields = changedFields($state.snapshot(draft), opened)
+      const found = details?.accepted() ?? { aging: [], value: null }
+      const date = today()
       const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
-      saved = await patchWine(wine.id, () => fields, since, picture)
+      saved = await patchWine(wine.id, (w) => ({ ...acceptedPatch(w, found, date), ...fields }), since, picture)
     } finally {
       saving = false
     }
@@ -243,6 +248,9 @@
       {#key openedPhotoId}
         <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} disabled={saving || store.restoring} />
       {/key}
+    {/snippet}
+    {#snippet lookup()}
+      <DetailsLookup bind:this={details} bind:draft saved={wine} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}

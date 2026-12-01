@@ -230,12 +230,15 @@ async function converse<S extends z.ZodType>(q: Ask<S>, log: CallLog): Promise<R
   const effort = q.effort && q.model !== 'claude-haiku-4-5' ? { effort: q.effort } : {}
   const messages: Anthropic.Messages.MessageParam[] = [{ role: 'user', content: q.content }]
   let message: Anthropic.Messages.Message
+  // Each continuation returns only what it added, so the turn so far is sent back whole.
+  let partial: Anthropic.Messages.ContentBlockParam[] = []
   for (let pauses = 0; ; pauses++) {
     const params = { model: q.model, max_tokens: q.maxTokens, messages, output_config: { ...effort, format: wire } }
     message = await streamTurn(api, q.tools ? { ...params, tools: q.tools } : params, signal, log)
     // A long search can hit the server's tool-loop limit; sending the partial turn back resumes it.
     if (message.stop_reason !== 'pause_turn' || pauses === MAX_PAUSES) break
-    messages.splice(1, Infinity, { role: 'assistant', content: message.content })
+    partial = [...partial, ...message.content]
+    messages.splice(1, Infinity, { role: 'assistant', content: partial })
   }
   if (message.stop_reason === 'refusal') {
     return { ok: false, kind: 'refusal', detail: message.stop_details?.explanation ?? undefined }
@@ -495,4 +498,60 @@ ${list}
     effort: 'low',
   })
   return result.ok ? { ok: true, data: alignCompletions(drafts.length, result.data.wines) } : result
+}
+
+/** True when the draft names the wine well enough for a details lookup: a name or a producer. */
+export function canLookupDetails(draft: WineDraft): boolean {
+  return Boolean(draft.name.trim() || draft.producer.trim())
+}
+
+const DetailsLookup = z.object({
+  grapes: GrapeLookup,
+  region: z.string().nullable(),
+  appellation: z.string().nullable(),
+  country: z.string().nullable(),
+  color: WineExtraction.shape.color,
+  aging: AgingLookup,
+  value: z.object({
+    perBottle: z.number().nullable(),
+    currency: z.string().nullable(),
+    confidence: z.enum(['listed-price', 'estimate', 'unknown']),
+    sourceUrl: z.string().nullable(),
+  }),
+})
+export type DetailsLookup = z.infer<typeof DetailsLookup>
+
+/** One question for everything a wine entered by hand lacks: grapes, place, color, drinking window and market value. */
+export function detailsPrompt(draft: WineDraft, currency: string): string {
+  return `Find the details of this exact wine and vintage, in a ${draft.sizeCl} cl bottle.
+<wine>${wineQuery(draft)}${draft.color === 'other' ? '' : ` (${draft.color})`}</wine>
+${DATA_ONLY}
+Search the web: the producer's technical sheet first, then merchants, critics and auction results.
+Use null, an empty list or "unknown" for anything you cannot establish; never guess.
+- grapes: the varieties and their percent of the blend as a source states them for this wine
+  (and vintage, when the source gives one); percent null when no source states it. Never estimate
+  a percentage. grapes.confidence: "printed-source" only when a source states this wine's
+  varieties, "typical-blend" when inferred from the appellation (every percent null), "unknown"
+  when nothing reliable was found (empty list). grapes.sourceUrl: the page that states them.
+- region: the wider wine region, e.g. "Bordeaux"; appellation: the appellation or sub-region,
+  e.g. "Pauillac", null when it would only repeat the region; country: the country.
+- color: "sweet" means dessert wine; "unknown" if you cannot tell. Keep the color given with the wine
+  unless a source shows it is wrong.
+- aging: the drinking window and serving advice. Take the window from the first of these sources
+  that gives one and use it as given: "producer", "merchant", "critic", then "typical" for the
+  appellation and vintage; "none" when nothing reliable was found. drinkFrom: first year it is
+  pleasant; peakFrom/peakUntil: its best years; drinkUntil: last year before it fades.
+  servingMinC/servingMaxC in °C; decantMinutes, 0 when it should not be decanted; profile: null.
+  aging.sourceUrl: the page that states the window.
+- value: the current market price of one bottle of this wine and vintage in this size, in
+  ${currency}: converted at today's rate when the source uses another currency. confidence:
+  "listed-price" when merchants list this wine and vintage, "estimate" when derived from auction
+  results, price aggregators or neighbouring vintages, "unknown" (perBottle null) otherwise.
+  currency: the ISO code of perBottle, "${currency}". sourceUrl: the page the price comes from.`
+}
+
+const DETAILS_SEARCH: SearchOptions = { maxUses: 5, effort: 'medium', maxTokens: 12_000, timeoutMs: 180_000 }
+
+export function lookupDetails(auth: Auth, model: Model, draft: WineDraft, currency: string): Promise<Result<DetailsLookup>> {
+  return searchAndParse('details', auth, model, detailsPrompt(draft, currency), DetailsLookup, DETAILS_SEARCH)
 }

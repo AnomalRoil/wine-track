@@ -1,11 +1,11 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { canLookupGrapes, lookupGrapes, lookupKey, readGrapeLookup, type FailureKind, type WineDraft } from '../lib/extract'
+  import { canLookupGrapes, lookupGrapes, lookupKey, readGrapeLookup, type WineDraft } from '../lib/extract'
   import { distinctGrapes, distinctTags } from '../lib/filters'
   import { sourceHost } from '../lib/aging'
   import { sharesTotal } from '../lib/grapes'
   import { t } from '../lib/i18n.svelte'
-  import { sizeLabel } from '../lib/labels'
+  import { failureText, sizeLabel } from '../lib/labels'
   import { applyLwin, displayName, lwinFields, type LwinWine, type Scored } from '../lib/lwin'
   import { initLwin, searchLwin } from '../lib/lwinData.svelte'
   import { placeLine } from '../lib/place'
@@ -25,6 +25,7 @@
     saving = false,
     busy = false,
     photoNote,
+    lookup,
     extra,
   }: {
     draft: WineDraft
@@ -40,6 +41,8 @@
     busy?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
+    /** An action rendered under the vintage, filling the fields below it. */
+    lookup?: Snippet
     /** Extra fields rendered above the actions. */
     extra?: Snippet
   } = $props()
@@ -86,10 +89,6 @@
       ? BOTTLE_SIZES.map((s) => s.cl)
       : [...BOTTLE_SIZES.map((s) => s.cl as number), draft.sizeCl].sort((a, b) => a - b),
   )
-
-  function failureText(kind: FailureKind, detail?: string): string {
-    return kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${kind}`, { detail: detail ?? '' })
-  }
 
   // A pending lookup is dropped when the wine it asks about or its grapes change meanwhile,
   // or when another request starts filling the draft or the caller starts saving it.
@@ -196,6 +195,7 @@
       bind:value={draft.vintage}
       oninput={() => touch('vintage')}
     />
+    {@render lookup?.()}
 
     <label for="grape-input">{t('form.grapes')}</label>
     <ChipInput
