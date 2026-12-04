@@ -1,5 +1,5 @@
-import { mergeAging, NO_AGING, webUrl } from './aging'
-import { foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
+import { mergeAging, NO_AGING, webUrl, WINDOW_KEYS } from './aging'
+import { changedFields, foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
 import { cleanShares, sameShares } from './grapes'
 import { REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
 import type { Aging, Wine } from './types'
@@ -37,6 +37,19 @@ export function extrasOf(wine: Wine): Extras {
   const extras = { value: wine.value } as Extras
   for (const key of Object.keys(NO_AGING) as (keyof Aging)[]) Object.assign(extras, { [key]: wine[key] })
   return extras
+}
+
+/** Aging fields that only make sense together, such as both serving bounds. */
+const AGING_UNITS: (keyof Aging)[][] = [[...WINDOW_KEYS, 'windowSource'], ['servingMinC', 'servingMaxC']]
+
+/**
+ * The fields of `extras` that differ from `opened`. A window or serving range that changed at all comes whole,
+ * so saving it never mixes its bounds with ones another save stored meanwhile.
+ */
+export function changedExtras(extras: Extras, opened: Extras): Partial<Extras> {
+  const changed = changedFields(extras, opened)
+  for (const unit of AGING_UNITS) if (unit.some((key) => key in changed)) for (const key of unit) Object.assign(changed, { [key]: extras[key] })
+  return changed
 }
 
 /** The suggestions, drinking window and value a details lookup answers for `draft`. */
@@ -77,7 +90,8 @@ export type ReviewRow =
   | { kind: 'aging'; found: Aging; accepted: boolean }
   | { kind: 'value'; found: ValueFound; accepted: boolean }
 
-function isEmpty(draft: WineDraft, field: ReviewField): boolean {
+/** Whether `field` holds nothing yet in `draft`, so a lookup fills it rather than replacing a value. */
+export function isEmpty(draft: WineDraft, field: ReviewField): boolean {
   const value = draft[field]
   // 'other' is the color a wine gets when none is known.
   if (field === 'color') return value === 'other'

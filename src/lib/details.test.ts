@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_AGING } from './aging'
 import {
   applyRows,
+  changedExtras,
   extrasOf,
   readDetails,
   readValue,
@@ -408,6 +409,23 @@ describe('extrasOf', () => {
   it('takes the window and value of a wine', () => {
     const wine = makeWine({ value: 25, drinkFrom: 2024, servingMinC: 14 })
     expect(extrasOf(wine)).toEqual({ ...NO_AGING, value: 25, drinkFrom: 2024, servingMinC: 14 })
+  })
+})
+
+describe('changedExtras', () => {
+  const opened: Extras = { ...NO_AGING, value: 25, drinkFrom: 2024, drinkUntil: 2035, servingMinC: 16, servingMaxC: 18 }
+  const cases: { name: string; extras: Partial<Extras>; want: Partial<Extras> }[] = [
+    { name: 'nothing changed', extras: {}, want: {} },
+    { name: 'value only', extras: { value: 30 }, want: { value: 30 } },
+    { name: 'one serving bound', extras: { servingMinC: 17 }, want: { servingMinC: 17, servingMaxC: 18 } },
+    {
+      name: 'one window year',
+      extras: { drinkUntil: 2038 },
+      want: { drinkFrom: 2024, peakFrom: null, peakUntil: null, drinkUntil: 2038, windowSource: null },
+    },
+  ]
+  it.each(cases)('$name', ({ extras, want }) => {
+    expect(changedExtras({ ...opened, ...extras }, opened)).toEqual(want)
   })
 })
 

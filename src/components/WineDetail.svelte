@@ -16,7 +16,7 @@
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
-  import { extrasOf, valuePatch, type Extras } from '../lib/details'
+  import { changedExtras, extrasOf, valuePatch, type Extras } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -157,7 +157,7 @@
     if (!wine || saving || store.restoring) return
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
-    const { value, ...agingChanges } = changedFields($state.snapshot(extras), openedExtras)
+    const { value, ...agingChanges } = changedExtras($state.snapshot(extras), openedExtras)
     const date = today()
     saving = true
     let saved: boolean
@@ -176,7 +176,7 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
-    const keptExtras = changedFields($state.snapshot(extras), openedExtras)
+    const keptExtras = changedExtras($state.snapshot(extras), openedExtras)
     opened = editable(wine)
     draft = { ...editable(wine), ...kept }
     openedExtras = extrasOf(wine)

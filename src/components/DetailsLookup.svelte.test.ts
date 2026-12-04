@@ -6,7 +6,7 @@ import type { DetailsLookup } from '../lib/extract'
 import type { LwinWine } from '../lib/lwin'
 import { matchLwin } from '../lib/lwinData.svelte'
 import { settings } from '../lib/settings.svelte'
-import { restore, store } from '../lib/store.svelte'
+import { patchWine, restore, store } from '../lib/store.svelte'
 import { makeWine, sse } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
@@ -429,6 +429,29 @@ it('saves the serving range shown after two one-sided lookups', async () => {
   await save()
 
   expect(store.wines[0]).toMatchObject({ servingMinC: 14, servingMaxC: 16 })
+})
+
+it('saves the whole serving range a lookup changed when another save moved it meanwhile', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, servingMinC: 16, servingMaxC: 18 })]
+  reply = ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: 17, servingMaxC: null } })
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await patchWine('w1', () => ({ servingMinC: 10, servingMaxC: 12 }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ servingMinC: 17, servingMaxC: 18 })
+})
+
+it('shows an unknown color as none, preselected', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, color: 'other' })]
+  reply = ok({ ...answer, color: 'red' })
+  await lookUp()
+  const dialog = await review()
+
+  expect(row(dialog, 'Type').textContent).toMatch(/none\s*→\s*Red/)
+  expect(pressed(dialog, 'Accept Type')).toBe('true')
 })
 
 it('reviews the window and value against the form after a later lookup corrects the place', async () => {
