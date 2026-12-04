@@ -29,8 +29,15 @@ export function readValue(lookup: DetailsLookup['value'], currency: string): Val
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** What a wine has saved that a details lookup can change outside the form. */
-export type Saved = Aging & Pick<Wine, 'value'>
+/** The drinking window and value per bottle a wine's editor holds beside its WineDraft. */
+export type Extras = Aging & Pick<Wine, 'value'>
+
+/** The window and value of `wine`, as its editor starts from. */
+export function extrasOf(wine: Wine): Extras {
+  const extras = { value: wine.value } as Extras
+  for (const key of Object.keys(NO_AGING) as (keyof Aging)[]) Object.assign(extras, { [key]: wine[key] })
+  return extras
+}
 
 /** The suggestions, drinking window and value a details lookup answers for `draft`. */
 export function readDetails(draft: WineDraft, data: DetailsLookup, currency: string): DetailsFound {
@@ -82,7 +89,7 @@ function isEmpty(draft: WineDraft, field: ReviewField): boolean {
  * and value `current` holds, in form order. A row that only fills empty fields starts accepted;
  * one that replaces a value does not.
  */
-export function reviewRows(draft: WineDraft, current: Saved, found: DetailsFound, lwin: readonly Suggestion[]): ReviewRow[] {
+export function reviewRows(draft: WineDraft, current: Extras, found: DetailsFound, lwin: readonly Suggestion[]): ReviewRow[] {
   // The web answer wins over the LWIN match for a field both propose.
   const proposed = [...found.suggestions, ...lwin.filter((l) => !found.suggestions.some((s) => s.field === l.field))]
   const rows: ReviewRow[] = REVIEW_FIELDS.flatMap((field) =>
@@ -94,22 +101,21 @@ export function reviewRows(draft: WineDraft, current: Saved, found: DetailsFound
   return rows
 }
 
-/** What applying the accepted `rows` changes: the draft, and the window and value to save with it, or null. */
-export function applyRows(draft: WineDraft, rows: readonly ReviewRow[]): { draft: WineDraft; aging: Aging | null; value: number | null } {
+/** The draft and extras with the accepted `rows` written in, the window merged as the aging lookup merges. */
+export function applyRows(draft: WineDraft, extras: Extras, rows: readonly ReviewRow[]): { draft: WineDraft; extras: Extras } {
   const next = { ...draft }
-  let aging: Aging | null = null
-  let value: number | null = null
+  let nextExtras = { ...extras }
   for (const row of rows) {
     if (!row.accepted) continue
-    if (row.kind === 'aging') aging = row.found
-    else if (row.kind === 'value') value = row.found.amount
+    if (row.kind === 'aging') nextExtras = { ...nextExtras, ...mergeAging(nextExtras, row.found) }
+    else if (row.kind === 'value') nextExtras.value = row.found.amount
     else {
       const s = row.suggestion
       Object.assign(next, { [s.field]: s.value })
       if (s.field === 'grapes') next.grapeShares = s.grapeShares ?? {}
     }
   }
-  return { draft: next, aging, value }
+  return { draft: next, extras: nextExtras }
 }
 
 function overwritesAging(current: Aging, found: Aging): boolean {
@@ -126,14 +132,4 @@ function changesAging(saved: Aging, found: Aging): boolean {
 export function valuePatch(wine: Pick<Wine, 'value' | 'valueHistory'>, value: number | null, date: string): Partial<Wine> {
   if (value === wine.value) return {}
   return { value, valueHistory: [...wine.valueHistory.filter((p) => p.date !== date), { date, value }] }
-}
-
-/** What accepting a lookup's drinking windows, replayed in order, and value changes on `wine`, merged as the aging lookup merges. */
-export function acceptedPatch(wine: Wine, accepted: { aging: readonly Aging[]; value: number | null }, date: string): Partial<Wine> {
-  const patch: Partial<Wine> = accepted.value === null ? {} : valuePatch(wine, accepted.value, date)
-  if (accepted.aging.length > 0) {
-    const merged = accepted.aging.reduce<Aging>(mergeAging, wine)
-    for (const key of Object.keys(NO_AGING) as (keyof Aging)[]) Object.assign(patch, { [key]: merged[key] })
-  }
-  return patch
 }

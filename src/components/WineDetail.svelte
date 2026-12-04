@@ -12,11 +12,11 @@
 </script>
 
 <script lang="ts">
-  import { formatServing, phaseOf } from '../lib/aging'
+  import { formatServing, NO_AGING, phaseOf } from '../lib/aging'
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
-  import { acceptedPatch } from '../lib/details'
+  import { extrasOf, valuePatch, type Extras } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -78,8 +78,10 @@
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */
   let opened = emptyDraft()
   let photoUrl = $state<string | null>(null)
+  /** The window and value under edit, which only a details lookup changes. */
+  let extras = $state<Extras>({ ...NO_AGING, value: null })
+  let openedExtras: Extras = { ...NO_AGING, value: null }
   let aging = $state<AgingPanel>()
-  let details = $state<DetailsLookup>()
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -138,6 +140,8 @@
     if (!wine) return
     opened = editable(wine)
     draft = editable(wine)
+    openedExtras = extrasOf(wine)
+    extras = extrasOf(wine)
     since = storeGeneration()
     session++
     stale = false
@@ -153,12 +157,12 @@
     if (!wine || saving || store.restoring) return
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
-    const found = details?.accepted() ?? { aging: [], value: null }
+    const { value, ...agingChanges } = changedFields($state.snapshot(extras), openedExtras)
     const date = today()
     saving = true
     let saved: boolean
     try {
-      saved = await patchWine(wine.id, (w) => ({ ...acceptedPatch(w, found, date), ...fields }), since)
+      saved = await patchWine(wine.id, (w) => ({ ...agingChanges, ...(value === undefined ? {} : valuePatch(w, value, date)), ...fields }), since)
     } finally {
       saving = false
     }
@@ -172,8 +176,11 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
+    const keptExtras = changedFields($state.snapshot(extras), openedExtras)
     opened = editable(wine)
     draft = { ...editable(wine), ...kept }
+    openedExtras = extrasOf(wine)
+    extras = { ...extrasOf(wine), ...keptExtras }
   }
 
   async function update(patch: Partial<Wine>) {
@@ -218,7 +225,7 @@
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
     {#snippet lookup()}
-      <DetailsLookup bind:this={details} bind:draft saved={wine} disabled={saving || store.restoring} />
+      <DetailsLookup bind:draft bind:extras disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}

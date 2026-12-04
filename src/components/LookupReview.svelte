@@ -6,7 +6,7 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
 <script lang="ts">
   import { onMount } from 'svelte'
   import { mergeAging, sourceHost } from '../lib/aging'
-  import type { ReviewRow, Saved } from '../lib/details'
+  import type { Extras, ReviewRow } from '../lib/details'
   import type { WineDraft } from '../lib/extract'
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { windowText } from '../lib/labels'
@@ -28,8 +28,8 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     rows: ReviewRow[]
     /** The form as it is, which the field rows replace. */
     draft: WineDraft
-    /** The window and value the wine has, which the window and value rows replace. */
-    current: Saved
+    /** The window and value in the form, which the window and value rows replace. */
+    current: Extras
     onchange: (next: ReviewRow[]) => void
     /** Gets the rows to apply, with a value still being edited committed. */
     onapply: (rows: ReviewRow[]) => void
