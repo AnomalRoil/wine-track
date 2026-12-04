@@ -224,8 +224,8 @@
   <p class="muted">…</p>
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
-    {#snippet lookup(commitTyped: () => void, dropGrapeLookup: () => void)}
-      <DetailsLookup bind:draft bind:extras {commitTyped} {dropGrapeLookup} disabled={saving || store.restoring} />
+    {#snippet lookup(typed: () => WineDraft, commitTyped: () => void, dropGrapeLookup: () => void)}
+      <DetailsLookup bind:draft bind:extras {typed} {commitTyped} {dropGrapeLookup} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}

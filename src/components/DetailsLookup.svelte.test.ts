@@ -319,6 +319,17 @@ it('keeps grapes typed while the lookup is pending', async () => {
   expect(screen.queryByRole('button', { name: 'Remove Gamay' })).toBeNull()
 })
 
+it('leaves a grape being typed alone when the lookup finds nothing', async () => {
+  reply = unauthorized
+  await lookUp()
+  await fireEvent.input(screen.getByLabelText('Grapes'), { target: { value: 'Mer' } })
+  respond!()
+  await screen.findByText(rejected)
+
+  expect(screen.queryByRole('button', { name: 'Remove Mer' })).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Grapes').value).toBe('Mer')
+})
+
 it('drops a pending grape lookup once its review opens', async () => {
   const answers: ((r: Response) => void)[] = []
   vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
@@ -559,6 +570,17 @@ it('keeps a value being edited on Accept all', async () => {
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
   expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais-Villages')
+})
+
+it('keeps a row cleared in its editor rejected on Accept all', async () => {
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Region' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Region' }), { target: { value: '' } })
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+
+  expect(pressed(dialog, 'Accept Region')).toBe('false')
+  expect(pressed(dialog, 'Accept Appellation')).toBe('true')
 })
 
 it('drops the grapes source while the grapes are edited', async () => {
