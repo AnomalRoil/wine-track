@@ -224,8 +224,8 @@
   <p class="muted">…</p>
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
-    {#snippet lookup()}
-      <DetailsLookup bind:draft bind:extras disabled={saving || store.restoring} />
+    {#snippet lookup(commitTyped: () => void)}
+      <DetailsLookup bind:draft bind:extras {commitTyped} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}

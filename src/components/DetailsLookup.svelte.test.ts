@@ -307,6 +307,18 @@ it('marks a typical blend on the grapes it found', async () => {
   expect(row(dialog, 'Grapes').textContent).toContain('Typical blend for this appellation — not confirmed for this wine.')
 })
 
+it('keeps grapes typed while the lookup is pending', async () => {
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: null }], confidence: 'typical-blend', sourceUrl: null } })
+  await lookUp()
+  await fireEvent.input(screen.getByLabelText('Grapes'), { target: { value: 'Merlot' } })
+  const dialog = await review()
+  expect(dialog.queryByRole('button', { name: 'Accept Grapes', pressed: true })).toBeNull()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByRole('button', { name: 'Remove Merlot' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Remove Gamay' })).toBeNull()
+})
+
 it('links the grapes row to the page that states them', async () => {
   reply = ok({
     ...answer,

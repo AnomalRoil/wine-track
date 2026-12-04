@@ -17,8 +17,15 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   let {
     draft = $bindable(),
     extras = $bindable(),
+    commitTyped = () => {},
     disabled = false,
-  }: { draft: WineDraft; extras: Extras; disabled?: boolean } = $props()
+  }: {
+    draft: WineDraft
+    extras: Extras
+    /** Commits text typed in the form's chip inputs, so the review compares against it. */
+    commitTyped?: () => void
+    disabled?: boolean
+  } = $props()
 
   let online = $state(navigator.onLine)
   let lookingUp = $state(false)
@@ -55,6 +62,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     if (asking !== lookups) return
     lookingUp = false
     // Compared with the form as it is now, so a field typed meanwhile is not proposed again.
+    commitTyped()
     const now = $state.snapshot(draft)
     const match = matches[0] && confidentMatch(matches[0])
     const lwin = match ? suggestions(now, completeFromLwin(now, match), 'lwin') : []
