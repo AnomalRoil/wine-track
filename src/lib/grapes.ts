@@ -17,6 +17,12 @@ export function cleanShares(grapes: readonly string[], shares: GrapeShares): Gra
   return out
 }
 
+/** True when `a` and `b` give the same grapes the same shares, whatever their key order. */
+export function sameShares(a: GrapeShares, b: GrapeShares): boolean {
+  const entries = (s: GrapeShares) => JSON.stringify(Object.entries(s).sort(([x], [y]) => x.localeCompare(y)))
+  return entries(a) === entries(b)
+}
+
 /** The shares as displayed and exported: a single grape without one is the whole wine. */
 export function effectiveShares(grapes: readonly string[], shares: GrapeShares): GrapeShares {
   const clean = cleanShares(grapes, shares)

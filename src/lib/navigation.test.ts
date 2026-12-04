@@ -121,14 +121,14 @@ describe('key dialog entry', () => {
     fake.window.addEventListener('popstate', () => seen.push(fake.history.state))
     fake.history.replaceState({ depth: 0 })
     nav.pushEntry({ depth: 1, wine: 'w1' })
-    nav.pushEntry({ depth: 2, wine: 'w1', keyDialog: true })
+    nav.pushEntry({ depth: 2, wine: 'w1', dialog: true })
     fake.history.back()
     await vi.waitFor(() => expect(fake.index()).toBe(1))
 
     fake.history.forward()
     await vi.waitFor(() => expect(seen).toHaveLength(2))
     expect(fake.index()).toBe(1)
-    expect(seen.some((state) => (state as Entry).keyDialog)).toBe(false)
+    expect(seen.some((state) => (state as Entry).dialog)).toBe(false)
 
     fake.history.back()
     await vi.waitFor(() => expect(fake.index()).toBe(0))

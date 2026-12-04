@@ -18,8 +18,15 @@
   // Gains and losses stay neutral when prices are hidden, so the color does not hint at them.
   const tone = $derived(settings.hidePrices || added === null ? 0 : Math.sign(added))
 
+  let typed = $derived(wine.value)
+  // Counts keystrokes: empty and unfinished text both parse to null, so values cannot tell edits apart.
+  let edits = 0
+
   async function setValue(value: number | null) {
-    await setWineValue(wine.id, value, today())
+    const before = edits
+    if ((await setWineValue(wine.id, value, today())) !== 'failed') return
+    alert(t('form.saveFailed'))
+    if (edits === before) typed = wine.value
   }
 </script>
 
@@ -31,7 +38,7 @@
   <p class="row"><span class="grow muted">{t('value.current')}</span>{money(wine.value ?? 0)}</p>
 {:else}
   <label for="value">{t('value.current')}</label>
-  <PriceInput id="value" value={wine.value} onchange={setValue} />
+  <PriceInput id="value" bind:value={typed} onchange={setValue} onedit={() => edits++} />
 {/if}
 {#if added !== null}
   <p class="row">

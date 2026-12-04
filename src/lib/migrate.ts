@@ -1,6 +1,7 @@
 import { NO_AGING, withAging } from './aging'
 import { cleanShares } from './grapes'
-import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Wine } from './types'
+import { place } from './racks'
+import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Placement, type Rack, type RackLayout, type Wine } from './types'
 
 /** Id of the cellar created on first run and by the v1 → v2 migration. */
 export const DEFAULT_CELLAR_ID = 'main'
@@ -41,6 +42,30 @@ export function migrateWinesV1(old: WineV1[]): { wines: Wine[]; movements: Movem
 /** Fills fields added to cellars after they were first stored. */
 export function normalizeCellar(cellar: Omit<Cellar, 'storage'> & Partial<Cellar>): Cellar {
   return { ...cellar, storage: cellar.storage ?? {} }
+}
+
+/** A rack as stored while rows counted from the top and odd rows from the top were shifted right. */
+export type RackV2 = Omit<Rack, 'layout'> & { layout: 'lying' | 'standing' | 'diamond' }
+
+/** The shifted layout that draws a legacy `diamond` rack of `rows` rows as before. */
+export function legacyLayout(rows: number): RackLayout {
+  return rows % 2 === 0 ? 'diamond-left' : 'diamond-right'
+}
+
+/**
+ * Converts racks and placements stored with rows counted from the top: rows now count
+ * from the bottom, so every bottle and the rack drawing stay where they were.
+ * Placements outside their rack stay as they are; loading frees them.
+ */
+export function migrateRacksV2(racks: RackV2[], placements: Placement[]): { racks: Rack[]; placements: Placement[] } {
+  const rows = new Map(racks.map((r) => [r.id, r.rows]))
+  return {
+    racks: racks.map((r) => ({ ...r, layout: r.layout === 'diamond' ? legacyLayout(r.rows) : r.layout })),
+    placements: placements.map((p) => {
+      const n = rows.get(p.rackId)
+      return n === undefined || p.row >= n ? p : place({ ...p, row: n - 1 - p.row }, p.wineId)
+    }),
+  }
 }
 
 /** Fills fields added to movements after they were first stored. */

@@ -1,6 +1,6 @@
 import { parseLwinCode } from './csvImport'
 import type { WineDraft } from './extract'
-import { cleanShares, parseGrapes, type GrapeShares } from './grapes'
+import { cleanShares, parseGrapes, sameShares, type GrapeShares } from './grapes'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -10,10 +10,13 @@ export type ReviewField = (typeof REVIEW_FIELDS)[number]
 export type SuggestionSource = 'claude' | 'lwin'
 export type SuggestionStatus = 'pending' | 'accepted' | 'rejected'
 
-/** A value a completion proposes for one field of an imported row; grapes may carry the shares the user typed. */
+/**
+ * A value a completion proposes for one field of an imported row. Grapes may carry the shares
+ * the user typed, the page that states them, and whether they are only the appellation's usual blend.
+ */
 export type Suggestion = {
-  [F in ReviewField]: { field: F; value: WineDraft[F]; source: SuggestionSource; status: SuggestionStatus; edited: boolean } & (F extends 'grapes'
-    ? { grapeShares?: GrapeShares }
+  [F in ReviewField]: { field: F; value: WineDraft[F]; source: SuggestionSource; status: SuggestionStatus; edited: boolean; found?: string } & (F extends 'grapes'
+    ? { grapeShares?: GrapeShares; sourceUrl?: string | null; typical?: boolean }
     : unknown)
 }[ReviewField]
 
@@ -91,23 +94,33 @@ export function formatValue(s: Suggestion): string {
 /**
  * Replaces `target`'s value by what the user typed and accepts it. An empty
  * entry rejects the suggestion; an invalid color or code, or grapes text with
- * no grape or an invalid part, returns null.
+ * no grape or an invalid part, returns null. `edited` is set while the value
+ * differs from the one proposed, kept in `found`; grapes keep the page and
+ * typical-blend note of the blend found, which only back them while not edited.
  */
 export function edit(list: readonly Suggestion[], target: Suggestion, raw: string): Suggestion[] | null {
   const text = raw.trim()
   if (text === '') return setStatus(list, target, 'rejected')
+  const found = target.found ?? formatValue(target)
   let patch: { value: WineDraft[ReviewField]; grapeShares?: GrapeShares }
+  let edited: boolean
   if (target.field === 'grapes') {
     const { grapes, grapeShares, invalid } = parseGrapes(text)
     if (grapes.length === 0 || invalid.length > 0) return null
     patch = { value: grapes, grapeShares }
-  } else if (target.field === 'color') {
-    if (!WINE_COLORS.includes(text as WineColor)) return null
-    patch = { value: text as WineColor }
-  } else if (target.field === 'lwin') {
-    const lwin = parseLwinCode(text)
-    if (lwin === null) return null
-    patch = { value: lwin }
-  } else patch = { value: text }
-  return list.map((s) => (s === target ? ({ ...s, ...patch, status: 'accepted', edited: true } as Suggestion) : s))
+    const original = parseGrapes(found)
+    edited = !same(original.grapes, grapes) || !sameShares(original.grapeShares, grapeShares)
+  } else {
+    if (target.field === 'color') {
+      if (!WINE_COLORS.includes(text as WineColor)) return null
+      patch = { value: text as WineColor }
+    } else if (target.field === 'lwin') {
+      const lwin = parseLwinCode(text)
+      if (lwin === null) return null
+      patch = { value: lwin }
+    } else patch = { value: text }
+    edited = formatValue({ ...target, ...patch } as Suggestion) !== found
+  }
+  const next = { ...target, ...patch, status: 'accepted', found, edited } as Suggestion
+  return list.map((s) => (s === target ? next : s))
 }

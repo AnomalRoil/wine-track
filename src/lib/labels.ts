@@ -1,8 +1,10 @@
+import { formatServing, type TempUnit } from './aging'
+import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
 import { slotName } from './racks'
 import { aromaFamily, type ScaleName } from './tasting'
-import { BOTTLE_SIZES, type Placement, type Rack, type Wine } from './types'
+import { BOTTLE_SIZES, type Aging, type Placement, type Rack, type Wine } from './types'
 
 export function cellarName(id: string): string {
   const cellar = store.cellars.find((c) => c.id === id)
@@ -46,4 +48,17 @@ export function slotLabel(slot: Pick<Placement, 'layer' | 'row' | 'column'>): st
 export function placementLabel(p: Placement): string {
   const rack = store.racks.find((r) => r.id === p.rackId)
   return rack ? `${rackName(rack)} · ${slotLabel(p)}` : slotLabel(p)
+}
+
+/** What a lookup that failed with `kind` tells the user. */
+export function failureText(kind: FailureKind, detail?: string): string {
+  return kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${kind}`, { detail: detail ?? '' })
+}
+
+/** "2024–2035 · peak 2026–2030 · 14–16 °C · Decant 30 min", leaving out what `a` does not state. */
+export function windowText(a: Aging, unit: TempUnit): string {
+  const years = a.drinkFrom !== null || a.drinkUntil !== null ? `${a.drinkFrom ?? '…'}–${a.drinkUntil ?? '…'}` : null
+  const peak = a.peakFrom !== null || a.peakUntil !== null ? t('details.peak', { years: `${a.peakFrom ?? '…'}–${a.peakUntil ?? '…'}` }) : null
+  const decant = a.decantMinutes === null ? null : a.decantMinutes > 0 ? t('aging.decantFor', { n: a.decantMinutes }) : t('aging.noDecant')
+  return [years, peak, formatServing(a.servingMinC, a.servingMaxC, unit), decant].filter(Boolean).join(' · ')
 }

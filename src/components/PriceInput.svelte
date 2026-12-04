@@ -5,7 +5,8 @@
     id,
     value = $bindable(null),
     onchange,
-  }: { id: string; value?: number | null; onchange?: (value: number | null) => void } = $props()
+    onedit,
+  }: { id: string; value?: number | null; onchange?: (value: number | null) => void; onedit?: () => void } = $props()
 
   let text = $state('')
   // The value this input last produced, so an outside change (a form reset) can be told apart from typing.
@@ -21,6 +22,7 @@
   function oninput() {
     emitted = parsePrice(text) ?? null
     value = emitted
+    onedit?.()
   }
 
   function change() {

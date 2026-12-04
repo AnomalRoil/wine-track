@@ -1,9 +1,9 @@
 import type { LwinMeta } from './lwin'
-import { defaultCellar, migrateWinesV1, type WineV1 } from './migrate'
+import { defaultCellar, migrateRacksV2, migrateWinesV1, type RackV2, type WineV1 } from './migrate'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
 const DB_NAME = 'wine-track'
-const DB_VERSION = 4
+const DB_VERSION = 5
 
 let db: IDBDatabase | null = null
 
@@ -70,6 +70,20 @@ export function upgrade(d: IDBDatabase, tx: IDBTransaction, oldVersion: number):
     // Downloaded reference data, keyed by name; never part of a backup.
     d.createObjectStore('cache')
   }
+  if (oldVersion >= 3 && oldVersion < 5) {
+    const racks = tx.objectStore('racks')
+    const placements = tx.objectStore('placements')
+    racks.getAll().onsuccess = (ev) => {
+      const stored = (ev.target as IDBRequest<RackV2[]>).result
+      placements.getAll().onsuccess = (ev) => {
+        const migrated = migrateRacksV2(stored, (ev.target as IDBRequest<Placement[]>).result)
+        for (const r of migrated.racks) racks.put(r)
+        // Ids derive from the row, so every placement gets a new key.
+        placements.clear()
+        for (const p of migrated.placements) placements.put(p)
+      }
+    }
+  }
 }
 
 export interface Data {
@@ -108,13 +122,20 @@ async function readData(tx: IDBTransaction): Promise<Data> {
   return { wines, tastings, cellars, movements, racks, placements }
 }
 
-/** Saves a wine and, for a new one, its label photo and stock additions, atomically. */
-export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = []): Promise<void> {
+/** Saves a wine with its new label photo and stock additions, deleting the photo it replaced, atomically. */
+export async function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = [], replacedPhotoId: string | null = null): Promise<void> {
   const d = await openDb()
   const tx = d.transaction(['wines', 'photos', 'movements'], 'readwrite')
-  tx.objectStore('wines').put(wine)
-  if (photo) tx.objectStore('photos').put(photo)
-  for (const m of movements) tx.objectStore('movements').put(m)
+  try {
+    if (photo) tx.objectStore('photos').put(photo)
+    if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
+    tx.objectStore('wines').put(wine)
+    for (const m of movements) tx.objectStore('movements').put(m)
+  } catch (e) {
+    // A put that throws synchronously, such as a DataCloneError, would otherwise commit the requests queued before it.
+    tx.abort()
+    throw e
+  }
   await done(tx)
 }
 
