@@ -17,13 +17,16 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   let {
     draft = $bindable(),
     extras = $bindable(),
+    typed = () => $state.snapshot(draft),
     commitTyped = () => {},
     dropGrapeLookup = () => {},
     disabled = false,
   }: {
     draft: WineDraft
     extras: Extras
-    /** Commits text typed in the form's chip inputs, so the review compares against it. */
+    /** The draft with the text typed in the form's chip inputs, so the review compares against it. */
+    typed?: () => WineDraft
+    /** Commits that typed text once the review opens. */
     commitTyped?: () => void
     /** Drops the form's pending grape lookup, whose answer would change the draft under the review. */
     dropGrapeLookup?: () => void
@@ -65,8 +68,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     if (asking !== lookups) return
     lookingUp = false
     // Compared with the form as it is now, so a field typed meanwhile is not proposed again.
-    commitTyped()
-    const now = $state.snapshot(draft)
+    const now = typed()
     const match = matches[0] && confidentMatch(matches[0])
     const lwin = match ? suggestions(now, completeFromLwin(now, match), 'lwin') : []
     const found = result.ok ? readDetails(now, result.data, settings.currency) : { suggestions: [], aging: null, value: null }
@@ -75,6 +77,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     if (!result.ok) message = failureText(result.kind, result.detail)
     else if (list.length === 0) message = t('details.notFound')
     if (list.length === 0) return
+    commitTyped()
     dropGrapeLookup()
     rows = list
   }

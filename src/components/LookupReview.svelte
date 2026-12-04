@@ -103,8 +103,10 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
   }
 
   function setAll(accepted: boolean) {
+    const edited = editing
     const next = committed()
-    if (next) onchange(next.map((r) => ({ ...r, accepted })))
+    // A row its editor just rejected stays rejected.
+    if (next) onchange(next.map((r, i) => (i === edited && !r.accepted ? r : { ...r, accepted })))
   }
 
   function start(i: number, s: Suggestion) {

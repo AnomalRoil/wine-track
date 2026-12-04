@@ -42,10 +42,10 @@
     /** Shown under the photo. */
     photoNote?: Snippet
     /**
-     * An action rendered under the vintage, filling the fields below it. It gets `commitTyped` to see typed chips first,
-     * and `dropLookup` to stop a pending grape lookup from changing the draft under its review.
+     * An action rendered under the vintage, filling the fields below it. It gets `typed` to read the draft with typed chips,
+     * `commitTyped` to commit them, and `dropLookup` to stop a pending grape lookup from changing the draft under its review.
      */
-    lookup?: Snippet<[() => void, () => void]>
+    lookup?: Snippet<[() => WineDraft, () => void, () => void]>
     /** Extra fields rendered above the actions. */
     extra?: Snippet
   } = $props()
@@ -143,6 +143,10 @@
     return fields
   }
 
+  function typed(): WineDraft {
+    return { ...$state.snapshot(draft), grapes: $state.snapshot(grapeInput.pending()), tags: $state.snapshot(tagInput.pending()) }
+  }
+
   function commitTyped() {
     grapeInput.commit()
     tagInput.commit()
@@ -204,7 +208,7 @@
       bind:value={draft.vintage}
       oninput={() => touch('vintage')}
     />
-    {@render lookup?.(commitTyped, dropLookup)}
+    {@render lookup?.(typed, commitTyped, dropLookup)}
 
     <label for="grape-input">{t('form.grapes')}</label>
     <ChipInput

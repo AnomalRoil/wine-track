@@ -21,11 +21,17 @@
 
   let input = $state('')
 
+  /** The values with the pending text committed, without committing it. */
+  export function pending(): string[] {
+    const value = input.trim()
+    return value && !values.some((v) => v.toLowerCase() === value.toLowerCase()) ? [...values, value] : values
+  }
+
   /** Commits the pending text; the parent form calls it before saving. */
   export function commit() {
-    const value = input.trim()
-    if (value && !values.some((v) => v.toLowerCase() === value.toLowerCase())) {
-      values = [...values, value]
+    const next = pending()
+    if (next !== values) {
+      values = next
       onchange?.()
     }
     input = ''
