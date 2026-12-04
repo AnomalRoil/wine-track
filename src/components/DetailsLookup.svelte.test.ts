@@ -319,6 +319,23 @@ it('keeps grapes typed while the lookup is pending', async () => {
   expect(screen.queryByRole('button', { name: 'Remove Gamay' })).toBeNull()
 })
 
+it('drops a pending grape lookup once its review opens', async () => {
+  const answers: ((r: Response) => void)[] = []
+  vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answers.push(resolve)))
+  await edit()
+  await fireEvent.click(button('Look up grapes online'))
+  await fireEvent.click(button('Look up details online'))
+  await vi.waitFor(() => expect(answers).toHaveLength(2))
+  answers[1](ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: 100 }], confidence: 'printed-source', sourceUrl: null } })())
+  const dialog = within(await screen.findByRole('dialog', { name: 'Found online' }))
+  answers[0](sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ grapes: [{ name: 'Merlot', percent: 100 }], confidence: 'printed-source', sourceUrl: null }) }] }))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(screen.queryByRole('button', { name: 'Remove Merlot', hidden: true })).toBeNull()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByRole('button', { name: 'Remove Gamay' })).toBeTruthy()
+})
+
 it('links the grapes row to the page that states them', async () => {
   reply = ok({
     ...answer,

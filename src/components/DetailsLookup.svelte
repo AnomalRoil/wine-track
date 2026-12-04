@@ -18,12 +18,15 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     draft = $bindable(),
     extras = $bindable(),
     commitTyped = () => {},
+    dropGrapeLookup = () => {},
     disabled = false,
   }: {
     draft: WineDraft
     extras: Extras
     /** Commits text typed in the form's chip inputs, so the review compares against it. */
     commitTyped?: () => void
+    /** Drops the form's pending grape lookup, whose answer would change the draft under the review. */
+    dropGrapeLookup?: () => void
     disabled?: boolean
   } = $props()
 
@@ -71,7 +74,9 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     const list = reviewRows(now, extras, found, lwin).map((r) => (r.kind === 'value' && settings.hidePrices ? { ...r, accepted: false } : r))
     if (!result.ok) message = failureText(result.kind, result.detail)
     else if (list.length === 0) message = t('details.notFound')
-    if (list.length > 0) rows = list
+    if (list.length === 0) return
+    dropGrapeLookup()
+    rows = list
   }
 
   function apply(next: ReviewRow[]) {
