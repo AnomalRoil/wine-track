@@ -6,7 +6,7 @@ import type { DetailsLookup } from '../lib/extract'
 import type { LwinWine } from '../lib/lwin'
 import { matchLwin } from '../lib/lwinData.svelte'
 import { settings } from '../lib/settings.svelte'
-import { restore, store } from '../lib/store.svelte'
+import { patchWine, restore, store } from '../lib/store.svelte'
 import { makeWine, sse } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
@@ -131,7 +131,6 @@ it('applies the empty fields it found, and the window and value once accepted', 
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais')
   expect(screen.getByLabelText<HTMLInputElement>('Appellation').value).toBe('')
-  expect(screen.getByText(/^To save with the wine: 2024–2035/)).toBeTruthy()
   await save()
 
   expect(store.wines[0]).toMatchObject({
@@ -183,7 +182,6 @@ it('rejects every row with Reject all', async () => {
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
   expect(screen.getByLabelText<HTMLInputElement>('Country').value).toBe('')
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
 })
 
 it('keeps the form inert while the review is open', async () => {
@@ -309,6 +307,18 @@ it('marks a typical blend on the grapes it found', async () => {
   expect(row(dialog, 'Grapes').textContent).toContain('Typical blend for this appellation — not confirmed for this wine.')
 })
 
+it('keeps grapes typed while the lookup is pending', async () => {
+  reply = ok({ ...answer, grapes: { grapes: [{ name: 'Gamay', percent: null }], confidence: 'typical-blend', sourceUrl: null } })
+  await lookUp()
+  await fireEvent.input(screen.getByLabelText('Grapes'), { target: { value: 'Merlot' } })
+  const dialog = await review()
+  expect(dialog.queryByRole('button', { name: 'Accept Grapes', pressed: true })).toBeNull()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+
+  expect(screen.getByRole('button', { name: 'Remove Merlot' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Remove Gamay' })).toBeNull()
+})
+
 it('links the grapes row to the page that states them', async () => {
   reply = ok({
     ...answer,
@@ -366,18 +376,6 @@ it('shows the window as it would be saved', async () => {
   expect(row(dialog, 'Drinking window').textContent).toMatch(/2025–2040 · 14–16 °C → 2025–2040 · 15–17 °C/)
 })
 
-it('removes an applied window and value before saving', async () => {
-  await lookUp()
-  const dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  await fireEvent.click(button('Remove'))
-
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
-  await save()
-  expect(store.wines[0]).toMatchObject({ region: 'Beaujolais', value: 25, drinkFrom: null })
-})
-
 it('drops a pending answer once the wine it asked about changes', async () => {
   await lookUp()
   await fireEvent.input(screen.getByLabelText('Vintage'), { target: { value: '2015' } })
@@ -402,24 +400,6 @@ it('stays open when tapped outside', async () => {
   await fireEvent.click(document.querySelector('.scrim')!)
 
   expect(screen.getByRole('dialog')).toBeTruthy()
-})
-
-it('drops an applied window and value once the vintage changes', async () => {
-  await lookUp()
-  const dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  await fireEvent.input(screen.getByLabelText('Vintage'), { target: { value: '2015' } })
-
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
-  await save()
-  expect(store.wines[0]).toMatchObject({
-    vintage: 2015,
-    region: 'Beaujolais',
-    value: 25,
-    drinkFrom: null,
-    valueHistory: [{ date: '2025-01-01', value: 25 }],
-  })
 })
 
 it('drops a pending answer once the bottle size changes', async () => {
@@ -451,25 +431,84 @@ it('saves the serving range shown after two one-sided lookups', async () => {
   expect(store.wines[0]).toMatchObject({ servingMinC: 14, servingMaxC: 16 })
 })
 
-it('previews the window from the saved wine when the review corrects the place', async () => {
+it('saves the whole serving range a lookup changed when another save moved it meanwhile', async () => {
   store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, servingMinC: 16, servingMaxC: 18 })]
-  const temperature = (servingMinC: number | null, servingMaxC: number | null) =>
-    ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC, servingMaxC } })
-  reply = temperature(null, 12)
+  reply = ok({ ...answer, aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: 17, servingMaxC: null } })
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await patchWine('w1', () => ({ servingMinC: 10, servingMaxC: 12 }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ servingMinC: 17, servingMaxC: 18 })
+})
+
+it('shows an unknown color as none, preselected', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, color: 'other' })]
+  reply = ok({ ...answer, color: 'red' })
+  await lookUp()
+  const dialog = await review()
+
+  expect(row(dialog, 'Type').textContent).toMatch(/none\s*→\s*Red/)
+  expect(pressed(dialog, 'Accept Type')).toBe('true')
+})
+
+it('reviews the window and value against the form after a later lookup corrects the place', async () => {
+  await lookUp()
+  let dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  reply = ok({ ...answer, appellation: 'Fleurie', aging: { ...answer.aging, drinkUntil: 2038 }, value: { ...answer.value, perBottle: 40 } })
+  await ask()
+  dialog = await review()
+  expect(row(dialog, 'Drinking window').textContent).toContain('2024–2035 · 14–16 °C → 2024–2038 · 14–16 °C')
+  expect(row(dialog, 'Value per bottle').textContent).toMatch(/32\.50.*→.*40\.00/)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', drinkUntil: 2038, value: 40 })
+})
+
+it('keeps the window and value a later lookup repeats while it corrects the place', async () => {
+  await lookUp()
+  let dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  reply = ok({ ...answer, appellation: 'Fleurie' })
+  await ask()
+  dialog = await review()
+  expect(dialog.getAllByRole('listitem')).toHaveLength(1)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Appellation' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', drinkFrom: 2024, drinkUntil: 2035, value: 32.5 })
+})
+
+it('saves the serving range previewed when Apply commits an open editor', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, servingMinC: 16, servingMaxC: 18 })]
+  const temperature = (servingMinC: number | null, servingMaxC: number | null) => ({
+    ...answer,
+    aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC, servingMaxC },
+  })
+  reply = ok(temperature(null, 12))
   await lookUp()
   let dialog = await review()
   await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  reply = ok({ ...answer, appellation: 'Fleurie', aging: { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: 14, servingMaxC: null } })
+  reply = ok({ ...temperature(14, null), appellation: 'Fleurie' })
   await ask()
   dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Appellation' }))
   await fireEvent.click(dialog.getByRole('button', { name: 'Accept Drinking window' }))
-  expect(row(dialog, 'Drinking window').textContent).toMatch(/16–18 °C → 14–18 °C/)
+  expect(row(dialog, 'Drinking window').textContent).toMatch(/12–16 °C → 14–16 °C/)
+  await fireEvent.click(dialog.getByRole('button', { name: 'Edit Appellation' }))
+  await fireEvent.input(dialog.getByRole('textbox', { name: 'Appellation' }), { target: { value: 'Fleurie' } })
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await save()
 
-  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', servingMinC: 14, servingMaxC: 18 })
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', servingMinC: 14, servingMaxC: 16 })
 })
 
 it('closes only the review on Back, keeping the unsaved form', async () => {
@@ -503,19 +542,6 @@ it('keeps a value being edited on Accept all', async () => {
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
   expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais-Villages')
-})
-
-it('cannot remove an applied window and value while saving', async () => {
-  await lookUp()
-  const dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  let finish!: () => void
-  vi.mocked(db.putWine).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
-  await fireEvent.click(button('Save'))
-
-  expect(button('Remove').disabled).toBe(true)
-  finish()
 })
 
 it('drops the grapes source while the grapes are edited', async () => {
@@ -554,16 +580,15 @@ it('drops an answer once the appellation is corrected', async () => {
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('drops the window and value found once the appellation is corrected', async () => {
+it('keeps the applied window and value once the appellation is corrected', async () => {
   await lookUp()
   const dialog = await review()
   await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await fireEvent.input(screen.getByLabelText('Appellation'), { target: { value: 'Fleurie' } })
-
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
   await save()
-  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
+
+  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 32.5, drinkFrom: 2024, drinkUntil: 2035 })
 })
 
 it('applies an appellation corrected in the review with the window and value', async () => {
@@ -576,23 +601,6 @@ it('applies an appellation corrected in the review with the window and value', a
   await save()
 
   expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 32.5, drinkFrom: 2024, drinkUntil: 2035 })
-})
-
-it('drops the window and value of an earlier review once a later one corrects the place', async () => {
-  await lookUp()
-  let dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-  const none = { ...answer.aging, drinkFrom: null, drinkUntil: null, servingMinC: null, servingMaxC: null }
-  reply = ok({ ...answer, appellation: 'Fleurie', aging: none, value: { ...answer.value, confidence: 'unknown' } })
-  await ask()
-  dialog = await review()
-  await fireEvent.click(dialog.getByRole('button', { name: 'Accept Appellation' }))
-  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
-
-  expect(screen.queryByText(/^To save with the wine/)).toBeNull()
-  await save()
-  expect(store.wines[0]).toMatchObject({ appellation: 'Fleurie', value: 25, drinkFrom: null })
 })
 
 it('clears the lookup message once the wine changes', async () => {

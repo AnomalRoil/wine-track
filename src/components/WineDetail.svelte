@@ -12,11 +12,11 @@
 </script>
 
 <script lang="ts">
-  import { formatServing, phaseOf } from '../lib/aging'
+  import { formatServing, NO_AGING, phaseOf } from '../lib/aging'
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
-  import { acceptedPatch } from '../lib/details'
+  import { changedExtras, extrasOf, valuePatch, type Extras } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -83,8 +83,10 @@
   let photoEdit = $state<PhotoEdit>()
   /** The photo the editor replaces, as the wine had it when the editor opened or rebased. */
   let openedPhotoId = $state<string | null>(null)
+  /** The window and value under edit, which only a details lookup changes. */
+  let extras = $state<Extras>({ ...NO_AGING, value: null })
+  let openedExtras: Extras = { ...NO_AGING, value: null }
   let aging = $state<AgingPanel>()
-  let details = $state<DetailsLookup>()
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -144,6 +146,8 @@
     opened = editable(wine)
     draft = editable(wine)
     openedPhotoId = wine.photoId
+    openedExtras = extrasOf(wine)
+    extras = extrasOf(wine)
     since = storeGeneration()
     session++
     problem = null
@@ -170,10 +174,15 @@
       }
       if (current !== session || !wine) return
       const fields = changedFields($state.snapshot(draft), opened)
-      const found = details?.accepted() ?? { aging: [], value: null }
+      const { value, ...agingChanges } = changedExtras($state.snapshot(extras), openedExtras)
       const date = today()
       const picture = photo === undefined ? undefined : { photo, replaces: openedPhotoId }
-      saved = await patchWine(wine.id, (w) => ({ ...acceptedPatch(w, found, date), ...fields }), since, picture)
+      saved = await patchWine(
+        wine.id,
+        (w) => ({ ...agingChanges, ...(value === undefined ? {} : valuePatch(w, value, date)), ...fields }),
+        since,
+        picture,
+      )
     } finally {
       saving = false
     }
@@ -188,9 +197,12 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
+    const keptExtras = changedExtras($state.snapshot(extras), openedExtras)
     opened = editable(wine)
     openedPhotoId = wine.photoId
     draft = { ...editable(wine), ...kept }
+    openedExtras = extrasOf(wine)
+    extras = { ...extrasOf(wine), ...keptExtras }
   }
 
   /** Saves an inline edit and reports whether the save failed, after alerting. */
@@ -252,8 +264,8 @@
         <PhotoEdit bind:this={photoEdit} hasPhoto={!!wine.photoId} url={photoUrl} />
       {/key}
     {/snippet}
-    {#snippet lookup()}
-      <DetailsLookup bind:this={details} bind:draft saved={wine} disabled={saving || store.restoring} />
+    {#snippet lookup(commitTyped: () => void)}
+      <DetailsLookup bind:draft bind:extras {commitTyped} disabled={saving || store.restoring} />
     {/snippet}
     {#snippet extra()}
       {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}

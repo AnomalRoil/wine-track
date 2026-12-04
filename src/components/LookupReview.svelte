@@ -6,7 +6,7 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
 <script lang="ts">
   import { onMount } from 'svelte'
   import { mergeAging, sourceHost } from '../lib/aging'
-  import type { ReviewRow, Saved } from '../lib/details'
+  import { isEmpty, type Extras, type ReviewRow } from '../lib/details'
   import type { WineDraft } from '../lib/extract'
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { windowText } from '../lib/labels'
@@ -28,8 +28,8 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     rows: ReviewRow[]
     /** The form as it is, which the field rows replace. */
     draft: WineDraft
-    /** The window and value the wine has, which the window and value rows replace. */
-    current: Saved
+    /** The window and value in the form, which the window and value rows replace. */
+    current: Extras
     onchange: (next: ReviewRow[]) => void
     /** Gets the rows to apply, with a value still being edited committed. */
     onapply: (rows: ReviewRow[]) => void
@@ -86,11 +86,10 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
 
   /** What the row replaces, empty when nothing. */
   function was(row: ReviewRow): string {
-    let now: string
-    if (row.kind === 'aging') now = windowText(current, settings.tempUnit)
-    else if (row.kind === 'value') now = current.value === null ? '' : money(current.value)
-    else now = shown({ ...row.suggestion, value: draft[row.suggestion.field], grapeShares: draft.grapeShares } as Suggestion)
-    return now
+    if (row.kind === 'aging') return windowText(current, settings.tempUnit)
+    if (row.kind === 'value') return current.value === null ? '' : money(current.value)
+    const field = row.suggestion.field
+    return isEmpty(draft, field) ? '' : shown({ ...row.suggestion, value: draft[field], grapeShares: draft.grapeShares } as Suggestion)
   }
 
   function found(row: ReviewRow): string {

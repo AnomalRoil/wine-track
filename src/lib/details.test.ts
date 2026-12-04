@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NO_AGING } from './aging'
 import {
-  acceptedPatch,
   applyRows,
+  changedExtras,
+  extrasOf,
   readDetails,
   readValue,
   reviewRows,
   valuePatch,
   type DetailsFound,
   type ReviewRow,
-  type Saved,
+  type Extras,
   type ValueFound,
 } from './details'
 import { calls, clearCalls } from './diagnostics.svelte'
@@ -18,7 +19,7 @@ import type { Suggestion } from './review'
 import { makeWine, sse, type FakeMessage } from './testing'
 
 const draft: WineDraft = { ...emptyDraft(), producer: 'Château Montrose', name: 'Saint-Estèphe', vintage: 2016 }
-const saved = { ...NO_AGING, value: null }
+const none: Extras = { ...NO_AGING, value: null }
 
 const answer: DetailsLookup = {
   grapes: {
@@ -302,7 +303,7 @@ describe('reviewRows', () => {
   const window = { ...NO_AGING, drinkFrom: 2026, drinkUntil: 2055, servingMinC: 17, windowSource: { kind: 'critic' as const, url: null } }
   const nothing: DetailsFound = { suggestions: [], aging: null, value: null }
   type Row = [string, boolean]
-  const cases: { name: string; draft?: WineDraft; current?: Saved; found: DetailsFound; lwin?: Suggestion[]; want: Row[] }[] = [
+  const cases: { name: string; draft?: WineDraft; current?: Extras; found: DetailsFound; lwin?: Suggestion[]; want: Row[] }[] = [
     { name: 'nothing found', found: nothing, want: [] },
     {
       name: 'empty fields start accepted, filled ones not',
@@ -342,31 +343,31 @@ describe('reviewRows', () => {
       ],
     },
     { name: 'a value for a wine with none', found: { ...nothing, value: price(30) }, want: [['value', true]] },
-    { name: 'a value replacing another', current: { ...saved, value: 25 }, found: { ...nothing, value: price(30) }, want: [['value', false]] },
-    { name: 'the value the wine has', current: { ...saved, value: 30 }, found: { ...nothing, value: price(30) }, want: [] },
+    { name: 'a value replacing another', current: { ...none, value: 25 }, found: { ...nothing, value: price(30) }, want: [['value', false]] },
+    { name: 'the value the wine has', current: { ...none, value: 30 }, found: { ...nothing, value: price(30) }, want: [] },
     { name: 'a window for a wine with none', found: { ...nothing, aging: window }, want: [['aging', true]] },
     {
       name: 'a window replacing another',
-      current: { ...saved, drinkFrom: 2024, drinkUntil: 2040 },
+      current: { ...none, drinkFrom: 2024, drinkUntil: 2040 },
       found: { ...nothing, aging: window },
       want: [['aging', false]],
     },
     {
       name: 'a serving range replacing another',
-      current: { ...saved, servingMinC: 15 },
+      current: { ...none, servingMinC: 15 },
       found: { ...nothing, aging: window },
       want: [['aging', false]],
     },
-    { name: 'a window that only adds', current: { ...saved, decantMinutes: 60 }, found: { ...nothing, aging: window }, want: [['aging', true]] },
-    { name: 'the window the wine has', current: { ...saved, ...window }, found: { ...nothing, aging: window }, want: [] },
+    { name: 'a window that only adds', current: { ...none, decantMinutes: 60 }, found: { ...nothing, aging: window }, want: [['aging', true]] },
+    { name: 'the window the wine has', current: { ...none, ...window }, found: { ...nothing, aging: window }, want: [] },
   ]
-  it.each(cases)('$name', ({ draft: form = draft, current = saved, found, lwin = [], want }) => {
+  it.each(cases)('$name', ({ draft: form = draft, current = none, found, lwin = [], want }) => {
     const rows = reviewRows(form, current, found, lwin)
     expect(rows.map((r) => [r.kind === 'field' ? r.suggestion.field : r.kind, r.accepted])).toEqual(want)
   })
 
   it('keeps the web answer for a field the LWIN match also proposes', () => {
-    const rows = reviewRows(draft, saved, { ...nothing, suggestions: [field({ field: 'region', value: 'Bordeaux' })] }, [
+    const rows = reviewRows(draft, none, { ...nothing, suggestions: [field({ field: 'region', value: 'Bordeaux' })] }, [
       field({ field: 'region', value: 'Other' }, 'lwin'),
     ])
     expect(rows).toEqual([{ kind: 'field', suggestion: field({ field: 'region', value: 'Bordeaux' }), accepted: true }])
@@ -386,15 +387,45 @@ describe('applyRows', () => {
   ]
 
   it('applies the accepted rows, grapes with their shares', () => {
-    expect(applyRows({ ...draft, grapeShares: { Malbec: 5 } }, rows(true))).toEqual({
+    expect(applyRows({ ...draft, grapeShares: { Malbec: 5 } }, none, rows(true))).toEqual({
       draft: { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { 'Cabernet Sauvignon': 60, Merlot: 40 }, region: 'Bordeaux' },
-      aging,
-      value: 32.5,
+      extras: { ...aging, value: 32.5 },
     })
   })
 
   it('changes nothing for rejected rows', () => {
-    expect(applyRows(draft, rows(false))).toEqual({ draft, aging: null, value: null })
+    expect(applyRows(draft, none, rows(false))).toEqual({ draft, extras: none })
+  })
+
+  it('merges a window like the aging lookup, keeping what it leaves out', () => {
+    const profile = { body: 7, tannin: 6, sweetness: 0, acidity: 5, fizz: 0 }
+    const extras = { ...none, servingMinC: 16, servingMaxC: 18, decantMinutes: 30, profile, value: 25 }
+    const found = { ...NO_AGING, servingMaxC: 12 }
+    expect(applyRows(draft, extras, [{ kind: 'aging', found, accepted: true }]).extras).toEqual({ ...extras, servingMinC: 12, servingMaxC: 16 })
+  })
+})
+
+describe('extrasOf', () => {
+  it('takes the window and value of a wine', () => {
+    const wine = makeWine({ value: 25, drinkFrom: 2024, servingMinC: 14 })
+    expect(extrasOf(wine)).toEqual({ ...NO_AGING, value: 25, drinkFrom: 2024, servingMinC: 14 })
+  })
+})
+
+describe('changedExtras', () => {
+  const opened: Extras = { ...NO_AGING, value: 25, drinkFrom: 2024, drinkUntil: 2035, servingMinC: 16, servingMaxC: 18 }
+  const cases: { name: string; extras: Partial<Extras>; want: Partial<Extras> }[] = [
+    { name: 'nothing changed', extras: {}, want: {} },
+    { name: 'value only', extras: { value: 30 }, want: { value: 30 } },
+    { name: 'one serving bound', extras: { servingMinC: 17 }, want: { servingMinC: 17, servingMaxC: 18 } },
+    {
+      name: 'one window year',
+      extras: { drinkUntil: 2038 },
+      want: { drinkFrom: 2024, peakFrom: null, peakUntil: null, drinkUntil: 2038, windowSource: null },
+    },
+  ]
+  it.each(cases)('$name', ({ extras, want }) => {
+    expect(changedExtras({ ...opened, ...extras }, opened)).toEqual(want)
   })
 })
 
@@ -423,52 +454,5 @@ describe('valuePatch', () => {
   ]
   it.each(cases)('$name', ({ value, date, want }) => {
     expect(valuePatch({ value: 100, valueHistory: history }, value, date)).toEqual(want)
-  })
-})
-
-describe('acceptedPatch', () => {
-  const wine = makeWine({ value: 100, valueHistory: [{ date: '2025-01-01', value: 100 }], servingMinC: 16, decantMinutes: 30 })
-  const aging = { ...NO_AGING, drinkFrom: 2026, drinkUntil: 2055, servingMinC: 17, windowSource: { kind: 'critic' as const, url: null } }
-
-  it('sets the value and merges the window like the aging lookup', () => {
-    expect(acceptedPatch(wine, { aging: [aging], value: 145.46 }, '2026-11-28')).toEqual({
-      ...NO_AGING,
-      value: 145.46,
-      valueHistory: [
-        { date: '2025-01-01', value: 100 },
-        { date: '2026-11-28', value: 145.46 },
-      ],
-      drinkFrom: 2026,
-      drinkUntil: 2055,
-      servingMinC: 17,
-      decantMinutes: 30,
-      windowSource: { kind: 'critic', url: null },
-    })
-  })
-
-  it('keeps the serving range ordered when only one bound is found', () => {
-    const saved = makeWine({ servingMinC: 16, servingMaxC: 18 })
-    expect(acceptedPatch(saved, { aging: [{ ...NO_AGING, servingMaxC: 12 }], value: null }, '2026-11-28')).toMatchObject({
-      servingMinC: 12,
-      servingMaxC: 16,
-    })
-  })
-
-  it('replays windows in the order applied', () => {
-    const saved = makeWine({ servingMinC: 16, servingMaxC: 18 })
-    const windows = [
-      { ...NO_AGING, servingMaxC: 12 },
-      { ...NO_AGING, servingMinC: 14 },
-    ]
-    expect(acceptedPatch(saved, { aging: windows, value: null }, '2026-11-28')).toMatchObject({ servingMinC: 14, servingMaxC: 16 })
-  })
-
-  it('keeps what the windows leave out as the wine has it now', () => {
-    const profile = { body: 7, tannin: 6, sweetness: 0, acidity: 5, fizz: 0 }
-    expect(acceptedPatch({ ...wine, profile }, { aging: [aging], value: null }, '2026-11-28')).toMatchObject({ profile, decantMinutes: 30 })
-  })
-
-  it('changes nothing when nothing was accepted', () => {
-    expect(acceptedPatch(wine, { aging: [], value: null }, '2026-11-28')).toEqual({})
   })
 })

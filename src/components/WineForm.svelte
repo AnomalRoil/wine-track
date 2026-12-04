@@ -41,8 +41,8 @@
     busy?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
-    /** An action rendered under the vintage, filling the fields below it. */
-    lookup?: Snippet
+    /** An action rendered under the vintage, filling the fields below it; it gets `commitTyped` to see typed chips first. */
+    lookup?: Snippet<[() => void]>
     /** Extra fields rendered above the actions. */
     extra?: Snippet
   } = $props()
@@ -138,10 +138,14 @@
     return fields
   }
 
-  /** Commits the chips being typed and shows invalid fields; true when the draft can be saved. */
-  export function validate(): boolean {
+  function commitTyped() {
     grapeInput.commit()
     tagInput.commit()
+  }
+
+  /** Commits the chips being typed and shows invalid fields; true when the draft can be saved. */
+  export function validate(): boolean {
+    commitTyped()
     return form.reportValidity()
   }
 
@@ -195,7 +199,7 @@
       bind:value={draft.vintage}
       oninput={() => touch('vintage')}
     />
-    {@render lookup?.()}
+    {@render lookup?.(commitTyped)}
 
     <label for="grape-input">{t('form.grapes')}</label>
     <ChipInput
