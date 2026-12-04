@@ -12,10 +12,11 @@
 </script>
 
 <script lang="ts">
-  import { formatServing, phaseOf } from '../lib/aging'
+  import { formatServing, NO_AGING, phaseOf } from '../lib/aging'
   import { getPhoto } from '../lib/db'
   import { downloadFile } from '../lib/download'
   import { addYears, thisYear, today } from '../lib/due'
+  import { changedExtras, extrasOf, valuePatch, type Extras } from '../lib/details'
   import { changedFields, emptyDraft, type WineDraft } from '../lib/extract'
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
@@ -39,6 +40,7 @@
   } from '../lib/store.svelte'
   import type { Placement, Tasting, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
+  import DetailsLookup from './DetailsLookup.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
   import Stars from './Stars.svelte'
@@ -76,6 +78,9 @@
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */
   let opened = emptyDraft()
   let photoUrl = $state<string | null>(null)
+  /** The window and value under edit, which only a details lookup changes. */
+  let extras = $state<Extras>({ ...NO_AGING, value: null })
+  let openedExtras: Extras = { ...NO_AGING, value: null }
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
@@ -135,6 +140,8 @@
     if (!wine) return
     opened = editable(wine)
     draft = editable(wine)
+    openedExtras = extrasOf(wine)
+    extras = extrasOf(wine)
     since = storeGeneration()
     session++
     stale = false
@@ -150,10 +157,12 @@
     if (!wine || saving || store.restoring) return
     const current = session
     const fields = changedFields($state.snapshot(draft), opened)
+    const { value, ...agingChanges } = changedExtras($state.snapshot(extras), openedExtras)
+    const date = today()
     saving = true
     let saved: boolean
     try {
-      saved = await patchWine(wine.id, () => fields, since)
+      saved = await patchWine(wine.id, (w) => ({ ...agingChanges, ...(value === undefined ? {} : valuePatch(w, value, date)), ...fields }), since)
     } finally {
       saving = false
     }
@@ -167,8 +176,11 @@
     since = storeGeneration()
     if (!wine) return
     const kept = changedFields($state.snapshot(draft), opened)
+    const keptExtras = changedExtras($state.snapshot(extras), openedExtras)
     opened = editable(wine)
     draft = { ...editable(wine), ...kept }
+    openedExtras = extrasOf(wine)
+    extras = { ...extrasOf(wine), ...keptExtras }
   }
 
   async function update(patch: Partial<Wine>) {
@@ -212,6 +224,9 @@
   <p class="muted">…</p>
 {:else if editing}
   <WineForm bind:draft title={t('form.editWine')} {photoUrl} saving={saving || store.restoring} onsave={saveEdit} oncancel={cancelEdit}>
+    {#snippet lookup(typed: () => WineDraft, commitTyped: () => void, dropGrapeLookup: () => void)}
+      <DetailsLookup bind:draft bind:extras {typed} {commitTyped} {dropGrapeLookup} disabled={saving || store.restoring} />
+    {/snippet}
     {#snippet extra()}
       {#if stale}<p class="error">{t('form.stale')}</p>{/if}
     {/snippet}

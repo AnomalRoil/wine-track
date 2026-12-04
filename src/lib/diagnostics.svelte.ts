@@ -1,5 +1,5 @@
 /** What an AI call was for. */
-export type CallTask = 'label' | 'grapes' | 'aging' | 'completion'
+export type CallTask = 'label' | 'grapes' | 'aging' | 'completion' | 'details'
 
 /** Something that happened during a call, `ms` after it started. */
 export interface CallEvent {
