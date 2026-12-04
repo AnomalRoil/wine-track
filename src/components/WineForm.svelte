@@ -41,8 +41,11 @@
     busy?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
-    /** An action rendered under the vintage, filling the fields below it; it gets `commitTyped` to see typed chips first. */
-    lookup?: Snippet<[() => void]>
+    /**
+     * An action rendered under the vintage, filling the fields below it. It gets `commitTyped` to see typed chips first,
+     * and `dropLookup` to stop a pending grape lookup from changing the draft under its review.
+     */
+    lookup?: Snippet<[() => void, () => void]>
     /** Extra fields rendered above the actions. */
     extra?: Snippet
   } = $props()
@@ -98,11 +101,13 @@
     void asked
     void busy
     void saving
-    return () => {
-      lookups++
-      lookingUp = false
-    }
+    return dropLookup
   })
+
+  function dropLookup() {
+    lookups++
+    lookingUp = false
+  }
 
   async function doLookup() {
     lookingUp = true
@@ -199,7 +204,7 @@
       bind:value={draft.vintage}
       oninput={() => touch('vintage')}
     />
-    {@render lookup?.(commitTyped)}
+    {@render lookup?.(commitTyped, dropLookup)}
 
     <label for="grape-input">{t('form.grapes')}</label>
     <ChipInput
