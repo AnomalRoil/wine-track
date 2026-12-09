@@ -7,7 +7,7 @@
   import { bottlesOf } from '../lib/stock'
   import { addMovements, currentStock, sortedCellars, store } from '../lib/store.svelte'
   import { REMOVAL_KINDS, type MovementKind } from '../lib/types'
-  import PriceInput from './PriceInput.svelte'
+  import StockFields from './StockFields.svelte'
 
   let {
     wineId,
@@ -15,13 +15,17 @@
     ondone,
   }: { wineId: string; mode: 'add' | 'remove' | 'transfer'; ondone: () => void } = $props()
 
-  const cellars = sortedCellars()
+  const cellars = $derived(sortedCellars())
   // Removals and transfers default to the first cellar that holds this wine.
-  const stocked = cellars.find((c) => bottlesOf(currentStock(), wineId, c.id) > 0)
+  const initialCellarId = untrack(() => {
+    const list = sortedCellars()
+    const stocked = list.find((c) => bottlesOf(currentStock(), wineId, c.id) > 0)
+    return mode !== 'add' && stocked ? stocked.id : list[0].id
+  })
 
   let quantity = $state(1)
-  let cellarId = $state(untrack(() => mode) !== 'add' && stocked ? stocked.id : cellars[0].id)
-  let toCellarId = $state(cellars.find((c) => c.id !== cellarId)?.id ?? cellars[0].id)
+  let cellarId = $state(initialCellarId)
+  let toCellarId = $state(untrack(() => sortedCellars().find((c) => c.id !== initialCellarId)?.id ?? initialCellarId))
   let reason = $state<MovementKind>('consume')
   let unitPrice = $state<number | null>(null)
   let place = $state('')
@@ -34,7 +38,10 @@
   let stale = $state(false)
 
   $effect(() => {
-    if (toCellarId === cellarId) toCellarId = cellars.find((c) => c.id !== cellarId)?.id ?? cellarId
+    if (cellars.length > 0 && !cellars.some((c) => c.id === cellarId)) cellarId = cellars[0].id
+    if (toCellarId === cellarId || !cellars.some((c) => c.id === toCellarId)) {
+      toCellarId = cellars.find((c) => c.id !== cellarId)?.id ?? cellarId
+    }
   })
 
   const available = $derived(bottlesOf(currentStock(), wineId, cellarId))
@@ -65,7 +72,7 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault()
-    if (!valid || saving) return
+    if (!valid || saving || store.restoring) return
     const current = session
     saving = true
     const movement = {
@@ -93,75 +100,71 @@
 </script>
 
 <form class="card" onsubmit={submit}>
-  {#if mode === 'remove'}
-    <span class="label">{t('stock.reason')}</span>
-    <div class="chips">
-      {#each REMOVAL_KINDS as kind (kind)}
-        <button type="button" class="chip" class:active={reason === kind} onclick={() => (reason = kind)}>
-          {t(`movement.${kind}`)}
-        </button>
-      {/each}
-    </div>
-  {/if}
-
-  <div class="row">
-    <div class="grow">
-      <label for="mv-qty">{t('stock.quantity')}</label>
-      <input id="mv-qty" type="number" inputmode="numeric" min="1" bind:value={quantity} />
-    </div>
-    {#if mode === 'add'}
-      <div class="grow">
-        <label for="mv-price">{t('stock.unitPrice')}</label>
-        <PriceInput id="mv-price" bind:value={unitPrice} />
+  <fieldset disabled={saving || store.restoring}>
+    {#if mode === 'remove'}
+      <span class="label">{t('stock.reason')}</span>
+      <div class="chips">
+        {#each REMOVAL_KINDS as kind (kind)}
+          <button type="button" class="chip" class:active={reason === kind} aria-pressed={reason === kind} onclick={() => (reason = kind)}>
+            {t(`movement.${kind}`)}
+          </button>
+        {/each}
       </div>
     {/if}
-  </div>
 
-  {#if mode === 'add'}
-    <label for="mv-place">{t('stock.place')}</label>
-    <input id="mv-place" type="text" bind:value={place} />
-  {/if}
+    <StockFields
+      bind:quantity
+      bind:unitPrice
+      bind:place
+      bind:cellarId
+      prefix="mv-"
+      min={1}
+      showPurchase={mode === 'add'}
+      showCellar={cellars.length > 1}
+      {cellars}
+    />
 
-  {#if cellars.length > 1}
-    <label for="mv-cellar">{t('stock.cellar')}</label>
-    <select id="mv-cellar" bind:value={cellarId}>
-      {#each cellars as c (c.id)}<option value={c.id}>{cellarName(c.id)}</option>{/each}
-    </select>
-  {/if}
-  {#if mode === 'transfer'}
-    <label for="mv-to">{t('stock.to')}</label>
-    <select id="mv-to" bind:value={toCellarId}>
-      {#each cellars.filter((c) => c.id !== cellarId) as c (c.id)}
-        <option value={c.id}>{cellarName(c.id)}</option>
-      {/each}
-    </select>
-  {/if}
-  {#if asking && !tooMany}
-    <span class="label slots">{t('rack.whichSlots', { n: toFree })}</span>
-    <div class="chips wrap">
-      {#each placed as p (p.id)}
-        <button type="button" class="chip" class:active={chosen.includes(p.id)} onclick={() => toggle(p.id)}>
-          {placementLabel(p)}
-        </button>
-      {/each}
+    {#if mode === 'transfer'}
+      <label for="mv-to">{t('stock.to')}</label>
+      <select id="mv-to" bind:value={toCellarId}>
+        {#each cellars.filter((c) => c.id !== cellarId) as c (c.id)}
+          <option value={c.id}>{cellarName(c.id)}</option>
+        {/each}
+      </select>
+    {/if}
+    {#if asking && !tooMany}
+      <span class="label slots">{t('rack.whichSlots', { n: toFree })}</span>
+      <div class="chips wrap">
+        {#each placed as p (p.id)}
+          <button
+            type="button"
+            class="chip"
+            class:active={chosen.includes(p.id)}
+            aria-pressed={chosen.includes(p.id)}
+            onclick={() => toggle(p.id)}
+          >
+            {placementLabel(p)}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if tooMany}
+      <p class="error">{t('stock.tooMany', { n: available })}</p>
+    {:else if stale}
+      <p class="error">{t('form.stale')}</p>
+    {/if}
+
+    <label for="mv-date">{t('stock.date')}</label>
+    <input id="mv-date" type="date" bind:value={date} required />
+
+    <label for="mv-note">{t('stock.note')}</label>
+    <input id="mv-note" type="text" bind:value={note} />
+
+    <div class="row actions">
+      <button type="button" disabled={saving} onclick={ondone}>{t('form.cancel')}</button>
+      <button type="submit" class="primary grow" disabled={!valid || saving || store.restoring}>{t('stock.save')}</button>
     </div>
-  {/if}
-  {#if tooMany}
-    <p class="error">{t('stock.tooMany', { n: available })}</p>
-  {:else if stale}
-    <p class="error">{t('form.stale')}</p>
-  {/if}
-
-  <label for="mv-date">{t('stock.date')}</label>
-  <input id="mv-date" type="date" bind:value={date} required />
-
-  <label for="mv-note">{t('stock.note')}</label>
-  <input id="mv-note" type="text" bind:value={note} />
-
-  <div class="row actions">
-    <button type="button" onclick={ondone}>{t('form.cancel')}</button>
-    <button type="submit" class="primary grow" disabled={!valid || saving}>{t('stock.save')}</button>
-  </div>
+  </fieldset>
 </form>
 
 <style>
@@ -172,16 +175,8 @@
     color: var(--on-surface-variant);
   }
 
-  .grow {
-    flex: 1;
-  }
-
   .slots {
     margin-top: 0.7rem;
-  }
-
-  .wrap {
-    flex-wrap: wrap;
   }
 
   .actions {

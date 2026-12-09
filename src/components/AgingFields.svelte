@@ -3,6 +3,7 @@
   import { fromUnit, handSource, isWindowOrdered, mergeAging, neutralProfile, profileAxes, toUnit, WINDOW_KEYS } from '../lib/aging'
   import { canLookupGrapes, foundAging, lookupAging, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
+  import { failureText } from '../lib/labels'
   import { settings } from '../lib/settings.svelte'
   import type { Aging } from '../lib/types'
   import NeedsKey from './NeedsKey.svelte'
@@ -21,9 +22,13 @@
 
   let lookingUp = $state(false)
   let lookupNote = $state<string | null>(null)
-  // Typed in the display unit and kept as typed, so converting to °C never rewrites the field mid-entry.
+  // Typed in the display unit and kept as typed, so converting to °C never rewrites the field mid-entry,
+  // while external changes to `aging` or `settings.tempUnit` re-sync the displayed values.
   let tempMin = $state(untrack(() => temp(aging.servingMinC)))
   let tempMax = $state(untrack(() => temp(aging.servingMaxC)))
+  let lastUnit = settings.tempUnit
+  let emittedMin: number | null | undefined = untrack(() => aging.servingMinC)
+  let emittedMax: number | null | undefined = untrack(() => aging.servingMaxC)
 
   function temp(celsius: number | null): number | null {
     return celsius === null ? null : toUnit(celsius, settings.tempUnit)
@@ -33,14 +38,29 @@
     return value === null ? null : fromUnit(value, settings.tempUnit)
   }
 
+  $effect.pre(() => {
+    const unitChanged = settings.tempUnit !== lastUnit
+    if (unitChanged) lastUnit = settings.tempUnit
+    if (unitChanged || aging.servingMinC !== emittedMin) {
+      emittedMin = aging.servingMinC
+      tempMin = temp(aging.servingMinC)
+    }
+    if (unitChanged || aging.servingMaxC !== emittedMax) {
+      emittedMax = aging.servingMaxC
+      tempMax = temp(aging.servingMaxC)
+    }
+  })
+
   function setMin(v: number | null) {
     tempMin = v
-    aging.servingMinC = celsius(v)
+    emittedMin = celsius(v)
+    aging.servingMinC = emittedMin
   }
 
   function setMax(v: number | null) {
     tempMax = v
-    aging.servingMaxC = celsius(v)
+    emittedMax = celsius(v)
+    aging.servingMaxC = emittedMax
   }
 
   function setYear(key: (typeof WINDOW_KEYS)[number], v: number | null) {
@@ -72,15 +92,13 @@
     if (gen !== generation) return
     lookingUp = false
     if (!result.ok) {
-      lookupNote = result.kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${result.kind}`, { detail: result.detail ?? '' })
+      lookupNote = failureText(result.kind, result.detail)
       return
     }
     const found = foundAging(result.data)
     lookupNote = t(found ? 'aging.found' : 'aging.notFound')
     if (!found) return
     aging = mergeAging($state.snapshot(aging), found)
-    tempMin = temp(aging.servingMinC)
-    tempMax = temp(aging.servingMaxC)
   }
 </script>
 

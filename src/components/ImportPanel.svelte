@@ -1,22 +1,31 @@
 <script lang="ts">
   import { decodeText } from '../lib/csv'
   import { templateCsv } from '../lib/csvExport'
-  import { applyCompletion, COLUMNS, emptiedCount, HEADERS, incompleteRows, MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, parseImport, planImport, type EmptiedCell, type ImportPlan, type ImportRow, type RowMatch } from '../lib/csvImport'
+  import {
+    applyCompletion,
+    COLUMNS,
+    emptiedCount,
+    HEADERS,
+    incompleteRows,
+    MAX_IMPORT_BYTES,
+    MAX_IMPORT_ROWS,
+    parseImport,
+    planImport,
+    type ImportPlan,
+    type ImportRow,
+  } from '../lib/csvImport'
   import { downloadFile } from '../lib/download'
   import { today } from '../lib/due'
   import { COMPLETION_BATCH, completeWines, type FailureKind } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
-  import { formatGrapes } from '../lib/grapes'
-  import { cellarName } from '../lib/labels'
-  import { completeFromLwin, confidentMatch, displayName, type LwinWine } from '../lib/lwin'
+  import { failureText } from '../lib/labels'
+  import { completeFromLwin, confidentMatch, type LwinWine } from '../lib/lwin'
   import { findLwin, matchLwin } from '../lib/lwinData.svelte'
-  import { placeLine } from '../lib/place'
-  import { acceptPending, merge, pendingCount, resolve, suggestions, type Suggestion } from '../lib/review'
+  import { acceptPending, active, merge, pendingCount, resolve, suggestions, type Suggestion } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
-  import { applyImport, sortedCellars, store } from '../lib/store.svelte'
-  import { STANDARD_SIZE_CL } from '../lib/types'
-  import CompletionReview from './CompletionReview.svelte'
+  import { applyImport, store } from '../lib/store.svelte'
   import Icon from './Icon.svelte'
+  import ImportRowCard, { emptiedText } from './ImportRowCard.svelte'
   import NeedsKey from './NeedsKey.svelte'
 
   let rows = $state.raw<ImportRow[] | null>(null)
@@ -25,6 +34,7 @@
   let progress = $state<{ done: number; total: number } | null>(null)
   let completeError = $state<{ kind: FailureKind; detail?: string } | null>(null)
   let committing = $state(false)
+  const busy = $derived(committing || store.restoring)
   /** Database wines of the rows lacking a region, appellation or country, by line: by code, or else by name. */
   let lwinMatches = $state.raw(new Map<number, LwinWine>())
   /** Completed fields by line; `rows` keeps the drafts as read from the file. */
@@ -47,16 +57,31 @@
   /** Rows with every field not rejected, so a completion skips what is already proposed. */
   const proposed = $derived(withDrafts(true))
 
-  const plan = $derived(
-    accepted &&
-      planImport(accepted, store.wines, {
-        cellars: store.cellars,
-        defaultCellarName: t('cellar.default'),
-        date: today(),
-        now: Date.now(),
-        newId: () => crypto.randomUUID(),
-      }),
+  /** Only accepted LWIN codes can change how rows match stored wines; other review clicks do not re-plan. */
+  const lwinKey = $derived(
+    rows
+      ? rows
+          .map((r) => {
+            const list = review.get(r.line)
+            return list ? (active(list).find((s) => s.field === 'lwin' && s.status === 'accepted')?.value ?? '') : ''
+          })
+          .join(',')
+      : '',
   )
+
+  const plan = $derived.by(() => {
+    if (!rows) return null
+    const codes = lwinKey.split(',')
+    const plannedRows = rows.map((r, i) => (codes[i] && codes[i] !== r.draft.lwin ? { ...r, draft: { ...r.draft, lwin: codes[i] } } : r))
+    let id = 0
+    return planImport(plannedRows, store.wines, {
+      cellars: store.cellars,
+      defaultCellarName: t('cellar.default'),
+      date: '',
+      now: 0,
+      newId: () => String(++id),
+    })
+  })
   const counts = $derived.by(() => {
     const c = { new: 0, existing: 0, repeat: 0, invalid: 0 }
     for (const m of plan?.matches ?? []) c[m.kind]++
@@ -146,19 +171,19 @@
   }
 
   function setReview(line: number, list: Suggestion[]) {
-    if (committing) return
+    if (busy) return
     review = new Map(review).set(line, list)
   }
 
   function acceptAll() {
-    if (committing) return
+    if (busy) return
     const next = new Map(review)
     for (const line of reviewable) next.set(line, acceptPending(next.get(line)!))
     review = next
   }
 
   async function complete() {
-    if (committing) return
+    if (busy) return
     const todo = incomplete
     const batches = Math.ceil(todo.length / COMPLETION_BATCH)
     if (!confirm(t('io.completeConfirm', { n: todo.length, batches }))) return
@@ -191,7 +216,7 @@
   }
 
   async function commit() {
-    if (!accepted || committing) return
+    if (!accepted || busy) return
     committing = true
     let done: ImportPlan
     try {
@@ -212,22 +237,6 @@
   function downloadTemplate() {
     downloadFile('cave-man-template.csv', new Blob([templateCsv()], { type: 'text/csv' }))
   }
-
-  /** The stored wine's label when the row adds to it, so the user sees what it matched. */
-  function label(row: ImportRow, match: RowMatch): string {
-    const d = (match.kind === 'existing' && store.wines.find((w) => w.id === match.wineId)) || row.draft
-    return [d.producer, d.name, d.vintage].filter(Boolean).join(' · ')
-  }
-
-  function emptiedText(cell: EmptiedCell): string {
-    const params = { value: cell.value, reason: t(`io.error.${cell.reason}`), size: STANDARD_SIZE_CL, color: t('color.other') }
-    const outcome = cell.reason === 'vintage' || cell.reason === 'quantity' || cell.reason === 'size' || cell.reason === 'color' ? cell.reason : null
-    return t(outcome ? `io.emptied.${outcome}` : 'io.emptied', params)
-  }
-
-  function destination(row: ImportRow): string {
-    return row.cellar || cellarName(sortedCellars()[0].id)
-  }
 </script>
 
 <h2>{t('io.import')}</h2>
@@ -236,9 +245,9 @@
 <div class="row wrap">
   <label class="button">
     <Icon name="file" size={20} />{t('io.chooseFile')}
-    <input type="file" accept=".csv,.tsv,.txt,text/csv" disabled={committing} onchange={onFile} />
+    <input type="file" accept=".csv,.tsv,.txt,text/csv" disabled={busy} onchange={onFile} />
   </label>
-  <button class="link" onclick={downloadTemplate}>{t('io.template')}</button>
+  <button type="button" class="link" onclick={downloadTemplate}>{t('io.template')}</button>
 </div>
 {#if message}
   <p class="card note">{message}</p>
@@ -273,10 +282,10 @@
         <p class="pulse">{t('io.completing', progress)}</p>
       {:else}
         <p class="muted">{t('io.completeHelp', { n: incomplete.length, size: COMPLETION_BATCH })}</p>
-        <NeedsKey label={t('io.complete', { n: incomplete.length })} icon="sparkle" disabled={committing} onclick={complete} />
+        <NeedsKey label={t('io.complete', { n: incomplete.length })} icon="sparkle" disabled={busy} onclick={complete} />
       {/if}
       {#if completeError}
-        <p class="error-text">{completeError.kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${completeError.kind}`, { detail: completeError.detail ?? '' })}</p>
+        <p class="error">{failureText(completeError.kind, completeError.detail)}</p>
       {/if}
     </div>
   {/if}
@@ -284,62 +293,30 @@
   {#if pending > 0}
     <div class="card row review">
       <p>{t('io.review.pending', { n: pending })}</p>
-      <button class="tonal" disabled={committing} onclick={acceptAll}><Icon name="check" size={20} />{t('io.review.acceptAll')}</button>
+      <button type="button" class="tonal" disabled={busy} onclick={acceptAll}><Icon name="check" size={20} />{t('io.review.acceptAll')}</button>
     </div>
   {/if}
 
   <div class="row actions">
-    <button class="primary" disabled={validRows === 0 || progress !== null || committing} onclick={commit}>
+    <button type="button" class="primary" disabled={validRows === 0 || progress !== null || busy} onclick={commit}>
       {t('io.commit', { n: validRows })}
     </button>
-    <button onclick={reset} disabled={committing}>{t('form.cancel')}</button>
+    <button type="button" onclick={reset} disabled={busy}>{t('form.cancel')}</button>
   </div>
 
   {#each accepted! as row, i (row.line)}
-    {@const match = plan.matches[i]}
-    <div class="card line" class:invalid={match.kind === 'invalid'}>
-      <div class="row head">
-        <span class="muted">{t('io.line', { n: row.line })}</span>
-        <span class="status {match.kind}">
-          {#if match.kind === 'repeat'}{t('io.status.repeat', { n: match.line })}{:else}{t(`io.status.${match.kind}`)}{/if}
-        </span>
-      </div>
-      <div class="name">{label(row, match) || '—'}</div>
-      {#if match.kind === 'invalid'}
-        <ul class="errors">
-          {#each row.errors as error (error)}<li>{t(`io.error.${error}`)}</li>{/each}
-        </ul>
-      {:else}
-        {#if row.emptied.length > 0}
-          <ul class="emptied">
-            {#each row.emptied as cell, i (i)}<li>{emptiedText(cell)}</li>{/each}
-          </ul>
-        {/if}
-        <div class="muted">
-          {[placeLine(row.draft), formatGrapes(row.draft.grapes, row.draft.grapeShares)].filter(Boolean).join(' · ')}
-        </div>
-        {#if reviewable.has(row.line)}
-          {#if lwinMatches.has(row.line)}
-            <div class="muted lwin"><Icon name="sparkle" size={14} />{t('lwin.importMatch', { name: displayName(lwinMatches.get(row.line)!) })}</div>
-          {/if}
-          <CompletionReview suggestions={review.get(row.line)!} disabled={committing} onchange={(list) => setReview(row.line, list)} />
-        {/if}
-        {#if row.quantity > 0}
-          <div class="muted">{t('io.bottlesTo', { n: row.quantity, cellar: destination(row) })}</div>
-        {:else}
-          {#if row.notes || row.place}<div class="muted">{t('io.notesDropped')}</div>{/if}
-          {#if row.price !== null}<div class="muted">{t('io.priceDropped')}</div>{/if}
-        {/if}
-      {/if}
-    </div>
+    <ImportRowCard
+      {row}
+      match={plan.matches[i]}
+      lwinMatch={lwinMatches.get(row.line)}
+      suggestions={reviewable.has(row.line) ? review.get(row.line) : undefined}
+      disabled={busy}
+      onchange={(list) => setReview(row.line, list)}
+    />
   {/each}
 {/if}
 
 <style>
-  .wrap {
-    flex-wrap: wrap;
-  }
-
   .note {
     margin-top: 0.75rem;
   }
@@ -352,41 +329,9 @@
     margin: 0.75rem 0;
   }
 
-  .line {
-    margin-top: 0.5rem;
-  }
-
-  .line.invalid {
-    border-color: var(--error);
-  }
-
-  .head {
-    justify-content: space-between;
-  }
-
-  .name {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .status {
-    font-size: 0.8rem;
-    color: var(--primary);
-  }
-
-  .status.invalid,
-  .error-text,
-  .errors {
-    color: var(--error);
-  }
-
-  .emptied,
   .emptied-list {
     color: var(--tertiary);
     overflow-wrap: anywhere;
-  }
-
-  .emptied-list {
     margin: 0.5rem 0;
   }
 
@@ -412,22 +357,5 @@
   .review p {
     margin: 0;
     flex: 1 1 12rem;
-  }
-
-  .lwin {
-    display: flex;
-    gap: 0.35rem;
-    align-items: center;
-    margin-top: 0.35rem;
-  }
-
-  .pulse {
-    animation: pulse 1.2s ease-in-out infinite;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.4;
-    }
   }
 </style>

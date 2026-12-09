@@ -88,3 +88,20 @@ it('drops photos a restore references without an image when saving the kept draf
   await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
   expect(store.tastings[0].sheet?.photoIds).toEqual(['p1'])
 })
+
+it('labels the rating dial, supports Home/End, exposes sheet gallery/conclusion, and locks on restore', async () => {
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone: () => {} })
+  const slider = screen.getByRole('slider', { name: 'Rating' })
+  await fireEvent.keyDown(slider, { key: 'Home' })
+  expect(slider.getAttribute('aria-valuenow')).toBe('1')
+  await fireEvent.keyDown(slider, { key: 'End' })
+  expect(slider.getAttribute('aria-valuenow')).toBe('5')
+
+  await fireEvent.click(screen.getByRole('button', { name: /Detailed tasting sheet/ }))
+  expect(screen.getByLabelText('Conclusion')).toBeTruthy()
+  expect(screen.getByText('Take a photo').querySelector('input[capture="environment"]')).toBeTruthy()
+  expect(screen.getByText('Choose from gallery').querySelector('input[type="file"]:not([capture])')).toBeTruthy()
+
+  store.restoring = true
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>('Notes').matches(':disabled')).toBe(true))
+})

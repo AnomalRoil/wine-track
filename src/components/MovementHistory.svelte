@@ -68,7 +68,7 @@
       <span class="muted">{t('rack.whichSlots', { n: deleting.n })}</span>
       <div class="chips wrap">
         {#each deleting.placed as p (p.id)}
-          <button class="chip" class:active={chosen.includes(p.id)} onclick={() => toggle(p.id)}>
+          <button type="button" class="chip" class:active={chosen.includes(p.id)} aria-pressed={chosen.includes(p.id)} onclick={() => toggle(p.id)}>
             {placementLabel(p)}
           </button>
         {/each}
@@ -84,14 +84,6 @@
 {/each}
 
 <style>
-  .grow {
-    flex: 1;
-  }
-
-  .wrap {
-    flex-wrap: wrap;
-  }
-
   .entry {
     font-size: 0.9rem;
     padding: 0.15rem 0;

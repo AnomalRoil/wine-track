@@ -76,13 +76,15 @@
 
   {#if editing}
     <form onsubmit={save}>
-      <AgingFields bind:aging={draft} {wine} />
-      {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
+      <fieldset disabled={saving || store.restoring}>
+        <AgingFields bind:aging={draft} {wine} />
+        {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
 
-      <div class="row actions">
-        <button type="button" disabled={saving} onclick={cancel}>{t('form.cancel')}</button>
-        <button type="submit" class="primary grow" disabled={saving || store.restoring}>{t('form.save')}</button>
-      </div>
+        <div class="row actions">
+          <button type="button" disabled={saving} onclick={cancel}>{t('form.cancel')}</button>
+          <button type="submit" class="primary grow" disabled={saving || store.restoring}>{t('form.save')}</button>
+        </div>
+      </fieldset>
     </form>
   {:else}
     {#if timeline && phase}
@@ -133,10 +135,6 @@
     font-size: 0.8rem;
     font-weight: 650;
     color: var(--on-surface-variant);
-  }
-
-  .grow {
-    flex: 1;
   }
 
   .status {

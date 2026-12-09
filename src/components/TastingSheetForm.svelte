@@ -7,8 +7,8 @@
   import AromaPicker from './AromaPicker.svelte'
   import ChipInput from './ChipInput.svelte'
   import ChoiceRow from './ChoiceRow.svelte'
-  import TastingPhotos from './TastingPhotos.svelte'
   import Icon from './Icon.svelte'
+  import TastingPhotos from './TastingPhotos.svelte'
 
   let {
     sheet = $bindable(),
@@ -23,8 +23,13 @@
     color: WineColor
   } = $props()
 
+  const id = $props.id()
   let peopleInput: ChipInput | undefined = $state()
   let photoFailed = $state(false)
+  let mounted = true
+  $effect(() => () => {
+    mounted = false
+  })
 
   /** Commits text still typed in the people field; the form calls it before saving. */
   export function commit() {
@@ -48,36 +53,45 @@
     photoFailed = false
     try {
       const blob = await processPhoto(file)
-      const id = crypto.randomUUID()
-      pending[id] = { id, blob, thumb: await makeThumb(blob) }
-      sheet.photoIds = [...sheet.photoIds, id]
+      if (!mounted) return
+      const thumb = await makeThumb(blob)
+      if (!mounted) return
+      const photoId = crypto.randomUUID()
+      pending[photoId] = { id: photoId, blob, thumb }
+      sheet.photoIds = [...sheet.photoIds, photoId]
     } catch {
-      photoFailed = true
+      if (mounted) photoFailed = true
     } finally {
       processing--
     }
   }
 
-  function removePhoto(id: string) {
-    sheet.photoIds = sheet.photoIds.filter((p) => p !== id)
-    delete pending[id]
+  function removePhoto(photoId: string) {
+    sheet.photoIds = sheet.photoIds.filter((p) => p !== photoId)
+    delete pending[photoId]
   }
 </script>
 
 <section>
   <h3>{t('tasting.context')}</h3>
-  <label for="tasting-people">{t('tasting.people')}</label>
-  <ChipInput bind:this={peopleInput} bind:values={sheet.people} id="tasting-people" placeholder={t('tasting.addPerson')} />
-  <label for="tasting-place">{t('tasting.place')}</label>
-  <input id="tasting-place" type="text" bind:value={sheet.place} />
-  <label for="tasting-meal">{t('tasting.meal')}</label>
-  <input id="tasting-meal" type="text" bind:value={sheet.meal} />
+  <label for="{id}-people">{t('tasting.people')}</label>
+  <ChipInput bind:this={peopleInput} bind:values={sheet.people} id="{id}-people" placeholder={t('tasting.addPerson')} />
+  <label for="{id}-place">{t('tasting.place')}</label>
+  <input id="{id}-place" type="text" bind:value={sheet.place} />
+  <label for="{id}-meal">{t('tasting.meal')}</label>
+  <input id="{id}-meal" type="text" bind:value={sheet.meal} />
   <span class="label">{t('tasting.photos')}</span>
   <TastingPhotos ids={sheet.photoIds} {pending} onremove={removePhoto} />
-  <label class="button take">
-    <Icon name="camera" size={20} />{t('tasting.takePhoto')}
-    <input type="file" accept="image/*" capture="environment" onchange={addPhoto} />
-  </label>
+  <div class="row wrap take">
+    <label class="button">
+      <Icon name="camera" size={20} />{t('tasting.takePhoto')}
+      <input type="file" accept="image/*" capture="environment" onchange={addPhoto} />
+    </label>
+    <label class="button">
+      <Icon name="image" size={20} />{t('capture.gallery')}
+      <input type="file" accept="image/*" onchange={addPhoto} />
+    </label>
+  </div>
   {#if photoFailed}<p class="error">{t('tasting.photoFailed')}</p>{/if}
 </section>
 
@@ -107,14 +121,16 @@
 
 <section>
   <h3>{t('tasting.conclusion')}</h3>
-  <textarea id="tasting-conclusion" rows="3" placeholder={t('tasting.conclusionHint')} bind:value={sheet.conclusion}></textarea>
+  <textarea
+    id="{id}-conclusion"
+    aria-label={t('tasting.conclusion')}
+    rows="3"
+    placeholder={t('tasting.conclusionHint')}
+    bind:value={sheet.conclusion}
+  ></textarea>
 </section>
 
 <style>
-  .error {
-    color: var(--error);
-  }
-
   section {
     border-top: 1px solid var(--outline-variant);
     margin-top: 0.9rem;

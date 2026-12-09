@@ -106,10 +106,6 @@
 {/if}
 
 <style>
-  .wrap {
-    flex-wrap: wrap;
-  }
-
   .share {
     min-height: 36px;
     font-size: 0.875rem;

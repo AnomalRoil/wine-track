@@ -213,3 +213,20 @@ it('changes nothing when the lookup finds nothing reliable', async () => {
   await screen.findByText('No reliable information found.')
   expect(year(/^Ready from/).value).toBe('')
 })
+
+it('re-syncs serving temperatures when the temperature unit changes and locks during restore', async () => {
+  settings.tempUnit = 'C'
+  store.wines[0] = { ...store.wines[0], servingMinC: 10, servingMaxC: 15 }
+  renderPanel()
+  await fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  const tmin = screen.getByLabelText<HTMLInputElement>('From')
+  const tmax = screen.getByLabelText<HTMLInputElement>('To')
+  expect([tmin.value, tmax.value]).toEqual(['10', '15'])
+
+  settings.tempUnit = 'F'
+  await vi.waitFor(() => expect([tmin.value, tmax.value]).toEqual(['50', '59']))
+
+  store.restoring = true
+  await vi.waitFor(() => expect(tmin.matches(':disabled')).toBe(true))
+  settings.tempUnit = 'C'
+})

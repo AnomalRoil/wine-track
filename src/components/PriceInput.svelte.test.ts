@@ -20,5 +20,29 @@ it('flags an invalid price and does not report it', async () => {
   await fireEvent.input(input, { target: { value: '10/0' } })
   await fireEvent.change(input)
   expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(input.validity.valid).toBe(false)
+  expect(input.validationMessage).not.toBe('')
   expect(seen).toEqual([])
+
+  await fireEvent.input(input, { target: { value: '15' } })
+  expect(input.validity.valid).toBe(true)
+  expect(input.validationMessage).toBe('')
+})
+
+it('blocks form validation while the price is invalid and clears once valid', async () => {
+  const form = document.createElement('form')
+  document.body.append(form)
+  try {
+    render(PriceInput, { target: form, props: { id: 'p', value: null } })
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    expect(form.checkValidity()).toBe(true)
+
+    await fireEvent.input(input, { target: { value: 'not-a-price' } })
+    expect(form.checkValidity()).toBe(false)
+
+    await fireEvent.input(input, { target: { value: '' } })
+    expect(form.checkValidity()).toBe(true)
+  } finally {
+    form.remove()
+  }
 })

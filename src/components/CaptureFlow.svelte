@@ -7,7 +7,7 @@
   import { blobToBase64, makeThumb, processPhoto } from '../lib/photo'
   import { hasApiKey, settings } from '../lib/settings.svelte'
   import { today } from '../lib/due'
-  import { cellarName, wineLabel } from '../lib/labels'
+  import { failureText, wineLabel } from '../lib/labels'
   import { applyLwin, confidentMatch, displayName, duplicateOf, lwinFields, type LwinWine } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { addToWine, addWine, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
@@ -17,7 +17,7 @@
   import WineForm from './WineForm.svelte'
   import Icon from './Icon.svelte'
   import NeedsKey from './NeedsKey.svelte'
-  import PriceInput from './PriceInput.svelte'
+  import StockFields from './StockFields.svelte'
 
   let {
     onsaved,
@@ -46,6 +46,7 @@
   /** A label read started from the form, which stays mounted meanwhile. */
   let reading = $state(false)
   let photoFailed = $state(false)
+  const cellars = $derived(sortedCellars())
   let quantity = $state(untrack(() => (intoCellar ? 1 : 0)))
   let cellarId = $state(untrack(() => intoCellar ?? sortedCellars()[0].id))
   let unitPrice = $state<number | null>(null)
@@ -57,8 +58,8 @@
   /** The photo being resized, which a save waits for. */
   let photoTask: Promise<Blob> | null = null
   let saving = $state(false)
-  /** A save or label read is in flight; each waits for the other. */
-  const pending = $derived(saving || reading)
+  /** A save, restore, or label read is in flight; each waits for the other. */
+  const pending = $derived(saving || reading || store.restoring)
   /** A database wine the label looks like, offered until applied or ignored. */
   let lwinMatch = $state.raw<LwinWine | null>(null)
   /** A wine of the collection the draft repeats, shown instead of saving. */
@@ -299,7 +300,7 @@
   {#if stale}<p class="error card">{t('form.stale')}</p>{/if}
   {#if extractError}
     <p class="error card">
-      {t(`extract.${extractError.kind}`, { detail: extractError.detail ?? '' })}
+      {failureText(extractError.kind, extractError.detail)}
       {#if photoBlob && hasApiKey()}
         <button class="link" onclick={extract}>{t('extract.retry')}</button>
       {/if}
@@ -314,7 +315,7 @@
       </div>
     </div>
   {/if}
-  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} {photoUrl} {saving} busy={reading} onsave={save} oncancel={oncancel ?? reset}>
+  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} {photoUrl} saving={saving || store.restoring} busy={reading} onsave={save} oncancel={oncancel ?? reset}>
     {#snippet photoNote()}
       {@const readable = photoBlob && !labelRead && !extractError}
       {#if readable}
@@ -329,40 +330,20 @@
       {/if}
     {/snippet}
     {#snippet extra()}
-      {#if intoCellar}
-        <div class="row">
-          <div class="grow">
-            <label for="qty">{t('stock.quantity')}</label>
-            <input id="qty" type="number" inputmode="numeric" min="1" step="1" required bind:value={quantity} />
-          </div>
-          <div class="grow">
-            <label for="price">{t('stock.unitPrice')}</label>
-            <PriceInput id="price" bind:value={unitPrice} />
-          </div>
-        </div>
-        <label for="place">{t('stock.place')}</label>
-        <input id="place" type="text" bind:value={place} />
-      {:else}
+      {#if !intoCellar}
         <h2>{t('capture.addToCellar')}</h2>
-        <div class="row">
-          <div class="grow">
-            <label for="qty">{t('stock.quantity')}</label>
-            <input id="qty" type="number" inputmode="numeric" min="0" bind:value={quantity} />
-          </div>
-          <div class="grow">
-            <label for="price">{t('stock.unitPrice')}</label>
-            <PriceInput id="price" bind:value={unitPrice} />
-          </div>
-        </div>
-        <label for="place">{t('stock.place')}</label>
-        <input id="place" type="text" bind:value={place} />
-        {#if quantity > 0 && sortedCellars().length > 1}
-          <label for="cellar">{t('stock.cellar')}</label>
-          <select id="cellar" bind:value={cellarId}>
-            {#each sortedCellars() as c (c.id)}<option value={c.id}>{cellarName(c.id)}</option>{/each}
-          </select>
-        {/if}
       {/if}
+      <StockFields
+        bind:quantity
+        bind:unitPrice
+        bind:place
+        bind:cellarId
+        min={intoCellar ? 1 : 0}
+        required={Boolean(intoCellar)}
+        showPurchase
+        showCellar={!intoCellar && quantity > 0 && cellars.length > 1}
+        {cellars}
+      />
       <details class="aging">
         <summary>{t('aging.title')}</summary>
         <AgingFields bind:aging wine={draft} busy={reading} />
@@ -421,10 +402,6 @@
     color: var(--on-primary-container);
   }
 
-  .wrap {
-    flex-wrap: wrap;
-  }
-
   .aging summary {
     margin: 0 0.25rem;
     font-weight: 650;
@@ -458,22 +435,8 @@
     border-radius: 10px;
   }
 
-  .grow {
-    flex: 1;
-  }
-
-  .pulse {
-    animation: pulse 1.2s ease-in-out infinite;
-  }
-
   .error.card {
     margin: 0 0 0.5rem;
     background: color-mix(in srgb, var(--error) 12%, var(--surface));
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.4;
-    }
   }
 </style>
