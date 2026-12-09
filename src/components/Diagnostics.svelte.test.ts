@@ -46,3 +46,29 @@ it('shows a call as running from its start, with its elapsed time', async () => 
   expect(screen.getByText(/Grape lookup/).textContent).toContain('running · 3.0 s')
   vi.useRealTimers()
 })
+
+it('preserves which call details remain open when a newer call is prepended', async () => {
+  record({ ...timedOut, requestId: 'req_first', durationMs: 1000 })
+  const { container } = render(Diagnostics)
+  const firstDetails = container.querySelector('details')!
+  firstDetails.open = true
+
+  record({ ...timedOut, requestId: 'req_second', durationMs: 2000 })
+  await vi.waitFor(() => expect(container.querySelectorAll('details')).toHaveLength(2))
+
+  const all = [...container.querySelectorAll('details')]
+  expect(all[0].open).toBe(false)
+  expect(all[0].textContent).toContain('req_second')
+  expect(all[1].open).toBe(true)
+  expect(all[1].textContent).toContain('req_first')
+})
+
+it('handles clipboard rejection without unhandled errors or showing copied', async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+  record({ ...timedOut })
+  render(Diagnostics)
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(writeText).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Copied to the clipboard.')).toBeNull()
+})

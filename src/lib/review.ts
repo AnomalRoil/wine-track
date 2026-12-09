@@ -1,6 +1,6 @@
-import { parseLwinCode } from './csvImport'
-import type { WineDraft } from './extract'
-import { cleanShares, parseGrapes, sameShares, type GrapeShares } from './grapes'
+import type { WineDraft } from './draft'
+import { formatGrapes, parseGrapes, sameShares, type GrapeShares } from './grapes'
+import { parseLwinCode } from './lwin'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -55,17 +55,24 @@ export function active(list: readonly Suggestion[]): Suggestion[] {
   })
 }
 
+/** Applies `applied` suggestions to `draft`, including grape shares; returns `draft` itself when empty. */
+export function applySuggestions(draft: WineDraft, applied: readonly Suggestion[]): WineDraft {
+  if (applied.length === 0) return draft
+  const next: WineDraft = { ...draft, ...Object.fromEntries(applied.map((s) => [s.field, s.value])) }
+  const grapes = applied.findLast((s) => s.field === 'grapes')
+  if (grapes) next.grapeShares = grapes.grapeShares ?? {}
+  return next
+}
+
 /**
  * `draft` with the accepted suggestions applied, or with every suggestion not
  * rejected when `withPending`. Returns `draft` itself when nothing applies.
  */
 export function resolve(draft: WineDraft, list: readonly Suggestion[] = [], withPending = false): WineDraft {
-  const applied = active(list).filter((s) => s.status === 'accepted' || (withPending && s.status === 'pending'))
-  if (applied.length === 0) return draft
-  const next: WineDraft = { ...draft, ...Object.fromEntries(applied.map((s) => [s.field, s.value])) }
-  const grapes = applied.find((s) => s.field === 'grapes')
-  if (grapes) next.grapeShares = grapes.grapeShares ?? {}
-  return next
+  return applySuggestions(
+    draft,
+    active(list).filter((s) => s.status === 'accepted' || (withPending && s.status === 'pending')),
+  )
 }
 
 /** Sets the status of `target`, or of every suggestion shown when `target` is null; hidden alternatives keep theirs. */
@@ -87,8 +94,7 @@ export function pendingCount(list: readonly Suggestion[]): number {
 /** A suggestion's value as the user edits it. */
 export function formatValue(s: Suggestion): string {
   if (s.field !== 'grapes') return s.value ?? ''
-  const shares = cleanShares(s.value, s.grapeShares ?? {})
-  return s.value.map((g) => (Object.hasOwn(shares, g) ? `${g} ${shares[g]}%` : g)).join(', ')
+  return formatGrapes(s.value, s.grapeShares ?? {}, false)
 }
 
 /**

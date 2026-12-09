@@ -247,13 +247,14 @@
     <label for="country">{t('form.country')}</label>
     <input id="country" type="text" bind:value={draft.country} oninput={() => touch('country')} />
 
-    <label for="color-chips">{t('form.color')}</label>
-    <div class="chips" id="color-chips">
+    <span class="label" id="color-label">{t('form.color')}</span>
+    <div class="chips" id="color-chips" role="group" aria-labelledby="color-label">
       {#each WINE_COLORS as color (color)}
         <button
           type="button"
           class="chip"
           class:active={draft.color === color}
+          aria-pressed={draft.color === color}
           onclick={() => { draft.color = color; touch('color') }}
         >
           {t(`color.${color}`)}
@@ -288,11 +289,18 @@
 </form>
 
 <style>
-  fieldset {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    min-width: 0;
+  .label {
+    display: block;
+    margin: 0.9rem 0.25rem 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+  }
+
+  .warn {
+    color: var(--error);
+    font-size: 0.85rem;
+    margin: 0.4rem 0 0;
   }
 
   .preview {
@@ -304,10 +312,6 @@
 
   .actions {
     margin-top: 1.25rem;
-  }
-
-  .grow {
-    flex: 1;
   }
 
   .suggestions {

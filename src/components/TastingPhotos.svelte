@@ -17,6 +17,7 @@
 
   let thumbs = $state<Record<string, string>>({})
   let fullUrl = $state<string | null>(null)
+  let openReq = 0
 
   async function load(id: string): Promise<Photo | undefined> {
     return pending[id] ?? (await getPhoto(id))
@@ -43,9 +44,10 @@
   let mounted = true
 
   async function open(id: string) {
+    const req = ++openReq
     const photo = await load(id)
-    if (!photo || !mounted) return
-    close()
+    if (!photo || !mounted || req !== openReq) return
+    if (fullUrl) URL.revokeObjectURL(fullUrl)
     fullUrl = URL.createObjectURL(photo.blob)
   }
 
@@ -55,16 +57,19 @@
   })
 
   function close() {
+    openReq++
     if (fullUrl) URL.revokeObjectURL(fullUrl)
     fullUrl = null
   }
 </script>
 
+<svelte:window onkeydown={(e) => e.key === 'Escape' && fullUrl && close()} />
+
 {#if ids.length > 0}
   <div class="photos">
     {#each ids as id (id)}
       <span class="thumb">
-        <button type="button" class="open" onclick={() => open(id)}>
+        <button type="button" class="open" aria-label={t('tasting.photos')} onclick={() => open(id)}>
           {#if thumbs[id]}<img src={thumbs[id]} alt="" />{/if}
         </button>
         {#if onremove}
@@ -76,7 +81,7 @@
 {/if}
 
 {#if fullUrl}
-  <button type="button" class="fullscreen" onclick={close}><img src={fullUrl} alt="" /></button>
+  <button type="button" class="fullscreen" aria-label={t('rack.close')} onclick={close}><img src={fullUrl} alt="" /></button>
 {/if}
 
 <style>
@@ -113,24 +118,5 @@
     padding: 0 0.35rem;
     border-radius: 999px;
     font-size: 0.75rem;
-  }
-
-  .fullscreen {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    border: none;
-    border-radius: 0;
-    padding: 0;
-    background: rgb(0 0 0 / 90%);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .fullscreen img {
-    max-width: 100vw;
-    max-height: 100vh;
-    object-fit: contain;
   }
 </style>

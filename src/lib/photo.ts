@@ -1,25 +1,28 @@
 const MAX_DIMENSION = 1200
 const JPEG_QUALITY = 0.8
+const THUMB_SIZE = 192
+const THUMB_QUALITY = 0.7
 
-/**
- * Decodes a captured photo (EXIF orientation applied by the browser) and
- * downscales it in a single step to a JPEG no larger than 1200px.
- */
-export async function processPhoto(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file)
+interface DrawRect {
+  sx: number
+  sy: number
+  sw: number
+  sh: number
+  dw: number
+  dh: number
+}
+
+async function renderJpeg(source: Blob, quality: number, layout: (width: number, height: number) => DrawRect): Promise<Blob> {
+  const bitmap = await createImageBitmap(source)
   try {
-    const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height))
-    const width = Math.round(bitmap.width * scale)
-    const height = Math.round(bitmap.height * scale)
+    const { sx, sy, sw, sh, dw, dh } = layout(bitmap.width, bitmap.height)
     const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
+    canvas.width = dw
+    canvas.height = dh
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('canvas 2d context unavailable')
-    ctx.drawImage(bitmap, 0, 0, width, height)
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY),
-    )
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, dw, dh)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
     if (!blob) throw new Error('JPEG encoding failed')
     return blob
   } finally {
@@ -27,30 +30,23 @@ export async function processPhoto(file: File): Promise<Blob> {
   }
 }
 
-const THUMB_SIZE = 192
-const THUMB_QUALITY = 0.7
+/**
+ * Decodes a captured photo (EXIF orientation applied by the browser) and
+ * downscales it in a single step to a JPEG no larger than 1200px.
+ */
+export function processPhoto(file: File): Promise<Blob> {
+  return renderJpeg(file, JPEG_QUALITY, (w, h) => {
+    const scale = Math.min(1, MAX_DIMENSION / Math.max(w, h))
+    return { sx: 0, sy: 0, sw: w, sh: h, dw: Math.round(w * scale), dh: Math.round(h * scale) }
+  })
+}
 
 /** Square center-crop thumbnail for list icons, small enough to store per wine. */
-export async function makeThumb(photo: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(photo)
-  try {
-    const side = Math.min(bitmap.width, bitmap.height)
-    const sx = (bitmap.width - side) / 2
-    const sy = (bitmap.height - side) / 2
-    const canvas = document.createElement('canvas')
-    canvas.width = THUMB_SIZE
-    canvas.height = THUMB_SIZE
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('canvas 2d context unavailable')
-    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, THUMB_SIZE, THUMB_SIZE)
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', THUMB_QUALITY),
-    )
-    if (!blob) throw new Error('JPEG encoding failed')
-    return blob
-  } finally {
-    bitmap.close()
-  }
+export function makeThumb(photo: Blob): Promise<Blob> {
+  return renderJpeg(photo, THUMB_QUALITY, (w, h) => {
+    const side = Math.min(w, h)
+    return { sx: (w - side) / 2, sy: (h - side) / 2, sw: side, sh: side, dw: THUMB_SIZE, dh: THUMB_SIZE }
+  })
 }
 
 /** Returns the raw base64 payload, without the data-URL prefix. */

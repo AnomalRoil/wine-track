@@ -52,7 +52,7 @@
     <p class="muted">{t('rack.nothingToPlace')}</p>
   {:else}
     {#if placeable.length > 5}
-      <input type="search" placeholder={t('list.search')} bind:value={search} />
+      <input type="search" placeholder={t('list.search')} aria-label={t('list.search')} bind:value={search} />
     {/if}
     <div class="group list">
       {#each shown as { wine, n } (wine.id)}

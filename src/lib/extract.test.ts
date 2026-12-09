@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { alignCompletions, changedFields, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, wineQuery, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
-import { makeWine } from './testing'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { alignCompletions, changedFields, completeWines, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { makeWine, sse, type FakeMessage } from './testing'
 
 describe('toWineDraft', () => {
   it('maps a full extraction', () => {
@@ -50,6 +50,63 @@ describe('toWineDraft', () => {
 
   it('returns an empty draft for null', () => {
     expect(toWineDraft(null)).toEqual(emptyDraft())
+  })
+
+  it('trims strings, deduplicates grapes, drops redundant appellation and bounds vintage and volume', () => {
+    expect(
+      toWineDraft({
+        name: '  Brut  ',
+        producer: '  Krug  ',
+        vintage: 1700,
+        grapes: [' Pinot Noir ', 'Chardonnay', 'Pinot Noir', ' '],
+        appellation: ' champagne ',
+        region: ' Champagne ',
+        country: ' France ',
+        color: 'sparkling',
+        volumeCl: 5000,
+      }),
+    ).toEqual({
+      name: 'Brut',
+      producer: 'Krug',
+      vintage: null,
+      grapes: ['Pinot Noir', 'Chardonnay'],
+      grapeShares: {},
+      region: 'Champagne',
+      appellation: '',
+      country: 'France',
+      color: 'sparkling',
+      sizeCl: 75,
+      tags: [],
+      lwin: null,
+    })
+
+    expect(
+      toWineDraft({
+        name: 'A',
+        producer: null,
+        vintage: 2500,
+        grapes: [],
+        appellation: null,
+        region: null,
+        country: null,
+        color: 'red',
+        volumeCl: 37.54,
+      }),
+    ).toMatchObject({ vintage: null, sizeCl: 37.5 })
+
+    expect(
+      toWineDraft({
+        name: 'A',
+        producer: null,
+        vintage: 1800,
+        grapes: [],
+        appellation: null,
+        region: null,
+        country: null,
+        color: 'red',
+        volumeCl: 0.5,
+      }),
+    ).toMatchObject({ vintage: 1800, sizeCl: 75 })
   })
 })
 
@@ -178,14 +235,71 @@ describe('changedFields', () => {
   })
 })
 
+describe('wineTag', () => {
+  it('includes known colors and omits other', () => {
+    expect(wineTag({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'white' })).toBe('Dom Clos 2019 (white)')
+    expect(wineTag({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'other' })).toBe('Dom Clos 2019')
+  })
+})
+
 describe('grapePrompt', () => {
   const prompt = grapePrompt({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019 })
   it.each([
-    ['names the wine and vintage', '<wine>Dom Clos 2019</wine>'],
+    ['names the wine, vintage and color', '<wine>Dom Clos 2019 (red)</wine>'],
     ['asks for the proportions', 'in what proportions'],
     ['asks for the source', 'sourceUrl'],
     ['forbids estimated percentages', 'Never\n  estimate a percentage'],
   ])('%s', (_, part) => expect(prompt).toContain(part))
+
+  it('omits color when other', () => {
+    expect(grapePrompt({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'other' })).toContain('<wine>Dom Clos 2019</wine>')
+  })
+})
+
+describe('completionPrompt and completeWines', () => {
+  const reply = vi.fn<(body: Record<string, unknown>) => FakeMessage>()
+
+  beforeEach(() => {
+    reply.mockReset()
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => sse(reply(JSON.parse(init.body as string))))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('formats numbered wines with wineTag and never sends (other)', () => {
+    const prompt = completionPrompt([
+      { ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'white' },
+      { ...emptyDraft(), producer: 'Krug', name: 'Brut', color: 'other' },
+    ])
+    expect(prompt).toContain('1. Dom Clos 2019 (white)\n2. Krug Brut')
+    expect(prompt).not.toContain('(other)')
+  })
+
+  it('routes through searchAndParse and aligns returned completions', async () => {
+    const drafts = [
+      { ...emptyDraft(), producer: 'Dom', name: 'Clos', color: 'other' as const },
+      { ...emptyDraft(), producer: 'Krug', name: 'Brut', color: 'sparkling' as const },
+    ]
+    reply.mockReturnValue({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({ wines: [{ index: 2, grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' }] }) }],
+    })
+    const res = await completeWines({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', drafts)
+    expect(res).toEqual({
+      ok: true,
+      data: [
+        { grapes: [], region: null, appellation: null, country: null },
+        { grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' },
+      ],
+    })
+    const [request] = reply.mock.calls[0] as [{ messages: unknown[]; tools: unknown[]; output_config: { effort: string } }]
+    expect(request.messages).toEqual([{ role: 'user', content: completionPrompt(drafts) }])
+    expect(request.tools).toEqual([{ type: 'web_search_20260209', name: 'web_search', max_uses: 4 }])
+    expect(request.output_config.effort).toBe('low')
+  })
 })
 
 describe('readGrapeLookup', () => {
@@ -214,6 +328,11 @@ describe('readGrapeLookup', () => {
     {
       name: 'drops an unreadable link',
       data: { grapes: [], confidence: 'unknown', sourceUrl: 'not a url' },
+      want: { grapes: [], grapeShares: {}, sourceUrl: null },
+    },
+    {
+      name: 'drops grapes and link when confidence is unknown',
+      data: { grapes, confidence: 'unknown', sourceUrl: 'https://example.com/sheet.pdf' },
       want: { grapes: [], grapeShares: {}, sourceUrl: null },
     },
   ]

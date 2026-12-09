@@ -19,9 +19,10 @@ function zipEntry(zip, name) {
     const skip = nameLength + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32)
     const local = zip.readUInt32LE(p + 42)
     if (zip.toString('utf8', p + 46, p + 46 + nameLength) === name) {
-      if (method !== 8) throw new Error(`${name}: unsupported compression ${method}`)
+      if (method !== 0 && method !== 8) throw new Error(`${name}: unsupported compression ${method}`)
       const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28)
-      return Readable.from([zip.subarray(start, start + size)]).pipe(createInflateRaw())
+      const raw = Readable.from([zip.subarray(start, start + size)])
+      return method === 0 ? raw : raw.pipe(createInflateRaw())
     }
     p += 46 + skip
   }
@@ -30,9 +31,13 @@ function zipEntry(zip, name) {
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const unescape = (s) =>
-  s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) =>
-    e[0] === '#' ? String.fromCodePoint(Number(e[1] === 'x' ? `0${e.slice(1)}` : e.slice(1))) : (ENTITIES[e] ?? m),
-  )
+  s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (m, e) => {
+    if (e[0] === '#') {
+      const hex = e[1] === 'x' || e[1] === 'X'
+      return String.fromCodePoint(parseInt(e.slice(hex ? 2 : 1), hex ? 16 : 10))
+    }
+    return ENTITIES[e.toLowerCase()] ?? m
+  })
 
 /** Yields each sheet row as { column letter: text }; the sheet uses inline strings only. */
 export async function* rows(xml) {
@@ -47,8 +52,13 @@ export async function* rows(xml) {
       buffer = buffer.slice(end + 6)
       const cells = {}
       for (const m of row.matchAll(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>(.*?)<\/c>)/gs)) {
-        const value = m[2] && /<(?:v|t)(?:\s[^>]*)?>(.*?)<\/(?:v|t)>/s.exec(m[2])
-        cells[m[1]] = value ? unescape(value[1]) : ''
+        let text = ''
+        if (m[2]) {
+          for (const part of m[2].matchAll(/<(?:v|t)(?:\s[^>]*)?>(.*?)<\/(?:v|t)>/gs)) {
+            text += unescape(part[1])
+          }
+        }
+        cells[m[1]] = text
       }
       yield cells
     }
@@ -95,6 +105,8 @@ export async function convert(xlsx) {
     }
     const type = get('TYPE')
     if (get('STATUS') !== 'Live' || (type !== 'Wine' && type !== 'Fortified Wine')) continue
+    const rawLwin = clean(get('LWIN'))
+    if (!/^\d+(\.0+)?$/.test(rawLwin)) continue
     const title = clean(get('PRODUCER_TITLE'))
     const producer = clean(get('PRODUCER_NAME'))
     const display = clean(get('DISPLAY_NAME'))
@@ -105,7 +117,7 @@ export async function convert(xlsx) {
     const subType = clean(get('SUB_TYPE')) || (type === 'Fortified Wine' ? 'Fortified' : '')
     lines.push(
       [
-        String(parseInt(get('LWIN'), 10)).padStart(7, '0'),
+        String(parseInt(rawLwin, 10)).padStart(7, '0'),
         tables.title.id(title),
         producer,
         label,

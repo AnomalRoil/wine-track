@@ -15,6 +15,7 @@
     ondone,
   }: { wineId: string; color: WineColor; tasting?: Tasting; ondone: () => void } = $props()
 
+  const id = $props.id()
   // The form edits a copy; the stored tasting is only needed to diff its photos on save.
   let initial = untrack(() => $state.snapshot(tasting))
   let since = storeGeneration()
@@ -25,6 +26,7 @@
   let detailed = $state(initial?.sheet !== undefined)
   let pending = $state<Record<string, Photo>>({})
   let processing = $state(0)
+  let photoFailed = $state(false)
   let saving = $state(false)
   // Bumped when the form closes, so a write still pending then does not close the next form.
   let session = 0
@@ -69,27 +71,32 @@
 </script>
 
 <form class="card" onsubmit={submit}>
-  {#if stale}<p class="error">{t('form.stale')}</p>{/if}
-  <label for="tasting-date">{t('tasting.date')}</label>
-  <input id="tasting-date" type="date" bind:value={date} required />
+  <fieldset disabled={saving || store.restoring}>
+    {#if stale}<p class="error">{t('form.stale')}</p>{/if}
+    <label for="{id}-date">{t('tasting.date')}</label>
+    <input id="{id}-date" type="date" bind:value={date} required />
 
-  <span class="dial-label">{t('tasting.rating')}</span>
-  <RatingDial bind:value={rating} />
+    <span id="{id}-rating" class="dial-label">{t('tasting.rating')}</span>
+    <RatingDial bind:value={rating} labelledBy="{id}-rating" />
 
-  <label for="tasting-notes">{t('tasting.notes')}</label>
-  <textarea id="tasting-notes" rows="3" bind:value={notes}></textarea>
+    <label for="{id}-notes">{t('tasting.notes')}</label>
+    <textarea id="{id}-notes" rows="3" bind:value={notes}></textarea>
 
-  <button type="button" class="link" aria-expanded={detailed} onclick={() => (detailed = !detailed)}>
-    {detailed ? '−' : '+'} {t('tasting.sheet')}
-  </button>
-  {#if detailed}
-    <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing {color} />
-  {/if}
+    <button type="button" class="link" aria-expanded={detailed} onclick={() => (detailed = !detailed)}>
+      {detailed ? '−' : '+'} {t('tasting.sheet')}
+    </button>
+    {#if !detailed && photoFailed}<p class="error">{t('tasting.photoFailed')}</p>{/if}
+    {#if detailed || processing > 0}
+      <div hidden={!detailed}>
+        <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing bind:photoFailed {color} />
+      </div>
+    {/if}
 
-  <div class="row">
-    <button type="button" disabled={saving} onclick={ondone}>{t('form.cancel')}</button>
-    <button type="submit" class="primary grow" disabled={processing > 0 || saving || store.restoring}>{t('tasting.save')}</button>
-  </div>
+    <div class="row">
+      <button type="button" disabled={saving} onclick={ondone}>{t('form.cancel')}</button>
+      <button type="submit" class="primary grow" disabled={processing > 0 || saving || store.restoring}>{t('tasting.save')}</button>
+    </div>
+  </fieldset>
 </form>
 
 <style>
@@ -106,9 +113,5 @@
 
   .row {
     margin-top: 0.75rem;
-  }
-
-  .grow {
-    flex: 1;
   }
 </style>

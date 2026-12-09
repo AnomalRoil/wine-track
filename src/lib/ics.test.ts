@@ -21,13 +21,14 @@ describe('buildIcs', () => {
     )
   })
 
-  it('escapes commas, semicolons and newlines', () => {
+  it('escapes commas, semicolons and newlines (including CRLF and CR)', () => {
     const ics = buildIcs(
-      [{ uid: 'u', date: '2030-01-01', summary: 'a,b;c', description: 'line1\nline2' }],
+      [{ uid: 'u', date: '2030-01-01', summary: 'a,b;c', description: 'line1\r\nline2\rline3\nline4' }],
       '20260828T100000Z',
     )
     expect(ics).toContain('SUMMARY:a\\,b\\;c')
-    expect(ics).toContain('DESCRIPTION:line1\\nline2')
+    expect(ics).toContain('DESCRIPTION:line1\\nline2\\nline3\\nline4')
+    expect(ics.split('\r\n').every((l) => !l.includes('\r'))).toBe(true)
   })
 
   it('folds lines longer than 75 octets with a leading space', () => {

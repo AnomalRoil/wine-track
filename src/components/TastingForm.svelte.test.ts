@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import * as db from '../lib/db'
+import * as photoLib from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
@@ -9,6 +10,7 @@ import type { Photo, Tasting } from '../lib/types'
 import TastingForm from './TastingForm.svelte'
 
 vi.mock('../lib/db')
+vi.mock('../lib/photo')
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -87,4 +89,71 @@ it('drops photos a restore references without an image when saving the kept draf
 
   await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
   expect(store.tastings[0].sheet?.photoIds).toEqual(['p1'])
+})
+
+it('labels the rating dial, supports Home/End, exposes sheet gallery/conclusion, and locks on restore', async () => {
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone: () => {} })
+  const slider = screen.getByRole('slider', { name: 'Rating' })
+  await fireEvent.keyDown(slider, { key: 'Home' })
+  expect(slider.getAttribute('aria-valuenow')).toBe('1')
+  await fireEvent.keyDown(slider, { key: 'End' })
+  expect(slider.getAttribute('aria-valuenow')).toBe('5')
+
+  await fireEvent.click(screen.getByRole('button', { name: /Detailed tasting sheet/ }))
+  expect(screen.getByLabelText('Conclusion')).toBeTruthy()
+  expect(screen.getByText('Take a photo').querySelector('input[capture="environment"]')).toBeTruthy()
+  expect(screen.getByText('Choose from gallery').querySelector('input[type="file"]:not([capture])')).toBeTruthy()
+
+  store.restoring = true
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>('Notes').matches(':disabled')).toBe(true))
+})
+
+it('retains a photo still processing when the detailed sheet is collapsed', async () => {
+  let resolvePhoto!: (blob: Blob) => void
+  const processed = new Blob(['full'])
+  const thumb = new Blob(['thumb'])
+  vi.mocked(photoLib.processPhoto).mockReturnValueOnce(new Promise((resolve) => (resolvePhoto = resolve)))
+  vi.mocked(photoLib.makeThumb).mockResolvedValueOnce(thumb)
+
+  const ondone = vi.fn()
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone })
+  const toggle = screen.getByRole('button', { name: /Detailed tasting sheet/ })
+  await fireEvent.click(toggle)
+
+  const input = screen.getByText('Choose from gallery').querySelector('input[type="file"]') as HTMLInputElement
+  await fireEvent.change(input, { target: { files: [new File(['raw'], 'glass.jpg', { type: 'image/jpeg' })] } })
+
+  // Collapse while processPhoto() is still pending.
+  await fireEvent.click(toggle)
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save tasting' })
+  expect(save.disabled).toBe(true)
+
+  resolvePhoto(processed)
+  await vi.waitFor(() => expect(save.disabled).toBe(false))
+
+  await fireEvent.click(save)
+  await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
+
+  const [savedTasting, addedPhotos] = vi.mocked(db.putTasting).mock.lastCall ?? []
+  expect(addedPhotos).toHaveLength(1)
+  expect(addedPhotos?.[0]).toMatchObject({ blob: processed, thumb })
+  expect(savedTasting?.sheet?.photoIds).toEqual([addedPhotos?.[0].id])
+})
+
+it('shows the photo error even if the detailed sheet was collapsed before processing failed', async () => {
+  let rejectPhoto!: (err: Error) => void
+  vi.mocked(photoLib.processPhoto).mockReturnValueOnce(new Promise((_resolve, reject) => (rejectPhoto = reject)))
+
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone: () => {} })
+  const toggle = screen.getByRole('button', { name: /Detailed tasting sheet/ })
+  await fireEvent.click(toggle)
+
+  const input = screen.getByText('Choose from gallery').querySelector('input[type="file"]') as HTMLInputElement
+  await fireEvent.change(input, { target: { files: [new File(['bad'], 'corrupt.jpg', { type: 'image/jpeg' })] } })
+  await fireEvent.click(toggle)
+
+  rejectPhoto(new Error('decode failed'))
+  expect(await screen.findByText('The photo could not be read. Try another one.')).toBeTruthy()
+  await fireEvent.click(toggle)
+  expect(screen.getByText('The photo could not be read. Try another one.')).toBeTruthy()
 })

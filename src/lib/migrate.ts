@@ -1,7 +1,8 @@
 import { NO_AGING, withAging } from './aging'
 import { cleanShares } from './grapes'
 import { place } from './racks'
-import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Placement, type Rack, type RackLayout, type Wine } from './types'
+import { normalizeTasting } from './tasting'
+import { STANDARD_SIZE_CL, type Aging, type Cellar, type Movement, type Placement, type Rack, type RackLayout, type Tasting, type Wine } from './types'
 
 /** Id of the cellar created on first run and by the v1 → v2 migration. */
 export const DEFAULT_CELLAR_ID = 'main'
@@ -76,4 +77,29 @@ export function normalizeMovement(movement: Omit<Movement, 'place'> & Partial<Mo
 /** Fills fields added to wines after they were first stored. */
 export function normalizeWine(wine: Omit<Wine, 'lwin' | 'appellation' | 'grapeShares' | keyof Aging> & Partial<Wine>): Wine {
   return { lwin: null, appellation: '', ...withAging(wine), grapeShares: cleanShares(wine.grapes, wine.grapeShares ?? {}) }
+}
+
+/** Normalizes every collection record consistently across load, backup export, and backup import. */
+export function normalizeData<
+  D extends {
+    wines: Parameters<typeof normalizeWine>[0][]
+    tastings: Tasting[]
+    cellars: Parameters<typeof normalizeCellar>[0][]
+    movements: Parameters<typeof normalizeMovement>[0][]
+  },
+>(
+  data: D,
+): Omit<D, 'wines' | 'tastings' | 'cellars' | 'movements'> & {
+  wines: Wine[]
+  tastings: Tasting[]
+  cellars: Cellar[]
+  movements: Movement[]
+} {
+  return {
+    ...data,
+    wines: data.wines.map(normalizeWine),
+    tastings: data.tastings.map(normalizeTasting),
+    cellars: data.cellars.map(normalizeCellar),
+    movements: data.movements.map(normalizeMovement),
+  }
 }

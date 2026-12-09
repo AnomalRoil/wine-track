@@ -565,3 +565,68 @@ it('says the picture is being prepared while it is resized', async () => {
   await vi.waitFor(() => expect(screen.queryByText('Preparing picture…')).toBeNull())
   expect(screen.getByText('Change picture')).toBeTruthy()
 })
+
+it('ignores a late-resolving photo after switching and revokes the active URL on unmount', async () => {
+  let resolveFirst!: (photo: { id: string; blob: Blob }) => void
+  const created: string[] = []
+  const revoked: string[] = []
+  let seq = 0
+  URL.createObjectURL = () => {
+    const url = `blob:photo-${++seq}`
+    created.push(url)
+    return url
+  }
+  URL.revokeObjectURL = (url: string) => revoked.push(url)
+  vi.mocked(db.getPhoto).mockImplementation((id) => {
+    if (id === 'p1') return new Promise((resolve) => (resolveFirst = resolve))
+    return Promise.resolve({ id, blob: new Blob([id]) })
+  })
+  store.wines = [makeWine({ id: 'w1', photoId: 'p1' })]
+  const { unmount } = render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  store.wines = [makeWine({ id: 'w1', photoId: 'p2' })]
+  await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('section.hero img')?.src).toBe('blob:photo-1'))
+
+  resolveFirst({ id: 'p1', blob: new Blob(['p1']) })
+  await new Promise((resolve) => setTimeout(resolve))
+
+  expect(document.querySelector<HTMLImageElement>('section.hero img')?.src).toBe('blob:photo-1')
+  expect(created).toEqual(['blob:photo-1'])
+  expect(revoked).toEqual([])
+
+  unmount()
+  expect(revoked).toEqual(['blob:photo-1'])
+})
+
+it('closes the fullscreen hero photo on Escape', async () => {
+  vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', blob: new Blob(['img']) })
+  store.wines = [makeWine({ photoId: 'p1' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  const photo = await vi.waitFor(() => {
+    const btn = document.querySelector<HTMLButtonElement>('button.photo')
+    expect(btn).not.toBeNull()
+    return btn!
+  })
+
+  await fireEvent.click(photo)
+  expect(photo.classList.contains('fullscreen')).toBe(true)
+
+  await fireEvent.keyDown(window, { key: 'Escape' })
+  expect(photo.classList.contains('fullscreen')).toBe(false)
+})
+
+it('keeps adding and editing a tasting mutually exclusive', async () => {
+  store.tastings = [makeTasting({ id: 't1', notes: 'First' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  await fireEvent.click(button('Edit tasting'))
+  expect(screen.getAllByRole('button', { name: 'Save tasting' })).toHaveLength(1)
+
+  await fireEvent.click(button('Add a tasting'))
+  expect(screen.getAllByRole('button', { name: 'Save tasting' })).toHaveLength(1)
+  expect(screen.getByText('First')).toBeTruthy()
+
+  await fireEvent.click(button('Edit tasting'))
+  expect(screen.getAllByRole('button', { name: 'Save tasting' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Add a tasting' })).toBeTruthy()
+})

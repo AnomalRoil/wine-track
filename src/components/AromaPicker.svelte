@@ -40,7 +40,7 @@
     {#if groups.length > 1}<span class="group">{t(`tasting.group.${g.id}` as MessageKey)}</span>{/if}
     <div class="chips wrap">
       {#each g.aromas as aroma (aroma)}
-        <button type="button" class="chip" class:active={aromas.includes(aroma)} onclick={() => toggle(aroma)}>
+        <button type="button" class="chip" class:active={aromas.includes(aroma)} aria-pressed={aromas.includes(aroma)} onclick={() => toggle(aroma)}>
           {aromaLabel(aroma)}
         </button>
       {/each}
@@ -49,10 +49,6 @@
 </div>
 
 <style>
-  .wrap {
-    flex-wrap: wrap;
-  }
-
   .current {
     border-color: var(--primary);
     color: var(--primary);

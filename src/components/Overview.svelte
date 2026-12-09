@@ -190,12 +190,12 @@
     </div>
   {/if}
 
-  {#if gains.length > 0}
+  {#if !settings.hidePrices && gains.length > 0}
     <h2>{t('dashboard.topAdded')}</h2>
     {#each gains as g (g.wine.id)}
       <button class="card wine" onclick={() => onopen(g.wine)}>
         <span class="name">{wineLabel(g.wine)}</span>
-        <span class:gain={!settings.hidePrices}>{settings.hidePrices ? '' : '+'}{money(g.added)}</span>
+        <span class="gain">+{money(g.added)}</span>
       </button>
     {/each}
   {/if}
@@ -234,8 +234,12 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
+    justify-content: flex-start;
     gap: 0.1rem;
     min-width: 0;
+    border-radius: var(--shape-l);
+    padding: 0.9rem 1rem;
+    font-weight: 500;
   }
 
   .shortcuts {
@@ -265,14 +269,6 @@
   .shortcut.active {
     outline: 3px solid currentColor;
     outline-offset: -3px;
-  }
-
-  .tile,
-  .shortcut {
-    border-radius: var(--shape-l);
-    padding: 0.9rem 1rem;
-    justify-content: flex-start;
-    font-weight: 500;
   }
 
   .big {

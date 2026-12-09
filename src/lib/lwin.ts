@@ -1,7 +1,14 @@
-import { fold, matchCandidate, matchRow, matchWine } from './csvImport'
-import type { WineDraft } from './extract'
+import { duplicateOf, type WineDraft } from './draft'
 import { shownAppellation } from './place'
-import type { Wine, WineColor } from './types'
+import type { WineColor } from './types'
+
+export { duplicateOf }
+
+/** "1066553", "1066553.0" or a longer LWIN (LWIN11, 16, 18) → "1066553"; null otherwise. */
+export function parseLwinCode(raw: string): string | null {
+  const digits = raw.trim().replace(/\.0+$/, '')
+  return /^\d{7}(\d{4}|\d{9}|\d{11})?$/.test(digits) ? digits.slice(0, 7) : null
+}
 
 /**
  * Wine names from the LWIN database (Liv-ex, CC BY 4.0), as written by
@@ -63,7 +70,9 @@ const RANKS = new Set(['premier', 'grand', 'cru', 'classe', 'eme', '1er', '2eme'
 
 /** Lowercase words without accents: "Château d'Yquem" → ["chateau", "d", "yquem"]. */
 export function words(s: string): string[] {
-  const plain = /^[\x20-\x7e]*$/.test(s) ? s.toLowerCase() : s.split(/[^\p{L}\p{M}\p{N}]+/u).map(fold).join(' ')
+  const plain = /^[\x20-\x7e]*$/.test(s)
+    ? s.toLowerCase()
+    : s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replaceAll('ß', 'ss')
   return plain.split(/[^a-z0-9]+/).filter(Boolean)
 }
 
@@ -108,19 +117,23 @@ export function parseLwin(text: string): LwinIndex {
       keyOf.set(producerName, key)
     }
     producerKeys.push(key)
-    for (const w of new Set(key.split(' '))) {
-      const list = byProducerWord.get(w)
-      if (list) list.push(i)
-      else byProducerWord.set(w, [i])
+    if (key) {
+      for (const w of new Set(key.split(' '))) {
+        const list = byProducerWord.get(w)
+        if (list) list.push(i)
+        else byProducerWord.set(w, [i])
+      }
     }
   }
   return { wines, hays, producerKeys, byProducerWord, generic }
 }
 
+function better(a: Scored, b: Scored): number {
+  return a.score - b.score || b.wine.label.length - a.wine.label.length || (a.wine.lwin < b.wine.lwin ? 1 : -1)
+}
+
 /** Keeps the `limit` best entries of `top`, best first: higher score, then shorter label, then lower code. */
 function insert(top: Scored[], entry: Scored, limit: number) {
-  const better = (a: Scored, b: Scored) =>
-    a.score - b.score || b.wine.label.length - a.wine.label.length || (a.wine.lwin < b.wine.lwin ? 1 : -1)
   if (top.length === limit && better(entry, top[limit - 1]) <= 0) return
   let i = top.length
   while (i > 0 && better(entry, top[i - 1]) > 0) i--
@@ -172,9 +185,15 @@ export function search(index: LwinIndex, query: string, limit: number): Scored[]
 
 /** The wine of each code, null for a code the database lacks. */
 export function findCodes(index: LwinIndex, codes: string[]): (LwinWine | null)[] {
+  if (codes.length === 0) return []
   const wanted = new Set(codes)
   const found = new Map<string, LwinWine>()
-  for (const wine of index.wines) if (wanted.has(wine.lwin)) found.set(wine.lwin, wine)
+  for (const wine of index.wines) {
+    if (wanted.has(wine.lwin)) {
+      found.set(wine.lwin, wine)
+      if (found.size === wanted.size) break
+    }
+  }
   return codes.map((code) => found.get(code) ?? null)
 }
 
@@ -264,7 +283,11 @@ function appellationOf(wine: Pick<LwinWine, 'region' | 'subRegion'>): string {
 
 /** `draft` with the region and appellation taken in turn, dropping an appellation that repeats the region. */
 function withPlace(draft: WineDraft, region: string, appellation: string): WineDraft {
-  return { ...draft, region, appellation: shownAppellation({ appellation, region }) ? appellation : draft.appellation }
+  return {
+    ...draft,
+    region,
+    appellation: shownAppellation({ appellation, region }) || shownAppellation({ appellation: draft.appellation, region }),
+  }
 }
 
 /** Draft fields applyLwin(draft, wine) takes from `wine`, which a label read then keeps. */
@@ -305,10 +328,4 @@ export function completeFromLwin(draft: WineDraft, wine: LwinWine): WineDraft {
     color: draft.color === 'other' ? lwinColor(wine) : draft.color,
     lwin: draft.lwin ?? wine.lwin,
   }
-}
-
-/** A wine of the collection that `draft` repeats, by the rule of matchWine. */
-export function duplicateOf(draft: WineDraft, wines: Wine[]): Wine | undefined {
-  const candidates = wines.map((wine) => ({ ...matchCandidate(wine), wine }))
-  return matchWine(matchRow(draft), candidates)?.wine
 }

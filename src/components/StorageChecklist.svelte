@@ -1,13 +1,12 @@
 <script lang="ts">
   import { t, type MessageKey } from '../lib/i18n.svelte'
-  import { assessStorage, STORAGE_QUESTIONS } from '../lib/storage'
+  import { assessStorage, STORAGE_QUESTIONS, type StorageAssessment } from '../lib/storage'
   import { patchCellar } from '../lib/store.svelte'
   import type { Cellar } from '../lib/types'
-  import StorageAdvice from './StorageAdvice.svelte'
 
-  let { cellar }: { cellar: Cellar } = $props()
+  let { cellar, assessment }: { cellar: Cellar; assessment?: StorageAssessment } = $props()
 
-  const assessment = $derived(assessStorage(cellar.storage))
+  const current = $derived(assessment ?? assessStorage(cellar.storage))
 </script>
 
 <div class="checklist">
@@ -28,9 +27,8 @@
       </div>
     </fieldset>
   {/each}
-  <p class="muted">{t('storage.answered', { n: assessment.answered, total: STORAGE_QUESTIONS.length })}</p>
-  <StorageAdvice {assessment} />
-  {#if assessment.answered > 0}
+  <p class="muted">{t('storage.answered', { n: current.answered, total: STORAGE_QUESTIONS.length })}</p>
+  {#if current.answered > 0}
     <button class="link danger" onclick={() => patchCellar(cellar.id, (c) => ({ ...c, storage: {} }))}>{t('storage.clear')}</button>
   {/if}
 </div>

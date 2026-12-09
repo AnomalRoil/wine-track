@@ -8,9 +8,9 @@
   import { thisYear } from '../lib/due'
   import { distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree } from '../lib/filters'
   import { t } from '../lib/i18n.svelte'
-  import { cellarName, placementLabel, rackName, slotLabel, wineLabel } from '../lib/labels'
+  import { cellarName, placementLabel, wineLabel } from '../lib/labels'
   import { pushEntry, skipStale } from '../lib/navigation'
-  import { matchesPerLayer, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
+  import { matchesPerLayer, place, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
   import { byRecency } from '../lib/recent'
   import { recent } from '../lib/recent.svelte'
   import { averageBuyPrices, bottlesOf } from '../lib/stock'
@@ -49,8 +49,15 @@
   let capture = $state<{ slot: Slot; photo: File | null } | null>(null)
   /** Slot that just received a bottle. */
   let landed = $state<string | null>(null)
+  /** Shown when a bottle action could not apply because the store changed in the meantime. */
+  let stale = $state(false)
   /** Depth layer shown per rack id; missing means the front. */
   let layers = $state<Record<string, number>>({})
+
+  const cellars = $derived(sortedCellars())
+  const grapes = $derived(distinctGrapes(store.wines))
+  const regions = $derived(regionTree(store.wines))
+  const tags = $derived(distinctTags(store.wines))
 
   function initialCellar(): string {
     const ids = sortedCellars().map((c) => c.id)
@@ -65,7 +72,7 @@
   }
 
   $effect(() => {
-    if (!store.cellars.some((c) => c.id === cellarId)) cellarId = sortedCellars()[0].id
+    if (!store.cellars.some((c) => c.id === cellarId)) cellarId = cellars[0].id
     lastCellarId = cellarId
   })
 
@@ -118,8 +125,9 @@
     ),
   )
 
+  const focusedWine = $derived(focusWineId ? wines.get(focusWineId) : undefined)
   const highlight = $derived.by(() => {
-    if (focusWineId) return new Set([focusWineId])
+    if (focusWineId && wines.has(focusWineId)) return new Set([focusWineId])
     if (!isFilterActive(filter)) return null
     const ctx = { tastings: store.tastings, stock: currentStock(), buyPrices: averageBuyPrices(store.movements), year: thisYear() }
     return new Set(filterWines(store.wines, ctx, filter).map((w) => w.id))
@@ -152,8 +160,7 @@
   const selectedWine = $derived(selectedPlacement ? wines.get(selectedPlacement.wineId) : undefined)
 
   function title(slot: Slot): string {
-    const rack = store.racks.find((r) => r.id === slot.rackId)
-    return rack ? `${rackName(rack)} · ${slotLabel(slot)}` : slotLabel(slot)
+    return placementLabel(place(slot, ''))
   }
 
   async function showLanded(slot: Slot) {
@@ -165,6 +172,7 @@
 
   function onslot(slot: Slot) {
     landed = null
+    stale = false
     if (moving) moveTo(slot)
     else selected = slot
   }
@@ -172,11 +180,15 @@
   async function moveTo(slot: Slot) {
     const from = moving!
     moving = null
+    if (slotId(slot) === from.id) return
     if (await moveBottle(from, slot)) await showLanded(slot)
+    else stale = true
   }
 
   async function placeIn(slot: Slot, wine: Wine) {
+    stale = false
     if (await placeBottle(slot, wine.id)) await showLanded(slot)
+    else stale = true
   }
 
   function pick(wine: Wine) {
@@ -200,13 +212,15 @@
     const p = selectedPlacement!
     if (!confirm(t('rack.drinkConfirm', { name: wineLabel(selectedWine!) }))) return
     selected = null
-    await drinkBottle(p)
+    stale = false
+    if (!(await drinkBottle(p))) stale = true
   }
 
   async function unplace() {
     const p = selectedPlacement!
     selected = null
-    await unplaceBottle(p)
+    stale = false
+    if (!(await unplaceBottle(p))) stale = true
   }
 
   function startMove() {
@@ -220,6 +234,7 @@
 
   function selectCellar(id: string) {
     cellarId = id
+    stale = false
   }
 </script>
 
@@ -229,10 +244,10 @@
 {:else if editing}
   <RackForm rack={editing.rack} {cellarId} ondone={() => (editing = null)} />
 {:else}
-  {#if sortedCellars().length > 1}
+  {#if cellars.length > 1}
     <div class="chips">
-      {#each sortedCellars() as c (c.id)}
-        <button class="chip" class:active={c.id === cellarId} onclick={() => selectCellar(c.id)}>{cellarName(c.id)}</button>
+      {#each cellars as c (c.id)}
+        <button class="chip" class:active={c.id === cellarId} aria-pressed={c.id === cellarId} onclick={() => selectCellar(c.id)}>{cellarName(c.id)}</button>
       {/each}
     </div>
   {:else}
@@ -243,14 +258,18 @@
     <p class="muted">{t('rack.none')}</p>
   {:else}
     <p class="muted status">{waitingTotal > 0 ? t('rack.unplaced', { n: waitingTotal }) : t('rack.allPlaced')}</p>
-    {#if focusWineId && wines.get(focusWineId)}
-      <button class="chip active" onclick={() => (focusWineId = null)}>
-        {t('rack.showing', { name: wineLabel(wines.get(focusWineId)!) })}<Icon name="close" size={18} />
+    {#if focusedWine}
+      <button class="chip input" onclick={() => (focusWineId = null)}>
+        {t('rack.showing', { name: wineLabel(focusedWine) })}<Icon name="close" size={18} />
       </button>
     {:else}
-      <FilterBar bind:filter grapes={distinctGrapes(store.wines)} regions={regionTree(store.wines)} tags={distinctTags(store.wines)} />
+      <FilterBar bind:filter {grapes} {regions} {tags} />
     {/if}
     {#if highlight}<p class="muted status">{t('rack.matches', { n: matches })}</p>{/if}
+  {/if}
+
+  {#if stale}
+    <p class="error status" role="alert">{t('form.stale')}</p>
   {/if}
 
   {#if moving}

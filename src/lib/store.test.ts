@@ -12,6 +12,7 @@ import {
   applyImport,
   backupSnapshot,
   drink,
+  initStore,
   moveBottle,
   patchCellar,
   placeBottle,
@@ -714,4 +715,44 @@ it('keeps the wine and its photo when an edit with a picture fails to write', as
   expect(store.wines[0]).toMatchObject({ name: makeWine().name, photoId: 'old' })
   expect(logged).toHaveBeenCalledWith(expect.any(String), error)
   logged.mockRestore()
+})
+
+it('clears store.blocked once db.loadAll resolves after being blocked', async () => {
+  let finish!: (data: db.Data) => void
+  vi.mocked(db.loadAll).mockImplementationOnce((onblocked) => {
+    onblocked?.()
+    return new Promise((resolve) => (finish = resolve))
+  })
+  const loading = initStore()
+  await vi.waitFor(() => expect(store.blocked).toBe(true))
+  finish({ wines: [], tastings: [], cellars: [cellar('home')], movements: [], racks: [], placements: [] })
+  await loading
+  expect(store.blocked).toBe(false)
+})
+
+it('marks a wine as recent on a same-cellar moveBottle', async () => {
+  const from = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'w1')
+  store.racks = [rack]
+  store.placements = [from]
+  recent.touches = {}
+
+  const moved = moveBottle(from, { rackId: 'r', layer: 0, row: 1, column: 1 })
+  await release(moved)
+
+  expect(await moved).toBe(true)
+  expect(Object.keys(recent.touches)).toEqual(['w1'])
+})
+
+it('drops writes called with a stale since after a restore', async () => {
+  const backup: db.Data = { wines: [makeWine({ id: 'w1', name: 'Restored' })], tastings: [], cellars: [cellar('home')], movements: [], racks: [rack], placements: [] }
+  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(backup))
+  const stale = storeGeneration()
+  await release(restore(backup, []))
+
+  expect(await addMovements([mv({ id: 'm', cellarId: 'home' })], [], stale)).toBe(false)
+  expect(await placeBottle({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'w1', stale)).toBe(false)
+  expect(await removeMovement('m', [], stale)).toBe('stale')
+  await removeWine('w1', stale)
+  expect(store.wines.map((w) => w.id)).toEqual(['w1'])
+  expect(db.deleteWine).not.toHaveBeenCalled()
 })

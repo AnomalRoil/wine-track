@@ -1,7 +1,6 @@
 import type { Messages } from './types'
 
 export const en = {
-  'app.name': 'Cave Man',
   'app.blocked': 'Cave Man is updating. Close its other tabs or windows to continue.',
 
   'tab.wines': 'Wines',
@@ -196,11 +195,7 @@ export const en = {
 
   'capture.addToCellar': 'Bottles to add to the cellar',
 
-  'stock.title': 'Stock',
-  'stock.none': 'No bottles in any cellar.',
   'stock.add': 'Add',
-  'stock.remove': 'Remove',
-  'stock.transfer': 'Transfer',
   'stock.quantity': 'Bottles',
   'stock.cellar': 'Cellar',
   'stock.to': 'To cellar',
@@ -257,7 +252,6 @@ export const en = {
 } as const
 
 export const fr: Messages<typeof en> = {
-  'app.name': 'Cave Man',
   'app.blocked': 'Cave Man se met à jour. Fermez ses autres onglets ou fenêtres pour continuer.',
 
   'tab.wines': 'Vins',
@@ -452,11 +446,7 @@ export const fr: Messages<typeof en> = {
 
   'capture.addToCellar': 'Bouteilles à mettre en cave',
 
-  'stock.title': 'Stock',
-  'stock.none': 'Aucune bouteille en cave.',
   'stock.add': 'Ajouter',
-  'stock.remove': 'Retirer',
-  'stock.transfer': 'Transférer',
   'stock.quantity': 'Bouteilles',
   'stock.cellar': 'Cave',
   'stock.to': 'Vers la cave',
@@ -513,7 +503,6 @@ export const fr: Messages<typeof en> = {
 }
 
 export const de: Messages<typeof en> = {
-  'app.name': 'Cave Man',
   'app.blocked': 'Cave Man wird aktualisiert. Die anderen Tabs oder Fenster schließen, um fortzufahren.',
 
   'tab.wines': 'Weine',
@@ -710,11 +699,7 @@ export const de: Messages<typeof en> = {
 
   'capture.addToCellar': 'Flaschen für den Keller',
 
-  'stock.title': 'Bestand',
-  'stock.none': 'Keine Flaschen in einem Keller.',
   'stock.add': 'Hinzufügen',
-  'stock.remove': 'Entnehmen',
-  'stock.transfer': 'Umlagern',
   'stock.quantity': 'Flaschen',
   'stock.cellar': 'Keller',
   'stock.to': 'In Keller',

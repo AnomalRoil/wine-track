@@ -60,21 +60,7 @@
     margin: 0 0 0.25rem;
   }
 
-  .grow {
-    flex: 1;
-  }
-
   p.row {
     margin: 0.4rem 0;
-  }
-
-  .gain {
-    color: var(--gain);
-    font-weight: 600;
-  }
-
-  .loss {
-    color: var(--error);
-    font-weight: 600;
   }
 </style>

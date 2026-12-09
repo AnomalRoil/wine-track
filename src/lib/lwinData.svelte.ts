@@ -1,5 +1,5 @@
 import { deleteLwin, getLwin, putLwin, type LwinCache } from './db'
-import type { WineDraft } from './extract'
+import type { WineDraft } from './draft'
 import { LWIN_FORMAT, type LwinMeta, type LwinWine, type Scored } from './lwin'
 import type { LwinRequest, LwinResult } from './lwin.worker'
 
@@ -122,9 +122,15 @@ export async function downloadLwin(): Promise<void> {
 }
 
 export async function removeLwin(): Promise<void> {
-  await deleteLwin()
-  lwin.installed = null
-  await ask({ kind: 'load' })
+  if (lwin.busy) return
+  lwin.busy = true
+  try {
+    await deleteLwin()
+    lwin.installed = null
+    if (worker !== null) await ask({ kind: 'load' })
+  } finally {
+    lwin.busy = false
+  }
 }
 
 /** Wines named like `query`, best first; none when the database is not installed. */
@@ -144,6 +150,6 @@ export async function findLwin(codes: string[]): Promise<(LwinWine | null)[]> {
 /** The best matches of each draft; empty lists when the database is not installed. */
 export async function matchLwin(drafts: WineDraft[], limit: number): Promise<Scored[][]> {
   const none = drafts.map(() => [])
-  if (!(await installed())) return none
+  if (drafts.length === 0 || !(await installed())) return none
   return ask({ kind: 'match', drafts: drafts.map((d) => $state.snapshot(d)), limit }).catch(() => none)
 }
