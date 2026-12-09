@@ -1,4 +1,4 @@
-import { identity } from './csvImport'
+import { identity } from './text'
 import type { Wine } from './types'
 
 type Place = Pick<Wine, 'appellation' | 'region' | 'country'>

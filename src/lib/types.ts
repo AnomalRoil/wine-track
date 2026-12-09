@@ -1,17 +1,7 @@
 import type { GrapeShares } from './grapes'
 import type { SCALES, Shade } from './tasting'
 
-export type WineColor =
-  | 'red'
-  | 'white'
-  | 'rose'
-  | 'orange'
-  | 'sparkling'
-  | 'sweet'
-  | 'fortified'
-  | 'other'
-
-export const WINE_COLORS: WineColor[] = [
+export const WINE_COLORS = [
   'red',
   'white',
   'rose',
@@ -20,7 +10,9 @@ export const WINE_COLORS: WineColor[] = [
   'sweet',
   'fortified',
   'other',
-]
+] as const
+
+export type WineColor = (typeof WINE_COLORS)[number]
 
 /** Named bottle formats, in centiliters. */
 export const BOTTLE_SIZES = [
@@ -176,7 +168,8 @@ export type StorageFactor =
 /** Chosen option id per checklist question; see STORAGE_QUESTIONS. */
 export type StorageAnswers = Partial<Record<StorageFactor, string>>
 
-export type MovementKind = 'add' | 'consume' | 'gift' | 'adjust' | 'transfer'
+export const MOVEMENT_KINDS = ['add', 'consume', 'gift', 'adjust', 'transfer'] as const
+export type MovementKind = (typeof MOVEMENT_KINDS)[number]
 
 export const REMOVAL_KINDS = ['consume', 'gift', 'adjust'] as const satisfies MovementKind[]
 

@@ -125,6 +125,11 @@ function memoryIndexedDb() {
           delete: (key: IDBValidKey) => write(() => rows.delete(key)),
           clear: () => write(() => rows.clear()),
           getAll: () => request(() => [...rows.values()]),
+          index: (field: string) => ({
+            getAll: (match: unknown) => request(() => [...rows.values()].filter((v) => (v as Record<string, unknown>)[field] === match)),
+            getAllKeys: (match: unknown) =>
+              request(() => [...rows.entries()].filter(([, v]) => (v as Record<string, unknown>)[field] === match).map(([k]) => k)),
+          }),
         }
       }
       let aborted = false
@@ -197,5 +202,84 @@ describe('photo changes', () => {
     expect(after.data.wines.map((w) => w.photoId)).toEqual(['new'])
     expect(after.photos.map((p) => p.id)).toEqual(['new'])
     expect(await after.photos[0].blob.text()).toBe('new')
+  })
+
+  it('aborts replaceAll when a put throws so existing data stays intact', async () => {
+    const unclonable = { ...wine, name: (() => 'x') as unknown as string }
+    const bad = { wines: [unclonable], tastings: [], cellars: [], movements: [], racks: [], placements: [] }
+    await expect(replaceAll(bad, [])).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve))
+    const after = await snapshot()
+    expect(after.data.wines.map((w) => w.photoId)).toEqual(['old'])
+    expect(after.photos.map((p) => p.id)).toEqual(['old'])
+  })
+
+  it('deletes a cellar along with its racks and placements atomically', async () => {
+    const { deleteCellar, putRacks, updatePlacements } = await import('./db')
+    const cellar = { id: 'c2', name: 'Vault', position: 1, storage: {} }
+    const rack = { id: 'r1', cellarId: 'c2', name: 'Wall', columns: 2, rows: 2, depth: 1, layout: 'lying' as const, position: 0 }
+    const otherRack = { ...rack, id: 'r2', cellarId: 'main' }
+    await putCellars([cellar])
+    await putRacks([rack, otherRack])
+    await updatePlacements([place({ rackId: 'r1', layer: 0, row: 0, column: 0 }, 'w1'), place({ rackId: 'r2', layer: 0, row: 0, column: 0 }, 'w1')], [])
+
+    await deleteCellar('c2', [])
+    const after = await snapshot()
+    expect(after.data.cellars.map((c) => c.id)).toEqual(['main'])
+    expect(after.data.racks.map((r) => r.id)).toEqual(['r2'])
+    expect(after.data.placements.map((p) => p.rackId)).toEqual(['r2'])
+  })
+})
+
+describe('openDb', () => {
+  it('deduplicates concurrent open calls, resets on error, and reopens after versionchange', async () => {
+    vi.resetModules()
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const requests: { result?: unknown; error?: unknown; onsuccess?: () => void; onerror?: () => void; onblocked?: () => void }[] = []
+    const open = vi.fn(() => {
+      const r: (typeof requests)[number] = {}
+      requests.push(r)
+      return r
+    })
+    vi.stubGlobal('indexedDB', { open })
+    const mod = await import('./db')
+
+    const b1 = vi.fn()
+    const b2 = vi.fn()
+    const p1 = mod.openDb(b1)
+    const p2 = mod.openDb(b2)
+    expect(open).toHaveBeenCalledTimes(1)
+    requests[0].onblocked?.()
+    expect(b1).toHaveBeenCalledTimes(1)
+    expect(b2).toHaveBeenCalledTimes(1)
+
+    // First attempt fails -> next call should open a fresh request.
+    requests[0].error = new Error('boom')
+    requests[0].onerror?.()
+    await expect(p1).rejects.toThrow('boom')
+    await expect(p2).rejects.toThrow('boom')
+
+    const d1 = { close: vi.fn(), onversionchange: undefined as (() => void) | undefined }
+    const p3 = mod.openDb()
+    const p4 = mod.openDb()
+    expect(open).toHaveBeenCalledTimes(2)
+    requests[1].result = d1
+    requests[1].onsuccess?.()
+    expect(await p3).toBe(d1)
+    expect(await p4).toBe(d1)
+
+    // Version change closes and clears cache so subsequent openDb opens again.
+    d1.onversionchange?.()
+    expect(d1.close).toHaveBeenCalledTimes(1)
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    const d2 = { close: vi.fn(), onversionchange: undefined as (() => void) | undefined }
+    const p5 = mod.openDb()
+    expect(open).toHaveBeenCalledTimes(3)
+    requests[2].result = d2
+    requests[2].onsuccess?.()
+    expect(await p5).toBe(d2)
+    vi.unstubAllGlobals()
   })
 })

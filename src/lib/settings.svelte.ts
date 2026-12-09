@@ -54,14 +54,21 @@ function load(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return defaults
-    const stored = JSON.parse(raw) as Partial<Settings>
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return defaults
+    const stored = parsed as Record<string, unknown>
     return {
-      ...defaults,
-      ...stored,
+      apiKey: typeof stored.apiKey === 'string' ? stored.apiKey : defaults.apiKey,
+      workspaceId: typeof stored.workspaceId === 'string' ? stored.workspaceId : defaults.workspaceId,
       model: storedModel(stored.model) ?? defaults.model,
       locale: LOCALES.includes(stored.locale as Locale) ? (stored.locale as Locale) : defaults.locale,
       currency: CURRENCIES.includes(stored.currency as Currency) ? (stored.currency as Currency) : defaults.currency,
       tempUnit: TEMP_UNITS.includes(stored.tempUnit as TempUnit) ? (stored.tempUnit as TempUnit) : defaults.tempUnit,
+      hidePrices: typeof stored.hidePrices === 'boolean' ? stored.hidePrices : defaults.hidePrices,
+      lastBackupAt:
+        typeof stored.lastBackupAt === 'number' && Number.isFinite(stored.lastBackupAt)
+          ? stored.lastBackupAt
+          : defaults.lastBackupAt,
     }
   } catch {
     return defaults
@@ -72,7 +79,11 @@ export const settings: Settings = $state(load())
 
 $effect.root(() => {
   $effect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+    } catch {
+      // Storage may be unavailable or full (e.g. private browsing); keep running in memory.
+    }
   })
 })
 

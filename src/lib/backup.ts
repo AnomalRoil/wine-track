@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { MAX_YEAR, MIN_YEAR, webUrl } from './aging'
+import { ISO_DATE } from './date'
 import type { Data } from './db'
-import { defaultCellar, migrateRacksV2, migrateWinesV1 } from './migrate'
+import { defaultCellar, migrateRacksV2, migrateWinesV1, normalizeData } from './migrate'
 import { normalizeTasting, SCALES, SHADES } from './tasting'
 import { MAX_COLUMNS, MAX_DEPTH, MAX_ROWS, slotId } from './racks'
-import { RACK_LAYOUTS, WINDOW_SOURCES, type Photo } from './types'
+import { MOVEMENT_KINDS, RACK_LAYOUTS, WINDOW_SOURCES, WINE_COLORS, type Photo } from './types'
 
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const date = z.string().regex(ISO_DATE)
 
 const calendarYear = z.number().int().min(MIN_YEAR).max(MAX_YEAR)
 const year = calendarYear.nullable().default(null)
@@ -20,7 +21,7 @@ const WineV1Schema = z.object({
   grapes: z.array(z.string()),
   region: z.string(),
   country: z.string(),
-  color: z.enum(['red', 'white', 'rose', 'orange', 'sparkling', 'sweet', 'fortified', 'other']),
+  color: z.enum(WINE_COLORS),
   photoId: z.string().nullable(),
   bottlesOwned: z.number().int().min(0),
   drinkBy: z.string().nullable(),
@@ -35,7 +36,7 @@ const WineSchema = WineV1Schema.omit({ bottlesOwned: true }).extend({
   value: z.number().min(0).nullable(),
   valueHistory: z.array(z.object({ date, value: z.number().min(0).nullable() })),
   lwin: z.string().regex(/^\d{7}$/).nullable().default(null),
-  // Out-of-range shares are dropped when the store loads the wines.
+  // Out-of-range and dangling shares are cleaned by normalizeData.
   grapeShares: z.record(z.string(), z.number()).default({}),
   appellation: z.string().default(''),
   // Aging fields arrived within version 2: older backups lack them.
@@ -101,7 +102,7 @@ const MovementSchema = z.object({
   id: z.string(),
   wineId: z.string(),
   date,
-  kind: z.enum(['add', 'consume', 'gift', 'adjust', 'transfer']),
+  kind: z.enum(MOVEMENT_KINDS),
   quantity: z.number().int().positive(),
   cellarId: z.string(),
   toCellarId: z.string().nullable(),
@@ -188,11 +189,11 @@ export function parseBackup(json: string): Backup | null {
     return null
   }
   const current = BackupSchema.safeParse(raw)
-  if (current.success) return current.data
+  if (current.success) return normalizeData(current.data)
   const v2 = BackupV2Schema.safeParse(raw)
-  if (v2.success) return { ...v2.data, version: 3, ...migrateRacksV2(v2.data.racks, v2.data.placements) }
+  if (v2.success) return normalizeData({ ...v2.data, version: 3 as const, ...migrateRacksV2(v2.data.racks, v2.data.placements) })
   const v1 = BackupV1Schema.safeParse(raw)
   if (!v1.success) return null
   const { wines, movements } = migrateWinesV1(v1.data.wines)
-  return { ...v1.data, version: 3, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] }
+  return normalizeData({ ...v1.data, version: 3 as const, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] })
 }

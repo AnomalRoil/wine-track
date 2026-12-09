@@ -8,7 +8,13 @@ export interface CalendarItem {
 }
 
 function escapeText(s: string): string {
-  return s.replaceAll('\\', '\\\\').replaceAll(';', '\\;').replaceAll(',', '\\,').replaceAll('\n', '\\n')
+  return s
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\r', '\n')
+    .replaceAll('\\', '\\\\')
+    .replaceAll(';', '\\;')
+    .replaceAll(',', '\\,')
+    .replaceAll('\n', '\\n')
 }
 
 // RFC 5545: content lines longer than 75 octets are folded with CRLF + space.

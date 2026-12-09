@@ -8,25 +8,16 @@ import * as nav from './messages/nav'
 import * as rack from './messages/rack'
 import * as storage from './messages/storage'
 import * as tasting from './messages/tasting'
-import { settings, type Locale } from './settings.svelte'
+import { LOCALES, settings, type Locale } from './settings.svelte'
 
 // Each feature keeps its messages in its own module under ./messages; list them here.
 const modules = [core, nav, aging, tasting, dashboard, rack, storage, io, lwin, diagnostics] as const
 
-export type MessageKey =
-  | keyof typeof core.en
-  | keyof typeof nav.en
-  | keyof typeof aging.en
-  | keyof typeof tasting.en
-  | keyof typeof dashboard.en
-  | keyof typeof rack.en
-  | keyof typeof storage.en
-  | keyof typeof io.en
-  | keyof typeof lwin.en
-  | keyof typeof diagnostics.en
+type KeysOf<T> = T extends unknown ? keyof T : never
+export type MessageKey = KeysOf<(typeof modules)[number]['en']>
 
 const dict = Object.fromEntries(
-  (['en', 'fr', 'de'] as const).map((locale) => [locale, Object.assign({}, ...modules.map((m) => m[locale]))]),
+  LOCALES.map((locale) => [locale, Object.assign({}, ...modules.map((m) => m[locale]))]),
 ) as Record<Locale, Record<MessageKey, string>>
 
 const pluralRules = new Map<Locale, Intl.PluralRules>()

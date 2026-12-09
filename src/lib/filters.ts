@@ -1,6 +1,7 @@
 import { lastYear, phaseOf, urgency, type Phase } from './aging'
 import { matchesSearch } from './search'
 import { bottlesOf, type Stock } from './stock'
+import { identity } from './text'
 import type { Tasting, Wine, WineColor } from './types'
 
 /** Collection data a filter or sort needs besides the wines themselves. */
@@ -82,8 +83,8 @@ function ratingsByWine(tastings: Tasting[]): Map<string, number> {
 }
 
 function hasName(names: string[], name: string): boolean {
-  const k = name.toLowerCase()
-  return names.some((n) => n.toLowerCase() === k)
+  const k = identity(name)
+  return names.some((n) => identity(n) === k)
 }
 
 export function filterWines(wines: Wine[], ctx: FilterContext, f: WineFilter): Wine[] {
@@ -125,7 +126,7 @@ export function sortWines(wines: Wine[], ctx: FilterContext, key: SortKey): Wine
     case 'recent':
       return sorted.sort((a, b) => b.createdAt - a.createdAt)
     case 'name':
-      return sorted.sort((a, b) => a.name.localeCompare(b.name))
+      return sorted.sort((a, b) => (a.name || a.producer).localeCompare(b.name || b.producer))
     case 'vintage':
       return byDescending(sorted, (w) => w.vintage)
     case 'rating': {
@@ -152,13 +153,13 @@ export function distinctTags(wines: Wine[]): string[] {
   return distinctNames(wines.map((w) => w.tags))
 }
 
-/** Case-insensitive union of name lists, keeping the first spelling seen, sorted. */
+/** Case- and accent-insensitive union of name lists, keeping the first spelling seen, sorted. */
 function distinctNames(lists: string[][]): string[] {
   const seen = new Map<string, string>()
   for (const list of lists) {
     for (const g of list) {
-      const k = g.toLowerCase()
-      if (!seen.has(k)) seen.set(k, g)
+      const k = identity(g)
+      if (k && !seen.has(k)) seen.set(k, g.trim())
     }
   }
   return [...seen.values()].sort((a, b) => a.localeCompare(b))
@@ -171,14 +172,14 @@ export interface RegionEntry {
 }
 
 /**
- * Regions with their appellations, for the filter dropdown, merged case-insensitively
+ * Regions with their appellations, for the filter dropdown, merged case- and accent-insensitively
  * under the first spelling seen. An appellation without a region stands as a region,
  * unless it is listed under one: the filter matches either field.
  */
 export function regionTree(wines: Wine[]): RegionEntry[] {
   const regions = new Map<string, { name: string; appellations: Map<string, string> }>()
   const add = (name: string) => {
-    const k = name.toLowerCase()
+    const k = identity(name)
     let r = regions.get(k)
     if (!r) regions.set(k, (r = { name, appellations: new Map() }))
     return r
@@ -191,8 +192,8 @@ export function regionTree(wines: Wine[]): RegionEntry[] {
       continue
     }
     const r = add(region)
-    const k = appellation.toLowerCase()
-    if (appellation && k !== region.toLowerCase() && !r.appellations.has(k)) r.appellations.set(k, appellation)
+    const k = identity(appellation)
+    if (appellation && k !== identity(region) && !r.appellations.has(k)) r.appellations.set(k, appellation)
   }
   const nested = new Set([...regions.values()].flatMap((r) => [...r.appellations.keys()]))
   const sorted = (names: Iterable<string>) => [...names].sort((a, b) => a.localeCompare(b))

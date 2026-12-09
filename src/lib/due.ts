@@ -1,5 +1,8 @@
 import { enteringPhase } from './aging'
+import { addDays, addYears, thisYear, today } from './date'
 import type { Wine } from './types'
+
+export { addDays, addYears, thisYear, today }
 
 export interface DueItem {
   wine: Wine
@@ -12,18 +15,6 @@ export interface DueItem {
 
 export const DRINK_HORIZON_DAYS = 183
 const TASTE_HORIZON_DAYS = 30
-
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-export function addYears(date: string, years: number): string {
-  const d = new Date(`${date}T00:00:00Z`)
-  d.setUTCFullYear(d.getUTCFullYear() + years)
-  return d.toISOString().slice(0, 10)
-}
 
 /**
  * Wines whose drink-by or taste-again date falls within the horizon of `today`,
@@ -48,14 +39,4 @@ export function computeDue(wines: Wine[], today: string): { drinkSoon: DueItem[]
   }
   const byDate = (a: DueItem, b: DueItem) => a.date.localeCompare(b.date)
   return { drinkSoon: drinkSoon.sort(byDate), tasteAgain: tasteAgain.sort(byDate) }
-}
-
-export function thisYear(): number {
-  return new Date().getFullYear()
-}
-
-export function today(): string {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
