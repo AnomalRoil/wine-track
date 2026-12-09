@@ -189,7 +189,8 @@ export function parseNumber(raw: string): number {
 }
 
 function parseIntStrict(raw: string): number {
-  return /^\d+$/.test(raw) ? Number(raw) : NaN
+  const digits = raw.replace(/\.0+$/, '')
+  return /^\d+$/.test(digits) ? Number(digits) : NaN
 }
 
 function parseVintage(raw: string, maxYear: number): number | null | undefined {

@@ -52,17 +52,26 @@
     importMessage = null
     backupError = null
     try {
-      const backup = parseBackup(await file.text())
-      if (!backup) {
+      let backup: ReturnType<typeof parseBackup>
+      let photos: { id: string; blob: Blob }[]
+      try {
+        backup = parseBackup(await file.text())
+        if (!backup) {
+          backupError = t('settings.importInvalid')
+          return
+        }
+        photos = backup.photos.map((p) => ({ id: p.id, blob: base64ToBlob(p.data, p.mediaType) }))
+      } catch {
         backupError = t('settings.importInvalid')
         return
       }
       if (!confirm(t('settings.importConfirm', { n: store.wines.length }))) return
-      const photos = backup.photos.map((p) => ({ id: p.id, blob: base64ToBlob(p.data, p.mediaType) }))
-      await restore(backup, photos)
-      importMessage = t('settings.importDone', { n: backup.wines.length })
-    } catch {
-      backupError = t('settings.importInvalid')
+      try {
+        await restore(backup, photos)
+        importMessage = t('settings.importDone', { n: backup.wines.length })
+      } catch {
+        backupError = t('form.saveFailed')
+      }
     } finally {
       busy = false
     }

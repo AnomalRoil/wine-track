@@ -367,6 +367,17 @@ it('reports spreadsheet line numbers across blank lines', () => {
   ])
 })
 
+it('accepts spreadsheet integer cells with a trailing .0 suffix for vintage, quantity and windows', () => {
+  const parsed = parseImport('name,vintage,quantity,drink_from,drink_until\nClos,2019.0,2.0,2024.0,2030.00', 2026)
+  expect(parsed.ok).toBe(true)
+  if (!parsed.ok) return
+  expect(parsed.rows[0].draft.vintage).toBe(2019)
+  expect(parsed.rows[0].quantity).toBe(2)
+  expect(parsed.rows[0].window.drinkFrom).toBe(2024)
+  expect(parsed.rows[0].window.drinkUntil).toBe(2030)
+  expect(parsed.rows[0].emptied).toEqual([])
+})
+
 describe('planImport', () => {
   let n = 0
   const ctx: PlanContext = {

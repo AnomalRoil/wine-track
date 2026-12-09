@@ -254,4 +254,31 @@ describe('Sheet and Settings', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toContain('Not a valid Cave Man backup file.')
   })
+
+  it('shows save failure instead of invalid-file error when backup restore write fails', async () => {
+    vi.mocked(db.replaceAll).mockRejectedValueOnce(new DOMException('quota', 'QuotaExceededError'))
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    const { container } = render(Settings, {})
+    const validJson = JSON.stringify({
+      app: 'wine-track',
+      version: 3,
+      exportedAt: '2026-12-09T00:00:00.000Z',
+      wines: [],
+      tastings: [],
+      cellars: [{ id: 'home', name: 'Home', position: 0, storage: {} }],
+      movements: [],
+      racks: [],
+      placements: [],
+      photos: [],
+    })
+    const input = container.querySelector('input[type="file"][accept*=".json"]') as HTMLInputElement
+    const file = new File([validJson], 'backup.json', { type: 'application/json' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(validJson) })
+    await fireEvent.change(input, { target: { files: [file] } })
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The changes could not be saved. Try again.')
+    expect(alert.textContent).not.toContain('Not a valid Cave Man backup file.')
+    confirmSpy.mockRestore()
+  })
 })

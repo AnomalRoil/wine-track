@@ -84,8 +84,10 @@
     <button type="button" class="link" aria-expanded={detailed} onclick={() => (detailed = !detailed)}>
       {detailed ? '−' : '+'} {t('tasting.sheet')}
     </button>
-    {#if detailed}
-      <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing {color} />
+    {#if detailed || processing > 0}
+      <div hidden={!detailed}>
+        <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing {color} />
+      </div>
     {/if}
 
     <div class="row">
