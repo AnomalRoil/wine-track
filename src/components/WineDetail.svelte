@@ -1,12 +1,12 @@
 <script lang="ts">
   import { formatServing } from '../lib/aging'
-  import { getPhoto } from '../lib/db'
+  import { addYears, today } from '../lib/date'
   import { downloadFile } from '../lib/download'
-  import { addYears, today } from '../lib/due'
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
   import { t } from '../lib/i18n.svelte'
   import { cellarName, rackName, slotLabel, wineLabel } from '../lib/labels'
   import { money } from '../lib/money'
+  import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
   import { averageBuyPrice, bottlesOf } from '../lib/stock'
@@ -44,7 +44,7 @@
   let menu = $state(false)
   /** The summary row or tile whose editor is open. */
   let open = $state<'value' | 'drinkBy' | 'tasteAgain' | 'history' | null>(null)
-  let photoUrl = $state<string | null>(null)
+  const photo = usePhotoUrl(() => wine?.photoId)
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
@@ -73,28 +73,6 @@
   )
   const serving = $derived(wine && formatServing(wine.servingMinC, wine.servingMaxC, settings.tempUnit))
   const movements = $derived(movementsFor(wineId).length)
-
-  $effect(() => {
-    const id = wine?.photoId
-    photoUrl = null
-    if (!id) return
-    let cancelled = false
-    let url: string | null = null
-    getPhoto(id).then((photo) => {
-      if (!photo) return
-      const created = URL.createObjectURL(photo.blob)
-      if (cancelled) {
-        URL.revokeObjectURL(created)
-        return
-      }
-      url = created
-      photoUrl = created
-    })
-    return () => {
-      cancelled = true
-      if (url) URL.revokeObjectURL(url)
-    }
-  })
 
   function toggle(row: typeof open) {
     open = open === row ? null : row
@@ -138,7 +116,7 @@
 {#if !wine}
   <p class="muted">…</p>
 {:else if editing}
-  <WineEditView {wine} {photoUrl} ondone={() => (editing = false)} />
+  <WineEditView {wine} photoUrl={photo.url} ondone={() => (editing = false)} />
 {:else}
   <header class="bar">
     <button type="button" class="icon" aria-label={t('nav.back')} onclick={onclose}><Icon name="back" /></button>
@@ -169,7 +147,7 @@
     {/if}
   </header>
 
-  <WineHero {wine} {photoUrl} />
+  <WineHero {wine} photoUrl={photo.url} />
 
   <StockPanel wineId={wine.id} />
 

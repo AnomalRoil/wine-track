@@ -1,11 +1,9 @@
 <script lang="ts">
   import { phaseOf } from '../lib/aging'
-  import { getPhoto } from '../lib/db'
-  import { thisYear } from '../lib/due'
+  import { thisYear } from '../lib/date'
   import { t } from '../lib/i18n.svelte'
-  import { makeThumb } from '../lib/photo'
-  import { saveThumb, storeGeneration } from '../lib/store.svelte'
-  import type { Photo, Wine } from '../lib/types'
+  import { usePhotoUrl } from '../lib/photoUrl.svelte'
+  import type { Wine } from '../lib/types'
   import BottleGlyph from './BottleGlyph.svelte'
   import Icon from './Icon.svelte'
   import PhaseBadge from './PhaseBadge.svelte'
@@ -18,50 +16,15 @@
     onopen,
   }: { wine: Wine; rating: number | null; bottles: number; onopen: (wine: Wine) => void } = $props()
 
-  let photoUrl = $state<string | null>(null)
+  const photo = usePhotoUrl(() => wine.photoId, { thumb: true })
   const phase = $derived(phaseOf(wine, thisYear()))
   const sub = $derived([wine.name ? wine.producer : '', wine.vintage].filter(Boolean).join(' · '))
-
-  // Photos saved before thumbnails existed get one generated and stored here.
-  async function thumbOf(photo: Photo, since: number): Promise<Blob> {
-    if (photo.thumb) return photo.thumb
-    const thumb = await makeThumb(photo.blob)
-    await saveThumb({ ...photo, thumb }, since)
-    return thumb
-  }
-
-  $effect(() => {
-    const id = wine.photoId
-    photoUrl = null
-    if (!id) return
-    let cancelled = false
-    let revoked: string | null = null
-    const since = storeGeneration()
-    getPhoto(id)
-      .then(async (photo) => {
-        if (!photo || cancelled) return
-        const thumb = await thumbOf(photo, since)
-        if (cancelled) return
-        const url = URL.createObjectURL(thumb)
-        if (cancelled) {
-          URL.revokeObjectURL(url)
-          return
-        }
-        revoked = url
-        photoUrl = url
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-      if (revoked) URL.revokeObjectURL(revoked)
-    }
-  })
 </script>
 
 <button class="group-item wine" onclick={() => onopen(wine)}>
   <span class="thumb wine-{wine.color}">
-    {#if photoUrl}
-      <img src={photoUrl} alt="" />
+    {#if photo.url}
+      <img src={photo.url} alt="" />
     {:else}
       <BottleGlyph color={wine.color} />
     {/if}

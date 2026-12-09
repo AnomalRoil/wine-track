@@ -566,7 +566,7 @@ it('says the picture is being prepared while it is resized', async () => {
   expect(screen.getByText('Change picture')).toBeTruthy()
 })
 
-it('ignores and revokes a late-resolving photo after switching or unmounting', async () => {
+it('ignores a late-resolving photo after switching and revokes the active URL on unmount', async () => {
   let resolveFirst!: (photo: { id: string; blob: Blob }) => void
   const created: string[] = []
   const revoked: string[] = []
@@ -582,7 +582,7 @@ it('ignores and revokes a late-resolving photo after switching or unmounting', a
     return Promise.resolve({ id, blob: new Blob([id]) })
   })
   store.wines = [makeWine({ id: 'w1', photoId: 'p1' })]
-  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  const { unmount } = render(WineDetail, { wineId: 'w1', onclose: () => {} })
 
   store.wines = [makeWine({ id: 'w1', photoId: 'p2' })]
   await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('section.hero img')?.src).toBe('blob:photo-1'))
@@ -591,7 +591,11 @@ it('ignores and revokes a late-resolving photo after switching or unmounting', a
   await new Promise((resolve) => setTimeout(resolve))
 
   expect(document.querySelector<HTMLImageElement>('section.hero img')?.src).toBe('blob:photo-1')
-  expect(revoked).toContain('blob:photo-2')
+  expect(created).toEqual(['blob:photo-1'])
+  expect(revoked).toEqual([])
+
+  unmount()
+  expect(revoked).toEqual(['blob:photo-1'])
 })
 
 it('closes the fullscreen hero photo on Escape', async () => {

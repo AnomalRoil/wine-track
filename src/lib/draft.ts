@@ -1,5 +1,8 @@
 import { sameShares, type GrapeShares } from './grapes'
+import { identity, nameKey } from './text'
 import { STANDARD_SIZE_CL, type Wine, type WineColor } from './types'
+
+export { identity, nameKey }
 
 /** Editable form fields of a wine, before it gets an id and a photo. */
 export interface WineDraft {
@@ -48,29 +51,9 @@ export function changedFields<T extends object>(draft: T, opened: T): Partial<T>
   return Object.fromEntries(keys.filter((k) => !sameField(k, draft[k], opened[k])).map((k) => [k, draft[k]])) as Partial<T>
 }
 
-/**
- * Compares names ignoring case, spacing and accents on Latin letters (Château = Chateau).
- * Unlike fold, it keeps every script's letters apart, including marks that change a
- * non-Latin letter (は ≠ ば).
- */
-export function identity(s: string): string {
-  return s
-    .normalize('NFKD')
-    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 /** Identity used to detect duplicates: same name, producer, vintage and bottle size. */
 export function wineKey(w: Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'sizeCl'>): string {
   return JSON.stringify([identity(w.name), identity(w.producer), w.vintage ?? 'nv', w.sizeCl])
-}
-
-/** Name and producer as matchWine compares them. */
-export function nameKey(w: Pick<WineDraft, 'name' | 'producer'>): string {
-  return JSON.stringify([identity(w.name), identity(w.producer)])
 }
 
 /** A wine as matchWine sees it; `name` is its nameKey. */

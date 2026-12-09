@@ -5,9 +5,10 @@ import { parseGrapes } from './grapes'
 import { parseLwinCode } from './lwin'
 import * as core from './messages/core'
 import { shownAppellation } from './place'
+import { fold } from './text'
 import { BOTTLE_SIZES, STANDARD_SIZE_CL, WINE_COLORS, type Aging, type Cellar, type Movement, type Wine, type WineColor } from './types'
 
-export { identity, matchCandidate, matchRow, matchWine, nameKey, parseLwinCode, wineKey, type MatchCandidate, type MatchRow }
+export { fold, identity, matchCandidate, matchRow, matchWine, nameKey, parseLwinCode, wineKey, type MatchCandidate, type MatchRow }
 
 /** Columns of the import template and of the CSV export, in order. */
 export const COLUMNS = [
@@ -56,16 +57,6 @@ export const HEADERS: Record<Column, string> = {
   peak_until: 'peak until',
   drink_until: 'drink until',
   lwin: 'lwin',
-}
-
-/** Lowercase, without accents, spaces or punctuation: "Größe (cl)" → "grossecl". */
-export function fold(s: string): string {
-  return s
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replaceAll('ß', 'ss')
-    .replace(/[^a-z0-9]/g, '')
 }
 
 // Header spellings people are likely to use in English, French and German spreadsheets.
