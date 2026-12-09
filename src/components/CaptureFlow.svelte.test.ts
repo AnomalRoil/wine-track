@@ -123,3 +123,22 @@ it('keeps offering to add the bottles to a duplicate when capturing into a cella
 
   expect(button('Add the bottles to it')).toBeTruthy()
 })
+
+it('blocks invalid prices, steps quantity by 1, sets aria-pressed on color chips, and locks during restore', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  expect(screen.getByLabelText<HTMLInputElement>('Bottles').step).toBe('1')
+  expect(button('Red').getAttribute('aria-pressed')).toBe('true')
+  expect(button('White').getAttribute('aria-pressed')).toBe('false')
+
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  const price = screen.getByLabelText<HTMLInputElement>('Price per bottle')
+  await fireEvent.input(price, { target: { value: '10/0' } })
+  expect(price.validity.valid).toBe(false)
+  await fireEvent.click(button('Save'))
+  expect(onsaved).not.toHaveBeenCalled()
+
+  store.restoring = true
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Wine name').matches(':disabled')).toBe(true))
+})

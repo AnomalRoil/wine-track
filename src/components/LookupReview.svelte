@@ -1,21 +1,17 @@
 <!--
 @component Shows what a details lookup found next to what the wine has, for the user to pick what to apply.
-It moves itself to `document.body` and keeps the page under it inert until it closes.
-It owns a history entry, so the back button cancels it instead of leaving the form.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte'
   import { mergeAging, sourceHost } from '../lib/aging'
   import { isEmpty, type Extras, type ReviewRow } from '../lib/details'
   import type { WineDraft } from '../lib/extract'
-  import { t, type MessageKey } from '../lib/i18n.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { windowText } from '../lib/labels'
   import { money } from '../lib/money'
-  import { pushEntry, type Entry } from '../lib/navigation'
-  import { edit, formatValue, type ReviewField, type Suggestion } from '../lib/review'
+  import { edit, formatValue, type Suggestion } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
-  import { WINE_COLORS } from '../lib/types'
-  import Icon from './Icon.svelte'
+  import ModalDialog from './ModalDialog.svelte'
+  import ReviewFieldRow, { fieldLabel, shownSuggestion } from './ReviewFieldRow.svelte'
 
   let {
     rows,
@@ -37,51 +33,14 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
   } = $props()
 
   const id = $props.id()
-  let root: HTMLElement
   let editing = $state<number | null>(null)
   let text = $state('')
   let invalid = $state(false)
 
-  const LABELS: Record<ReviewField, MessageKey> = {
-    grapes: 'form.grapes',
-    region: 'form.region',
-    appellation: 'form.appellation',
-    country: 'form.country',
-    color: 'form.color',
-    lwin: 'io.review.field.lwin',
-  }
-
-  onMount(() => {
-    const opener = document.activeElement
-    document.body.append(root)
-    // jsdom has no showModal(), so the page under the dialog is made inert by hand, as KeyDialog does.
-    const page = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'))
-    for (const el of page) el.setAttribute('inert', '')
-    root.querySelector<HTMLElement>('[role="dialog"]')?.focus()
-    const state = history.state as Entry | null
-    const depth = (state?.depth ?? 0) + 1
-    pushEntry({ ...state, depth, dialog: true })
-    const onpop = () => oncancel()
-    window.addEventListener('popstate', onpop, { once: true })
-    return () => {
-      window.removeEventListener('popstate', onpop)
-      if ((history.state as Entry | null)?.depth === depth) history.back()
-      // Svelte only removes the nodes it finds under the form, which no longer holds this one.
-      root.remove()
-      for (const el of page) el.removeAttribute('inert')
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
-    }
-  })
-
   function label(row: ReviewRow): string {
     if (row.kind === 'aging') return t('aging.title')
     if (row.kind === 'value') return t('detail.valuePerBottle')
-    return t(LABELS[row.suggestion.field])
-  }
-
-  function shown(s: Suggestion): string {
-    if (s.field === 'color') return t(`color.${s.value}`)
-    return formatValue(s)
+    return fieldLabel(row.suggestion.field)
   }
 
   /** What the row replaces, empty when nothing. */
@@ -89,13 +48,13 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     if (row.kind === 'aging') return windowText(current, settings.tempUnit)
     if (row.kind === 'value') return current.value === null ? '' : money(current.value)
     const field = row.suggestion.field
-    return isEmpty(draft, field) ? '' : shown({ ...row.suggestion, value: draft[field], grapeShares: draft.grapeShares } as Suggestion)
+    return isEmpty(draft, field) ? '' : shownSuggestion({ ...row.suggestion, value: draft[field], grapeShares: draft.grapeShares } as Suggestion)
   }
 
   function found(row: ReviewRow): string {
     if (row.kind === 'aging') return windowText(mergeAging(current, row.found), settings.tempUnit)
     if (row.kind === 'value') return money(row.found.amount)
-    return shown(row.suggestion)
+    return shownSuggestion(row.suggestion)
   }
 
   function set(i: number, accepted: boolean) {
@@ -142,82 +101,57 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     if (next) onapply(next)
   }
 
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape') return
-    e.preventDefault()
-    e.stopPropagation()
-    if (editing !== null) editing = null
-    else oncancel()
+  function onEscape(): boolean {
+    if (editing === null) return false
+    editing = null
+    return true
   }
 </script>
 
-<div bind:this={root} class="layer" {onkeydown} role="presentation">
-  <div class="scrim"></div>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="{id}-title" tabindex="-1">
-    <h2 id="{id}-title">{t('details.reviewTitle')}</h2>
-    <p class="muted">{t('details.reviewHint')}</p>
-    <ul>
-      {#each rows as row, i (row.kind === 'field' ? row.suggestion.field : row.kind)}
-        {@const field = label(row)}
-        <li class="field" class:accepted={row.accepted}>
-          <div class="text">
-            <span class="label">{field}</span>
-            {#if editing === i && row.kind === 'field'}
-              {#if row.suggestion.field === 'color'}
-                <select aria-label={field} bind:value={text} onkeydown={(e) => e.key === 'Enter' && save(i, row.suggestion)}>
-                  {#each WINE_COLORS as color (color)}<option value={color}>{t(`color.${color}`)}</option>{/each}
-                </select>
-              {:else}
-                <!-- svelte-ignore a11y_autofocus -->
-                <input
-                  aria-label={field}
-                  aria-invalid={invalid}
-                  aria-describedby={invalid ? `${id}-invalid` : undefined}
-                  bind:value={text}
-                  oninput={() => (invalid = false)}
-                  onkeydown={(e) => e.key === 'Enter' && save(i, row.suggestion)}
-                  autofocus
-                />
-                {#if invalid}
-                  <span class="error" id="{id}-invalid">{t(`io.review.invalid.${row.suggestion.field === 'lwin' ? 'lwin' : 'value'}`)}</span>
-                {/if}
-              {/if}
-            {:else}
-              {@const before = was(row)}
-              <span class="change"><span class="was" class:none={!before}>{before || t('details.none')}</span> → <span class="value">{found(row)}</span></span>
-            {/if}
-            {@render about(row)}
-          </div>
-          <div class="buttons">
-            {#if editing === i && row.kind === 'field'}
-              <button type="button" class="icon" aria-label={t('form.save')} onclick={() => save(i, row.suggestion)}><Icon name="check" size={20} /></button>
-              <button type="button" class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
-            {:else}
-              <button type="button" class="icon" aria-label={t('io.review.accept', { field })} aria-pressed={row.accepted} onclick={() => set(i, true)}>
-                <Icon name="check" size={20} />
-              </button>
-              <button type="button" class="icon" aria-label={t('io.review.reject', { field })} aria-pressed={!row.accepted} onclick={() => set(i, false)}>
-                <Icon name="close" size={20} />
-              </button>
-              {#if row.kind === 'field'}
-                {@const s = row.suggestion}
-                <button type="button" class="icon" aria-label={t('io.review.edit', { field })} onclick={() => start(i, s)}><Icon name="edit" size={20} /></button>
-              {/if}
-            {/if}
-          </div>
-        </li>
-      {/each}
-    </ul>
-    <div class="bulk">
-      <button type="button" class="link" onclick={() => setAll(true)}>{t('io.review.acceptAll')}</button>
-      <button type="button" class="link" onclick={() => setAll(false)}>{t('details.rejectAll')}</button>
-    </div>
-    <div class="actions">
-      <button type="button" class="link" onclick={oncancel}>{t('form.cancel')}</button>
-      <button type="button" class="primary" onclick={apply}>{t('details.apply')}</button>
-    </div>
+<ModalDialog labelledBy="{id}-title" onclose={oncancel} {onEscape}>
+  <h2 id="{id}-title">{t('details.reviewTitle')}</h2>
+  <p class="muted">{t('details.reviewHint')}</p>
+  <ul>
+    {#each rows as row, i (row.kind === 'field' ? row.suggestion.field : row.kind)}
+      {@const field = label(row)}
+      <ReviewFieldRow
+        as="li"
+        rowClass={row.accepted ? 'accepted' : ''}
+        highlighted={row.accepted}
+        label={field}
+        editing={editing === i && row.kind === 'field'}
+        editKind={row.kind === 'field' ? row.suggestion.field : undefined}
+        bind:editValue={text}
+        {invalid}
+        acceptPressed={row.accepted}
+        rejectPressed={!row.accepted}
+        editable={row.kind === 'field'}
+        onEditInput={() => (invalid = false)}
+        onsave={() => row.kind === 'field' && save(i, row.suggestion)}
+        oncancelEdit={() => (editing = null)}
+        onaccept={() => set(i, true)}
+        onreject={() => set(i, false)}
+        onedit={() => row.kind === 'field' && start(i, row.suggestion)}
+      >
+        {#snippet content()}
+          {@const before = was(row)}
+          <span class="change" class:accepted={row.accepted}><span class="was" class:none={!before}>{before || t('details.none')}</span> → <span class="value">{found(row)}</span></span>
+        {/snippet}
+        {#snippet meta()}
+          {@render about(row)}
+        {/snippet}
+      </ReviewFieldRow>
+    {/each}
+  </ul>
+  <div class="bulk">
+    <button type="button" class="link" onclick={() => setAll(true)}>{t('io.review.acceptAll')}</button>
+    <button type="button" class="link" onclick={() => setAll(false)}>{t('details.rejectAll')}</button>
   </div>
-</div>
+  <div class="actions">
+    <button type="button" class="link" onclick={oncancel}>{t('form.cancel')}</button>
+    <button type="button" class="primary" onclick={apply}>{t('details.apply')}</button>
+  </div>
+</ModalDialog>
 
 {#snippet about(row: ReviewRow)}
   <span class="source">
@@ -240,37 +174,6 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
 {/snippet}
 
 <style>
-  .layer {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    display: grid;
-    place-items: center;
-    padding: 1rem;
-  }
-
-  .scrim {
-    position: absolute;
-    inset: 0;
-    background: var(--scrim);
-    animation: fade 200ms var(--ease);
-  }
-
-  .dialog {
-    position: relative;
-    width: 100%;
-    max-width: 560px;
-    max-height: 100%;
-    overflow-y: auto;
-    padding: 1.25rem 1rem;
-    border-radius: var(--shape-xl);
-    background: var(--surface-container-high);
-    color: var(--on-surface);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
-    animation: open 250ms var(--ease);
-    outline: none;
-  }
-
   h2 {
     margin: 0 0 0.5rem 0.25rem;
     font-size: 1.5rem;
@@ -282,6 +185,7 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
   }
 
   ul {
+    --review-row-bg: var(--surface-container-highest);
     display: grid;
     gap: 4px;
     margin: 0;
@@ -289,47 +193,17 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     list-style: none;
   }
 
-  .field {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding-left: 0.75rem;
-    border-radius: var(--shape-s);
-    background: var(--surface-container-highest);
-  }
-
-  .field.accepted {
-    background: var(--tertiary-container);
-    color: var(--on-tertiary-container);
-  }
-
-  .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 0.4rem 0;
-  }
-
-  .label,
   .source,
   .was {
     font-size: 0.75rem;
     color: var(--on-surface-variant);
   }
 
-  .accepted .label,
-  .accepted .source,
-  .accepted .was,
-  .accepted button.icon {
-    color: var(--on-tertiary-container);
-  }
-
   .change {
     overflow-wrap: anywhere;
   }
 
-  .accepted .was:not(.none) {
+  .change.accepted .was:not(.none) {
     text-decoration: line-through;
   }
 
@@ -337,37 +211,13 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
     font-weight: 600;
   }
 
-  .field:not(.accepted) .value {
+  .change:not(.accepted) .value {
     font-weight: 400;
     color: var(--on-surface-variant);
   }
 
   a {
     color: inherit;
-  }
-
-  .buttons {
-    display: flex;
-    flex-shrink: 0;
-  }
-
-  .buttons button.icon {
-    width: 44px;
-    height: 44px;
-  }
-
-  .buttons button[aria-pressed='true'] {
-    background: color-mix(in srgb, currentColor 14%, transparent);
-  }
-
-  .error {
-    font-size: 0.75rem;
-    color: var(--error);
-  }
-
-  input,
-  select {
-    width: 100%;
   }
 
   .bulk,
@@ -379,18 +229,5 @@ It owns a history entry, so the back button cancels it instead of leaving the fo
 
   .actions {
     justify-content: flex-end;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @keyframes open {
-    from {
-      opacity: 0;
-      transform: scale(0.95);
-    }
   }
 </style>

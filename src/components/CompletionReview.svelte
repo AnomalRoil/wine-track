@@ -1,8 +1,7 @@
 <script lang="ts">
-  import { t, type MessageKey } from '../lib/i18n.svelte'
-  import { acceptPending, active, edit, formatValue, pendingCount, setStatus, type ReviewField, type Suggestion } from '../lib/review'
-  import { WINE_COLORS } from '../lib/types'
-  import Icon from './Icon.svelte'
+  import { t } from '../lib/i18n.svelte'
+  import { acceptPending, active, edit, formatValue, pendingCount, setStatus, type Suggestion } from '../lib/review'
+  import ReviewFieldRow, { fieldLabel, shownSuggestion } from './ReviewFieldRow.svelte'
 
   let {
     suggestions,
@@ -14,20 +13,6 @@
   let editing = $state<Pick<Suggestion, 'field' | 'source'> | null>(null)
   let value = $state('')
   let invalid = $state(false)
-
-  const LABELS: Record<ReviewField, MessageKey> = {
-    grapes: 'form.grapes',
-    region: 'form.region',
-    appellation: 'form.appellation',
-    country: 'form.country',
-    color: 'form.color',
-    lwin: 'io.review.field.lwin',
-  }
-
-  function shown(s: Suggestion): string {
-    if (s.field === 'color') return t(`color.${s.value}`)
-    return formatValue(s)
-  }
 
   function origin(s: Suggestion): string {
     const parts = [t(`io.review.source.${s.source}`), s.edited && t('io.review.edited'), t(`io.review.status.${s.status}`)]
@@ -55,72 +40,43 @@
     onchange(next)
     editing = null
   }
-
-  function onkeydown(e: KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      save()
-    } else if (e.key === 'Escape') editing = null
-  }
 </script>
 
 <div class="review">
   {#each active(suggestions) as s (s.field)}
-    {@const field = t(LABELS[s.field])}
-    <div class="field {s.status}">
-      <div class="text">
-        <span class="label">{field}</span>
-        {#if isEditing(s)}
-          {#if s.field === 'color'}
-            <select aria-label={field} bind:value {onkeydown}>
-              {#each WINE_COLORS as color (color)}<option value={color}>{t(`color.${color}`)}</option>{/each}
-            </select>
-          {:else}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              aria-label={field}
-              aria-invalid={invalid}
-              aria-describedby={invalid ? 'review-invalid' : undefined}
-              bind:value
-              oninput={() => (invalid = false)}
-              {onkeydown}
-              autofocus
-            />
-            {#if invalid}<span class="error" id="review-invalid">{t(`io.review.invalid.${s.field === 'lwin' ? 'lwin' : 'value'}`)}</span>{/if}
-          {/if}
-        {:else}
-          <span class="value">{shown(s)}</span>
-        {/if}
+    <ReviewFieldRow
+      rowClass={s.status}
+      highlighted={s.status === 'pending'}
+      label={fieldLabel(s.field)}
+      editing={isEditing(s)}
+      editKind={s.field}
+      bind:editValue={value}
+      {invalid}
+      {disabled}
+      showAccept={s.status !== 'accepted'}
+      showReject={s.status !== 'rejected'}
+      editable
+      onEditInput={() => (invalid = false)}
+      onsave={save}
+      oncancelEdit={() => (editing = null)}
+      onaccept={() => onchange(setStatus(suggestions, s, 'accepted'))}
+      onreject={() => onchange(setStatus(suggestions, s, 'rejected'))}
+      onedit={() => start(s)}
+    >
+      {#snippet content()}
+        <span class="value" class:rejected={s.status === 'rejected'}>{shownSuggestion(s)}</span>
+      {/snippet}
+      {#snippet meta()}
         <span class="source">{origin(s)}</span>
-      </div>
-      <div class="buttons">
-        {#if isEditing(s)}
-          <button class="icon" aria-label={t('form.save')} {disabled} onclick={save}><Icon name="check" size={20} /></button>
-          <button class="icon" aria-label={t('form.cancel')} onclick={() => (editing = null)}><Icon name="close" size={20} /></button>
-        {:else}
-          {#if s.status !== 'accepted'}
-            <button class="icon" aria-label={t('io.review.accept', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'accepted'))}>
-              <Icon name="check" size={20} />
-            </button>
-          {/if}
-          {#if s.status !== 'rejected'}
-            <button class="icon" aria-label={t('io.review.reject', { field })} {disabled} onclick={() => onchange(setStatus(suggestions, s, 'rejected'))}>
-              <Icon name="close" size={20} />
-            </button>
-          {/if}
-          <button class="icon" aria-label={t('io.review.edit', { field })} {disabled} onclick={() => start(s)}>
-            <Icon name="edit" size={20} />
-          </button>
-        {/if}
-      </div>
-    </div>
+      {/snippet}
+    </ReviewFieldRow>
   {/each}
   <div class="row">
     {#if pendingCount(suggestions) > 0}
-      <button class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
+      <button type="button" class="link" {disabled} onclick={() => onchange(acceptPending(suggestions))}>{t('io.review.acceptLine')}</button>
     {/if}
     {#if suggestions.some((s) => s.status !== 'rejected')}
-      <button class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
+      <button type="button" class="link" {disabled} onclick={() => onchange(setStatus(suggestions, null, 'rejected'))}>{t('io.review.rejectLine')}</button>
     {/if}
   </div>
 </div>
@@ -132,34 +88,6 @@
     margin-top: 0.4rem;
   }
 
-  .field {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding-left: 0.75rem;
-    border-radius: var(--shape-s);
-    background: var(--surface-container-high);
-  }
-
-  .field.pending {
-    background: var(--tertiary-container);
-    color: var(--on-tertiary-container);
-  }
-
-  .field.pending .source,
-  .field.pending button.icon {
-    color: var(--on-tertiary-container);
-  }
-
-  .text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 0.35rem 0;
-  }
-
-  .label,
   .source {
     font-size: 0.75rem;
     color: var(--on-surface-variant);
@@ -170,29 +98,9 @@
     overflow-wrap: anywhere;
   }
 
-  .rejected .value {
+  .value.rejected {
     text-decoration: line-through;
     color: var(--on-surface-variant);
     font-weight: 400;
-  }
-
-  .buttons {
-    display: flex;
-    flex-shrink: 0;
-  }
-
-  .buttons button.icon {
-    width: 44px;
-    height: 44px;
-  }
-
-  .error {
-    font-size: 0.75rem;
-    color: var(--error);
-  }
-
-  input,
-  select {
-    width: 100%;
   }
 </style>

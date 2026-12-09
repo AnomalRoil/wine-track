@@ -1,5 +1,11 @@
 <script lang="ts">
-  let { value = $bindable() }: { value: number } = $props()
+  import { t } from '../lib/i18n.svelte'
+
+  let {
+    value = $bindable(),
+    label,
+    labelledBy,
+  }: { value: number; label?: string; labelledBy?: string } = $props()
 
   const MIN = 1
   const MAX = 5
@@ -51,6 +57,16 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === 'Home') {
+      e.preventDefault()
+      value = MIN
+      return
+    }
+    if (e.key === 'End') {
+      e.preventDefault()
+      value = MAX
+      return
+    }
     const delta =
       e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 0.1
       : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -0.1
@@ -67,6 +83,8 @@
   viewBox="0 0 {SIZE} {SIZE}"
   role="slider"
   tabindex="0"
+  aria-label={labelledBy ? undefined : (label ?? t('tasting.rating'))}
+  aria-labelledby={labelledBy}
   aria-valuemin={MIN}
   aria-valuemax={MAX}
   aria-valuenow={value}

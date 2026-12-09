@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.mocked(findLwin).mockImplementation(async (codes) => codes.map(() => null))
   vi.mocked(matchLwin).mockImplementation(async (drafts) => drafts.map(() => []))
   vi.stubGlobal('confirm', () => true)
-  Object.assign(store, { wines: [], tastings: [], cellars: [{ id: 'home', name: '', position: 0, storage: {} }], movements: [], racks: [], placements: [] })
+  Object.assign(store, { wines: [], tastings: [], cellars: [{ id: 'home', name: '', position: 0, storage: {} }], movements: [], racks: [], placements: [], restoring: false })
 })
 
 /** A file whose content arrives when the test resolves it. */
@@ -327,4 +327,21 @@ it('sends no line twice after an empty answer', async () => {
 
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^Complete with Claude/ })).toBeNull())
   expect(completeWines).toHaveBeenCalledTimes(1)
+})
+
+it('uses type="button" on review buttons, avoids hardcoded error ids, and locks during restore', async () => {
+  render(ImportPanel)
+  await loadCompleted()
+
+  const reviewButtons = [...document.querySelectorAll('.review button')]
+  expect(reviewButtons.length).toBeGreaterThan(0)
+  expect(reviewButtons.every((b) => b.getAttribute('type') === 'button')).toBe(true)
+
+  const uuidSpy = vi.spyOn(crypto, 'randomUUID')
+  await fireEvent.click(line(2).getByRole('button', { name: 'Accept Region' }))
+  expect(uuidSpy).not.toHaveBeenCalled()
+
+  store.restoring = true
+  await vi.waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Import/ }).disabled).toBe(true))
+  store.restoring = false
 })

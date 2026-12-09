@@ -21,6 +21,7 @@ beforeEach(() => {
     movements: [makeMovement({ quantity: 3, cellarId: 'cave' })],
     racks: [],
     placements: [],
+    restoring: false,
   })
   render(StockPanel, { wineId: 'w1' })
 })
@@ -68,4 +69,22 @@ it('records where added bottles were bought', async () => {
 it('asks for a purchase place on additions only', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Drink a bottle' }))
   expect(screen.queryByLabelText('Bought at')).toBeNull()
+})
+
+it('derives cellars reactively, steps quantity by 1, sets aria-pressed, and locks while saving', async () => {
+  let land!: () => void
+  vi.mocked(db.putMovements).mockImplementation(() => new Promise<void>((resolve) => (land = resolve)))
+  await fireEvent.click(screen.getByRole('button', { name: 'Drink a bottle' }))
+  expect(screen.getByLabelText<HTMLInputElement>('Bottles').step).toBe('1')
+  expect(screen.getByRole('button', { name: 'Drunk' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Gifted' }).getAttribute('aria-pressed')).toBe('false')
+
+  store.cellars = [...store.cellars, { id: 'loft', name: 'Loft', position: 2, storage: {} }]
+  await vi.waitFor(() => expect(screen.getByRole('option', { name: 'Loft' })).toBeTruthy())
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await vi.waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).matches(':disabled')).toBe(true))
+  expect(screen.getByLabelText<HTMLInputElement>('Bottles').matches(':disabled')).toBe(true)
+  land()
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
 })
