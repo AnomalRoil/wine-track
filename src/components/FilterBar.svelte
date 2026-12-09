@@ -20,6 +20,17 @@
   /** Phases the "Drink now" chip selects. */
   const DRINK_NOW: Phase[] = ['maturity', 'peak', 'decline']
   const drinkNow = $derived(filter.phases.length === DRINK_NOW.length && DRINK_NOW.every((p) => filter.phases.includes(p)))
+  const cellars = $derived(sortedCellars())
+  const panelActive = $derived(
+    filter.vintageMin !== null ||
+      filter.vintageMax !== null ||
+      filter.grape !== null ||
+      filter.region !== null ||
+      filter.cellarId !== null ||
+      filter.tag !== null ||
+      filter.minRating !== null ||
+      (filter.phases.length > 0 && !drinkNow),
+  )
 
   function toggleColor(color: WineColor) {
     filter.colors = filter.colors.includes(color)
@@ -42,28 +53,31 @@
   <Icon name="search" size={22} />
   <input type="search" placeholder={t('list.search')} aria-label={t('list.search')} bind:value={filter.search} />
   <button
-    class="icon"
-    class:on={expanded}
+    class="icon filter-toggle"
+    class:on={expanded || panelActive}
     aria-label={t('list.filters')}
     aria-expanded={expanded}
     onclick={() => (expanded = !expanded)}
   >
     <Icon name="filter" size={22} />
+    {#if !expanded && panelActive}
+      <span class="dot" aria-hidden="true"></span>
+    {/if}
   </button>
 </div>
 
 <div class="chips">
-  <button class="chip" class:active={filter.ownedOnly} onclick={() => (filter.ownedOnly = !filter.ownedOnly)}>
+  <button class="chip" class:active={filter.ownedOnly} aria-pressed={filter.ownedOnly} onclick={() => (filter.ownedOnly = !filter.ownedOnly)}>
     {t('list.owned')}
   </button>
-  <button class="chip" class:active={drinkNow} onclick={() => (filter.phases = drinkNow ? [] : [...DRINK_NOW])}>
+  <button class="chip" class:active={drinkNow} aria-pressed={drinkNow} onclick={() => (filter.phases = drinkNow ? [] : [...DRINK_NOW])}>
     {t('list.drinkNow')}
   </button>
-  <button class="chip" class:active={filter.wishedOnly} onclick={() => (filter.wishedOnly = !filter.wishedOnly)}>
+  <button class="chip" class:active={filter.wishedOnly} aria-pressed={filter.wishedOnly} onclick={() => (filter.wishedOnly = !filter.wishedOnly)}>
     {t('list.wished')}
   </button>
   {#each WINE_COLORS as color (color)}
-    <button class="chip" class:active={filter.colors.includes(color)} onclick={() => toggleColor(color)}>
+    <button class="chip" class:active={filter.colors.includes(color)} aria-pressed={filter.colors.includes(color)} onclick={() => toggleColor(color)}>
       {t(`color.${color}`)}
     </button>
   {/each}
@@ -89,21 +103,23 @@
         <input id="vmax" type="number" inputmode="numeric" bind:value={filter.vintageMax} />
       </div>
     </div>
-    <label for="phase-chips">{t('aging.filter')}</label>
-    <div class="chips wrap" id="phase-chips">
+    <span class="label" id="phase-chips-label">{t('aging.filter')}</span>
+    <div class="chips wrap" role="group" aria-labelledby="phase-chips-label">
       {#each PHASES as phase (phase)}
-        <button class="chip" class:active={filter.phases.includes(phase)} onclick={() => togglePhase(phase)}>
+        <button class="chip" class:active={filter.phases.includes(phase)} aria-pressed={filter.phases.includes(phase)} onclick={() => togglePhase(phase)}>
           {t(`aging.phase.${phase}`)}
         </button>
       {/each}
     </div>
-    <label for="grape">{t('list.grape')}</label>
-    <select id="grape" bind:value={filter.grape}>
-      <option value={null}>{t('list.anyGrape')}</option>
-      {#each grapes as grape (grape)}
-        <option value={grape}>{grape}</option>
-      {/each}
-    </select>
+    {#if grapes.length > 0}
+      <label for="grape">{t('list.grape')}</label>
+      <select id="grape" bind:value={filter.grape}>
+        <option value={null}>{t('list.anyGrape')}</option>
+        {#each grapes as grape (grape)}
+          <option value={grape}>{grape}</option>
+        {/each}
+      </select>
+    {/if}
     {#if regions.length > 0}
       <label for="region">{t('list.region')}</label>
       <select id="region" bind:value={filter.region}>
@@ -116,11 +132,11 @@
         {/each}
       </select>
     {/if}
-    {#if sortedCellars().length > 1}
+    {#if cellars.length > 1}
       <label for="cellar">{t('list.cellar')}</label>
       <select id="cellar" bind:value={filter.cellarId}>
         <option value={null}>{t('list.anyCellar')}</option>
-        {#each sortedCellars() as c (c.id)}
+        {#each cellars as c (c.id)}
           <option value={c.id}>{cellarName(c.id)}</option>
         {/each}
       </select>
@@ -138,11 +154,15 @@
     <input
       id="minrating"
       type="range"
-      min="1"
+      min="0"
       max="5"
       step="0.5"
-      value={filter.minRating ?? 1}
-      oninput={(e) => (filter.minRating = Number(e.currentTarget.value))}
+      value={filter.minRating ?? 0}
+      aria-valuetext={filter.minRating !== null ? String(filter.minRating) : '—'}
+      oninput={(e) => {
+        const v = Number(e.currentTarget.value)
+        filter.minRating = v > 0 ? v : null
+      }}
     />
     {#if isFilterActive(filter)}
       <button class="link" onclick={() => (filter = emptyFilter())}>{t('list.clear')}</button>
@@ -180,6 +200,28 @@
   .search .on {
     background: var(--secondary-container);
     color: var(--on-secondary-container);
+  }
+
+  .filter-toggle {
+    position: relative;
+  }
+
+  .dot {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+
+  .label {
+    display: block;
+    margin: 0.9rem 0.25rem 0.3rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
   }
 
   .chips {

@@ -14,9 +14,11 @@
   let {}: Partial<ScreenProps> = $props()
 
   let importMessage = $state<string | null>(null)
+  let backupError = $state<string | null>(null)
+  let busy = $state(false)
   let persisted = $state<boolean | null>(null)
 
-  navigator.storage?.persisted?.().then((p) => (persisted = p))
+  navigator.storage?.persisted?.().then((p) => (persisted = p)).catch(() => {})
 
   const backupStale = $derived(
     store.wines.length > 0 &&
@@ -24,28 +26,46 @@
   )
 
   async function exportBackup() {
-    const { data, photos } = await backupSnapshot()
-    const json = await encodeBackup(data, photos, blobToBase64, new Date().toISOString())
-    const date = new Date().toISOString().slice(0, 10)
-    downloadFile(`cave-man-backup-${date}.json`, new Blob([json], { type: 'application/json' }))
-    settings.lastBackupAt = Date.now()
+    if (busy) return
+    busy = true
+    importMessage = null
+    backupError = null
+    try {
+      const { data, photos } = await backupSnapshot()
+      const json = await encodeBackup(data, photos, blobToBase64, new Date().toISOString())
+      const date = new Date().toISOString().slice(0, 10)
+      downloadFile(`cave-man-backup-${date}.json`, new Blob([json], { type: 'application/json' }))
+      settings.lastBackupAt = Date.now()
+    } catch {
+      backupError = t('form.saveFailed')
+    } finally {
+      busy = false
+    }
   }
 
   async function importBackup(e: Event) {
     const input = e.currentTarget as HTMLInputElement
     const file = input.files?.[0]
     input.value = ''
-    if (!file) return
+    if (!file || busy) return
+    busy = true
     importMessage = null
-    const backup = parseBackup(await file.text())
-    if (!backup) {
-      importMessage = t('settings.importInvalid')
-      return
+    backupError = null
+    try {
+      const backup = parseBackup(await file.text())
+      if (!backup) {
+        backupError = t('settings.importInvalid')
+        return
+      }
+      if (!confirm(t('settings.importConfirm', { n: store.wines.length }))) return
+      const photos = backup.photos.map((p) => ({ id: p.id, blob: base64ToBlob(p.data, p.mediaType) }))
+      await restore(backup, photos)
+      importMessage = t('settings.importDone', { n: backup.wines.length })
+    } catch {
+      backupError = t('settings.importInvalid')
+    } finally {
+      busy = false
     }
-    if (!confirm(t('settings.importConfirm', { n: store.wines.length }))) return
-    const photos = backup.photos.map((p) => ({ id: p.id, blob: base64ToBlob(p.data, p.mediaType) }))
-    await restore(backup, photos)
-    importMessage = t('settings.importDone', { n: backup.wines.length })
   }
 </script>
 
@@ -100,14 +120,16 @@
 {#if backupStale}
   <p class="muted warn"><Icon name="warning" size={18} />{t('settings.backupHint')}</p>
 {/if}
-<div class="row">
-  <button onclick={exportBackup}>{t('settings.export')}</button>
-  <label class="button import">
+<div class="row backup-actions">
+  <button class="tonal" disabled={busy} onclick={exportBackup}>{t('settings.export')}</button>
+  <label class="button">
     {t('settings.import')}
-    <input type="file" accept=".json,application/json" onchange={importBackup} />
+    <input type="file" accept=".json,application/json" disabled={busy} onchange={importBackup} />
   </label>
 </div>
-{#if importMessage}
+{#if backupError}
+  <p class="error" role="alert">{backupError}</p>
+{:else if importMessage}
   <p class="muted">{importMessage}</p>
 {/if}
 
@@ -118,7 +140,8 @@
 <Diagnostics />
 
 <style>
-  .row {
+  .backup-actions {
+    flex-wrap: wrap;
     margin-top: 0.5rem;
   }
 

@@ -14,8 +14,12 @@
   })
 
   async function copy() {
-    await navigator.clipboard.writeText(formatCalls(calls))
-    copied = true
+    try {
+      await navigator.clipboard.writeText(formatCalls(calls))
+      copied = true
+    } catch {
+      copied = false
+    }
   }
 
   function clear() {
@@ -37,7 +41,7 @@
 {#if calls.length === 0}
   <p class="muted">{t('diag.empty')}</p>
 {:else}
-  {#each calls as call, i (i)}
+  {#each calls as call (call)}
     <details>
       <summary>
         {t(`diag.task.${call.task}`)} · <span class:fail={call.outcome !== 'ok' && call.outcome !== 'running'}>{call.outcome}</span> · {elapsed(call)}

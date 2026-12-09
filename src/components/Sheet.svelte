@@ -8,11 +8,11 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />
 
-<button class="backdrop" aria-label={t('rack.close')} onclick={onclose}></button>
-<div class="sheet" role="dialog" aria-label={title}>
+<div class="backdrop" role="presentation" onclick={onclose}></div>
+<div class="sheet" role="dialog" aria-modal="true" aria-label={title}>
   <header class="row">
     <h2>{title}</h2>
-    <button class="icon close" aria-label={t('rack.close')} onclick={onclose}><Icon name="close" size={24} /></button>
+    <button class="icon" aria-label={t('rack.close')} onclick={onclose}><Icon name="close" size={24} /></button>
   </header>
   {@render children()}
 </div>
@@ -71,10 +71,6 @@
 
   header h2 {
     flex: 1;
-    margin: 0;
-  }
-
-  header h2 {
-    margin-left: 0.25rem;
+    margin: 0 0 0 0.25rem;
   }
 </style>
