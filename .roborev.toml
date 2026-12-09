@@ -6,9 +6,10 @@ exclude_patterns = ["package-lock.json"]
 review_guidelines = """
 wine-track is a local-first PWA (Svelte 5 runes, TypeScript, Vite, IndexedDB). Flag:
 - Data loss: IndexedDB schema or backup format changes without a migration and a test.
-- Any network call other than api.anthropic.com label/wine lookups. Allowed exceptions: the app fetching the
-  LWIN wine names data (lwin/meta.json, lwin/lwin-wines.tsv.gz) from its own origin, and scripts/build-lwin.mjs
-  downloading the LWIN workbook from Amazon S3 at build time.
+- Any network call other than api.anthropic.com label/wine lookups. Allowed exceptions: the app fetching its own
+  origin's HTML shell (`import.meta.env.BASE_URL`) to check for new builds, fetching the LWIN wine names data
+  (lwin/meta.json, lwin/lwin-wines.tsv.gz) from its own origin, and scripts/build-lwin.mjs downloading the LWIN
+  workbook from Amazon S3 at build time.
 - UI strings not going through t(), or a message key missing from en, fr or de.
 - Logic in components that belongs in a tested pure module under src/lib.
 - Over-engineering: abstractions with one caller, defensive code for impossible states.
