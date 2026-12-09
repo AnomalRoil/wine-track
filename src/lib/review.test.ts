@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, type WineDraft } from './extract'
-import { acceptPending, active, edit, formatValue, merge, pendingCount, resolve, setStatus, suggestions, type Suggestion } from './review'
+import { acceptPending, active, applySuggestions, edit, formatValue, merge, pendingCount, resolve, setStatus, suggestions, type Suggestion } from './review'
 
 const draft: WineDraft = { ...emptyDraft(), name: 'Les Clos', producer: 'Dauvissat', region: 'Chablis' }
 
@@ -149,8 +149,21 @@ describe('edit grape provenance', () => {
   })
 })
 
+describe('applySuggestions', () => {
+  it('returns the draft itself when empty and applies fields with grapeShares otherwise', () => {
+    expect(applySuggestions(draft, [])).toBe(draft)
+    const applied = applySuggestions(draft, [
+      pending({ field: 'grapes', value: ['Merlot', 'Malbec'], grapeShares: { Merlot: 70 } }),
+      country,
+    ])
+    expect(applied).toEqual({ ...draft, grapes: ['Merlot', 'Malbec'], grapeShares: { Merlot: 70 }, country: 'France' })
+  })
+})
+
 describe('formatValue', () => {
   it('joins grapes', () => expect(formatValue(pending({ field: 'grapes', value: ['Merlot', 'Malbec'] }))).toBe('Merlot, Malbec'))
+  it('omits implicit 100% for a single grape without share', () =>
+    expect(formatValue(pending({ field: 'grapes', value: ['Chardonnay'] }))).toBe('Chardonnay'))
   it('shows grape shares', () =>
     expect(formatValue(pending({ field: 'grapes', value: ['Merlot', 'Malbec'], grapeShares: { Merlot: 87.5 } }))).toBe('Merlot 87.5%, Malbec'))
   it('shows a missing code as empty', () => expect(formatValue(pending({ field: 'lwin', value: null }))).toBe(''))

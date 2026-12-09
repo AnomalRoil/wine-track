@@ -1,3 +1,4 @@
+import { byLabel } from './csvExport'
 import type { en } from './messages/io'
 import { placeLine } from './place'
 import { averageBuyPrices, computeStock } from './stock'
@@ -14,10 +15,10 @@ export interface InventoryLine {
 
 export interface Totals {
   bottles: number
-  /** Sum over bottles with a known purchase price. */
-  purchase: number
-  /** Sum over bottles with an estimated value. */
-  value: number
+  /** Sum over bottles with a known purchase price, or null when no bottle has one. */
+  purchase: number | null
+  /** Sum over bottles with an estimated value, or null when no bottle has one. */
+  value: number | null
 }
 
 export interface InventoryCellar extends Totals {
@@ -33,20 +34,18 @@ export interface Inventory extends Totals {
 
 function add(t: Totals, line: InventoryLine) {
   t.bottles += line.quantity
-  t.purchase += (line.purchase ?? 0) * line.quantity
-  t.value += (line.value ?? 0) * line.quantity
+  if (line.purchase !== null) t.purchase = (t.purchase ?? 0) + line.purchase * line.quantity
+  if (line.value !== null) t.value = (t.value ?? 0) + line.value * line.quantity
 }
 
 /** Bottles in stock per cellar, in cellar order, with their prices and totals. */
 export function buildInventory(wines: Wine[], movements: Movement[], cellars: Cellar[]): Inventory {
   const stock = computeStock(movements)
   const prices = averageBuyPrices(movements)
-  const sorted = [...wines].sort(
-    (a, b) => a.producer.localeCompare(b.producer) || a.name.localeCompare(b.name) || (a.vintage ?? 0) - (b.vintage ?? 0),
-  )
-  const inv: Inventory = { cellars: [], unpriced: [], bottles: 0, purchase: 0, value: 0 }
+  const sorted = [...wines].sort(byLabel)
+  const inv: Inventory = { cellars: [], unpriced: [], bottles: 0, purchase: null, value: null }
   for (const cellar of [...cellars].sort((a, b) => a.position - b.position)) {
-    const group: InventoryCellar = { cellarId: cellar.id, lines: [], bottles: 0, purchase: 0, value: 0 }
+    const group: InventoryCellar = { cellarId: cellar.id, lines: [], bottles: 0, purchase: null, value: null }
     for (const wine of sorted) {
       const quantity = stock.get(wine.id)?.get(cellar.id) ?? 0
       if (quantity <= 0) continue

@@ -47,6 +47,12 @@ describe('formatGrapes', () => {
     { name: 'no grapes', grapes: [], shares: {}, want: '' },
   ]
   for (const c of cases) it(c.name, () => expect(formatGrapes(c.grapes, c.shares)).toBe(c.want))
+
+  it('omits implicit 100% for a single grape when implicitSingle is false', () => {
+    expect(formatGrapes(['Chardonnay'], {}, false)).toBe('Chardonnay')
+    expect(formatGrapes(['Chardonnay'], { Chardonnay: 100 }, false)).toBe('Chardonnay 100%')
+    expect(formatGrapes(blend, { Merlot: 60 }, false)).toBe('Merlot 60%, Cabernet Franc')
+  })
 })
 
 describe('shareLabel', () => {

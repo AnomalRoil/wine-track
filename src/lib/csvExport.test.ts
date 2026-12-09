@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_YEAR } from './aging'
 import { parseCsv } from './csv'
-import { exportCsv, templateCsv } from './csvExport'
+import { byLabel, exportCsv, templateCsv } from './csvExport'
 import { parseImport, planImport } from './csvImport'
 import { makeMovement as mv, makeWine } from './testing'
 
@@ -98,5 +98,17 @@ it('reimports drinking windows whose years are out of order', () => {
 describe('templateCsv', () => {
   it('holds the header only', () => {
     expect(cellsOf(templateCsv())).toEqual([HEADER])
+  })
+})
+
+describe('byLabel', () => {
+  it('orders wines by producer, name and vintage', () => {
+    const list = [
+      makeWine({ id: '1', producer: 'Zed', name: 'A', vintage: 2020 }),
+      makeWine({ id: '2', producer: 'Abel', name: 'B', vintage: 2019 }),
+      makeWine({ id: '3', producer: 'Abel', name: 'A', vintage: 2021 }),
+      makeWine({ id: '4', producer: 'Abel', name: 'A', vintage: null }),
+    ]
+    expect([...list].sort(byLabel).map((w) => w.id)).toEqual(['4', '3', '2', '1'])
   })
 })

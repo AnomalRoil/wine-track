@@ -14,9 +14,13 @@ const db = await import('./db')
 
 /** Answers "load" with the rows stored, as the real worker would parse them; crashes when told to. */
 let crash = false
+let workersSpawned = 0
 class FakeWorker {
   onmessage: ((e: { data: unknown }) => void) | null = null
   onerror: ((e: { message: string }) => void) | null = null
+  constructor() {
+    workersSpawned++
+  }
   postMessage({ id }: { id: number }) {
     setTimeout(async () => {
       if (crash) return this.onerror?.({ message: 'failed to load' })
@@ -35,6 +39,7 @@ const serve = (body: BodyInit | null, status = 200) => vi.stubGlobal('fetch', vi
 beforeEach(() => {
   stored = undefined
   crash = false
+  workersSpawned = 0
   Object.assign(lwin, { installed: null, remote: meta('2026-02-01'), busy: false, failed: false })
   vi.clearAllMocks()
 })
@@ -98,11 +103,42 @@ describe('downloadLwin', () => {
 })
 
 describe('removeLwin', () => {
-  it('starts a new worker after one failed', async () => {
+  it('does not spawn a worker when none is running', async () => {
+    await removeLwin()
+    expect(db.deleteLwin).toHaveBeenCalledTimes(1)
+    expect(workersSpawned).toBe(0)
+    expect(lwin.busy).toBe(false)
+  })
+
+  it('skips removal while busy', async () => {
+    lwin.busy = true
+    await removeLwin()
+    expect(db.deleteLwin).not.toHaveBeenCalled()
+  })
+
+  it('reloads a running worker and recovers after one fails', async () => {
+    serve(gzipSync(tsv))
+    await downloadLwin()
+    expect(workersSpawned).toBe(1)
+
     crash = true
     await expect(removeLwin()).rejects.toThrow('failed to load')
+    expect(lwin.busy).toBe(false)
+    expect(lwin.installed).toBeNull()
+
     crash = false
+    await downloadLwin()
+    expect(workersSpawned).toBe(2)
     await expect(removeLwin()).resolves.toBeUndefined()
+    expect(lwin.installed).toBeNull()
+  })
+})
+
+describe('matchLwin', () => {
+  it('short-circuits on an empty drafts list', async () => {
+    await expect(matchLwin([], 5)).resolves.toEqual([])
+    expect(db.getLwin).not.toHaveBeenCalled()
+    expect(workersSpawned).toBe(0)
   })
 })
 

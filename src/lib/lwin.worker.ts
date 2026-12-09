@@ -1,6 +1,6 @@
 // Holds the parsed wine names database off the main thread and answers lookups.
 import { readLwin } from './db'
-import type { WineDraft } from './extract'
+import type { WineDraft } from './draft'
 import { findCodes, match, parseLwin, search, type LwinIndex, type LwinWine, type Scored } from './lwin'
 
 export type LwinRequest =
@@ -22,8 +22,9 @@ async function load(): Promise<LwinIndex | null> {
 async function answer(request: LwinRequest): Promise<LwinResult[LwinRequest['kind']]> {
   if (request.kind === 'load' || !index) index = load()
   // A failed load is retried on the next request.
-  const current = await index.catch((err) => {
-    index = null
+  const loading = index
+  const current = await loading.catch((err) => {
+    if (index === loading) index = null
     throw err
   })
   switch (request.kind) {

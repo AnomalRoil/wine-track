@@ -1,7 +1,8 @@
 import { mergeAging, NO_AGING, webUrl, WINDOW_KEYS } from './aging'
-import { changedFields, foundAging, readGrapeLookup, type DetailsLookup, type WineDraft } from './extract'
+import { changedFields, identity, type WineDraft } from './draft'
+import { foundAging, readGrapeLookup, type DetailsLookup } from './extract'
 import { cleanShares, sameShares } from './grapes'
-import { REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
+import { applySuggestions, REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
 import type { Aging, Wine } from './types'
 
 /** A market value per bottle a lookup found, in the currency it was asked in. */
@@ -27,8 +28,6 @@ export function readValue(lookup: DetailsLookup['value'], currency: string): Val
   return { amount: Math.round(perBottle * 100) / 100, confidence, sourceUrl: webUrl(lookup.sourceUrl) }
 }
 
-const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-
 /** The drinking window and value per bottle a wine's editor holds beside its WineDraft. */
 export type Extras = Aging & Pick<Wine, 'value'>
 
@@ -52,22 +51,28 @@ export function changedExtras(extras: Extras, opened: Extras): Partial<Extras> {
   return changed
 }
 
+function agingChanges(current: Aging, found: Aging): (keyof Aging)[] {
+  return Object.keys(changedFields(mergeAging(current, found), current)) as (keyof Aging)[]
+}
+
 /** The suggestions, drinking window and value a details lookup answers for `draft`. */
 export function readDetails(draft: WineDraft, data: DetailsLookup, currency: string): DetailsFound {
   const completed = { ...draft }
   const grapes = readGrapeLookup(data.grapes)
   // A typical blend only fills an empty list: it never contradicts grapes the user entered.
   const typical = data.grapes.confidence === 'typical-blend'
-  if (data.grapes.confidence !== 'unknown' && grapes.grapes.length > 0 && !(typical && draft.grapes.length > 0)) {
+  if (grapes.grapes.length > 0 && !(typical && draft.grapes.length > 0)) {
     completed.grapes = grapes.grapes
     // A share the source does not state keeps the one the user entered, whatever the spelling found.
-    const entered = Object.entries(draft.grapeShares).flatMap(([name, share]) => grapes.grapes.filter((g) => sameText(g, name)).map((g) => [g, share]))
+    const entered = Object.entries(draft.grapeShares).flatMap(([name, share]) =>
+      grapes.grapes.filter((g) => identity(g) === identity(name)).map((g) => [g, share]),
+    )
     completed.grapeShares = cleanShares(grapes.grapes, { ...Object.fromEntries(entered), ...grapes.grapeShares })
   }
   const region = data.region?.trim() || draft.region
   const appellation = data.appellation?.trim() ?? ''
   completed.region = region
-  if (appellation && !sameText(appellation, region)) completed.appellation = appellation
+  if (appellation && identity(appellation) !== identity(region)) completed.appellation = appellation
   completed.country = data.country?.trim() || draft.country
   if (data.color !== 'unknown') completed.color = data.color
   const about = { grapeShares: completed.grapeShares, sourceUrl: grapes.sourceUrl, typical }
@@ -79,7 +84,7 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   // The taste profile is left to the drinking-window lookup, whose editor shows it.
   const found = foundAging({ ...data.aging, profile: null })
   // A window with no advice counts as none, so a retry keeps the one already accepted.
-  const aging = found && changesAging(NO_AGING, found) ? found : null
+  const aging = found && agingChanges(NO_AGING, found).length > 0 ? found : null
   const value = readValue(data.value, currency)
   return { suggestions: list, aging, value }
 }
@@ -109,37 +114,27 @@ export function reviewRows(draft: WineDraft, current: Extras, found: DetailsFoun
   const rows: ReviewRow[] = REVIEW_FIELDS.flatMap((field) =>
     proposed.filter((s) => s.field === field).map((s) => ({ kind: 'field' as const, suggestion: s, accepted: isEmpty(draft, field) })),
   )
-  if (found.aging && changesAging(current, found.aging))
-    rows.push({ kind: 'aging', found: found.aging, accepted: !overwritesAging(current, found.aging) })
+  if (found.aging) {
+    const changes = agingChanges(current, found.aging)
+    if (changes.length > 0) rows.push({ kind: 'aging', found: found.aging, accepted: changes.every((k) => current[k] === null) })
+  }
   if (found.value && found.value.amount !== current.value) rows.push({ kind: 'value', found: found.value, accepted: current.value === null })
   return rows
 }
 
 /** The draft and extras with the accepted `rows` written in, the window merged as the aging lookup merges. */
 export function applyRows(draft: WineDraft, extras: Extras, rows: readonly ReviewRow[]): { draft: WineDraft; extras: Extras } {
-  const next = { ...draft }
+  const accepted = rows.filter((r) => r.accepted)
+  const next = applySuggestions(
+    draft,
+    accepted.filter((r) => r.kind === 'field').map((r) => r.suggestion),
+  )
   let nextExtras = { ...extras }
-  for (const row of rows) {
-    if (!row.accepted) continue
+  for (const row of accepted) {
     if (row.kind === 'aging') nextExtras = { ...nextExtras, ...mergeAging(nextExtras, row.found) }
     else if (row.kind === 'value') nextExtras.value = row.found.amount
-    else {
-      const s = row.suggestion
-      Object.assign(next, { [s.field]: s.value })
-      if (s.field === 'grapes') next.grapeShares = s.grapeShares ?? {}
-    }
   }
   return { draft: next, extras: nextExtras }
-}
-
-function overwritesAging(current: Aging, found: Aging): boolean {
-  const merged = mergeAging(current, found)
-  return (Object.keys(NO_AGING) as (keyof Aging)[]).some((k) => current[k] !== null && JSON.stringify(merged[k]) !== JSON.stringify(current[k]))
-}
-
-function changesAging(saved: Aging, found: Aging): boolean {
-  const merged = mergeAging(saved, found)
-  return (Object.keys(NO_AGING) as (keyof Aging)[]).some((k) => JSON.stringify(merged[k]) !== JSON.stringify(saved[k]))
 }
 
 /** The patch recording `value` as a wine's value on `date`, one history point per day; empty when unchanged. */
