@@ -141,7 +141,7 @@ describe('lookupAging', () => {
       .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [first] })
       .mockReturnValueOnce({ stop_reason: 'pause_turn', content: [second] })
       .mockReturnValueOnce(answered(answer))
-    expect(await lookupAging(auth, 'claude-opus-5', draft)).toEqual({ ok: true, data: answer })
+    expect(await lookupAging(auth, 'claude-opus-5-5', draft)).toEqual({ ok: true, data: answer })
     expect(sent()[2].messages).toEqual([{ role: 'user', content: agingPrompt(draft) }, { role: 'assistant', content: [first, second] }])
   })
 
