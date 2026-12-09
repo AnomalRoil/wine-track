@@ -20,6 +20,7 @@
 
   let photoUrl = $state<string | null>(null)
   const phase = $derived(phaseOf(wine, thisYear()))
+  const sub = $derived([wine.name ? wine.producer : '', wine.vintage].filter(Boolean).join(' · '))
 
   // Photos saved before thumbnails existed get one generated and stored here.
   async function thumbOf(photo: Photo, since: number): Promise<Blob> {
@@ -33,14 +34,25 @@
     const id = wine.photoId
     photoUrl = null
     if (!id) return
+    let cancelled = false
     let revoked: string | null = null
     const since = storeGeneration()
-    getPhoto(id).then(async (photo) => {
-      if (!photo) return
-      revoked = URL.createObjectURL(await thumbOf(photo, since))
-      photoUrl = revoked
-    })
+    getPhoto(id)
+      .then(async (photo) => {
+        if (!photo || cancelled) return
+        const thumb = await thumbOf(photo, since)
+        if (cancelled) return
+        const url = URL.createObjectURL(thumb)
+        if (cancelled) {
+          URL.revokeObjectURL(url)
+          return
+        }
+        revoked = url
+        photoUrl = url
+      })
+      .catch(() => {})
     return () => {
+      cancelled = true
       if (revoked) URL.revokeObjectURL(revoked)
     }
   })
@@ -56,9 +68,7 @@
   </span>
   <span class="info">
     <span class="name">{wine.name || wine.producer}</span>
-    <span class="sub">
-      {wine.producer}{wine.producer && wine.vintage ? ' · ' : ''}{wine.vintage ?? ''}
-    </span>
+    {#if sub}<span class="sub">{sub}</span>{/if}
     {#if phase || rating !== null || wine.wished}
       <span class="meta">
         {#if phase}<PhaseBadge {phase} />{/if}

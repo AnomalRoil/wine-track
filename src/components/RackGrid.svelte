@@ -37,9 +37,13 @@
   // Row 0 comes first in the DOM, so focus order matches slot order; the grid draws it at the bottom.
   const rows = $derived(Array.from({ length: rack.rows }, (_, i) => i))
   const columns = $derived(Array.from({ length: rack.columns }, (_, i) => i))
-  const filled = $derived([...placements.values()].filter((p) => p.rackId === rack.id).length)
-
-  const layerMatches = $derived(highlight ? matchesPerLayer(rack, [...placements.values()], highlight) : null)
+  const rackPlacements = $derived.by(() => {
+    const list: Placement[] = []
+    for (const p of placements.values()) if (p.rackId === rack.id) list.push(p)
+    return list
+  })
+  const filled = $derived(rackPlacements.length)
+  const layerMatches = $derived(highlight ? matchesPerLayer(rack, rackPlacements, highlight) : null)
 
   function cell(row: number, column: number) {
     const slot = { rackId: rack.id, layer, row, column }
@@ -62,7 +66,7 @@
   {#if rack.depth > 1}
     <div class="chips">
       {#each [0, 1] as l (l)}
-        <button class="chip" class:active={layer === l} onclick={() => onlayer(l)}>
+        <button class="chip" class:active={layer === l} aria-pressed={layer === l} onclick={() => onlayer(l)}>
           {l === 0 ? t('rack.front') : t('rack.back')}{#if layerMatches?.[l]}<span class="badge">{layerMatches[l]}</span>{/if}
         </button>
       {/each}

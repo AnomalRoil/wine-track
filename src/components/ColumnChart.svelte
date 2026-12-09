@@ -1,5 +1,6 @@
 <script lang="ts">
   import { barPath, labelStride, niceMax, type Series } from '../lib/chart'
+  import ChartFrame from './ChartFrame.svelte'
 
   let {
     labels,
@@ -23,83 +24,75 @@
   const shown = $derived(selected !== null && selected < labels.length ? selected : null)
 
   const max = $derived(niceMax(Math.max(0, ...series.flatMap((s) => s.values))))
-  const slot = $derived((W - LEFT) / labels.length)
+  const slot = $derived(labels.length > 0 ? (W - LEFT) / labels.length : 0)
   const gap = 2
-  const barWidth = $derived(Math.max(2, (slot * 0.75 - gap * (series.length - 1)) / series.length))
+  const seriesCount = $derived(Math.max(1, series.length))
+  const barWidth = $derived(Math.max(2, (slot * 0.75 - gap * (seriesCount - 1)) / seriesCount))
   const stride = $derived(labelStride(labels.length, 12))
 
   function y(v: number): number {
     return BOTTOM - (v / max) * (BOTTOM - TOP)
   }
+
+  function toggle(i: number) {
+    selected = selected === i ? null : i
+  }
+
+  function onBarKeydown(e: KeyboardEvent, i: number) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      toggle(i)
+    }
+  }
 </script>
 
-<svg viewBox="0 0 {W} {H}" role="img" aria-label={series.map((s) => s.label).join(', ')}>
-  <line class="grid" x1={LEFT} x2={W} y1={TOP} y2={TOP} />
-  <line class="axis" x1={LEFT} x2={W} y1={BOTTOM} y2={BOTTOM} />
-  <text class="tick" x={LEFT - 4} y={TOP + 3} text-anchor="end">{max}</text>
-  <text class="tick" x={LEFT - 4} y={BOTTOM} text-anchor="end">0</text>
-  {#each labels as label, i (i)}
-    {@const x0 = LEFT + i * slot + (slot - (barWidth * series.length + gap * (series.length - 1))) / 2}
-    {#if selected === i}
-      <rect class="highlight" x={LEFT + i * slot} y={TOP} width={slot} height={BOTTOM - TOP} />
-    {/if}
-    {#each series as s, j (s.label)}
-      <path d={barPath(x0 + j * (barWidth + gap), barWidth, BOTTOM - y(s.values[i]), BOTTOM)} fill={s.color} />
+{#if labels.length > 0}
+  <ChartFrame
+    width={W}
+    height={H}
+    top={TOP}
+    bottom={BOTTOM}
+    left={LEFT}
+    {series}
+    title={shown !== null ? titles[shown] : null}
+    {shown}
+    swatch="bar"
+    showSwatches={series.length > 1}
+    maxLabel={String(max)}
+    zeroLabel="0"
+  >
+    {#each labels as label, i (i)}
+      {@const x0 = LEFT + i * slot + (slot - (barWidth * seriesCount + gap * (seriesCount - 1))) / 2}
+      {#if shown === i}
+        <rect class="highlight" x={LEFT + i * slot} y={TOP} width={slot} height={BOTTOM - TOP} />
+      {/if}
+      {#each series as s, j (s.label)}
+        <path d={barPath(x0 + j * (barWidth + gap), barWidth, BOTTOM - y(s.values[i]), BOTTOM)} fill={s.color} />
+      {/each}
+      {#if i % stride === 0}
+        <text class="tick" x={LEFT + (i + 0.5) * slot} y={H - 4} text-anchor="middle">{label}</text>
+      {/if}
+      <rect
+        class="hit"
+        role="button"
+        tabindex="0"
+        aria-pressed={shown === i}
+        aria-label={titles[i]}
+        x={LEFT + i * slot}
+        y={0}
+        width={slot}
+        height={H}
+        rx="2"
+        onclick={() => toggle(i)}
+        onkeydown={(e) => onBarKeydown(e, i)}
+      >
+        <title>{titles[i]}: {series.map((s) => `${s.label} ${s.values[i]}`).join(', ')}</title>
+      </rect>
     {/each}
-    {#if i % stride === 0}
-      <text class="tick" x={LEFT + (i + 0.5) * slot} y={H - 4} text-anchor="middle">{label}</text>
-    {/if}
-    <rect
-      class="hit"
-      role="button"
-      tabindex="0"
-      aria-label={titles[i]}
-      x={LEFT + i * slot}
-      y={0}
-      width={slot}
-      height={H}
-      onclick={() => (selected = selected === i ? null : i)}
-      onkeydown={(e) => e.key === 'Enter' && (selected = selected === i ? null : i)}
-    >
-      <title>{titles[i]}: {series.map((s) => `${s.label} ${s.values[i]}`).join(', ')}</title>
-    </rect>
-  {/each}
-</svg>
-
-<div class="legend muted">
-  {#if shown !== null}
-    <strong>{titles[shown]}</strong>
-  {/if}
-  {#each series as s (s.label)}
-    <span class="key">
-      {#if series.length > 1}<span class="swatch" style:background={s.color}></span>{/if}
-      {s.label}{#if shown !== null}&nbsp;<strong>{s.values[shown]}</strong>{/if}
-    </span>
-  {/each}
-</div>
+  </ChartFrame>
+{/if}
 
 <style>
-  svg {
-    width: 100%;
-    height: auto;
-    display: block;
-    overflow: visible;
-  }
-
-  .grid {
-    stroke: var(--outline-variant);
-    stroke-dasharray: 2 3;
-  }
-
-  .axis {
-    stroke: var(--outline-variant);
-  }
-
-  .tick {
-    font-size: 9px;
-    fill: var(--on-surface-variant);
-  }
-
   .highlight {
     fill: var(--outline-variant);
     opacity: 0.5;
@@ -111,24 +104,8 @@
     outline: none;
   }
 
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 0.9rem;
-    align-items: center;
-    margin-top: 0.25rem;
-    min-height: 1.4rem;
-  }
-
-  .key {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-  }
-
-  .swatch {
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
+  .hit:focus-visible {
+    stroke: var(--primary);
+    stroke-width: 1.5;
   }
 </style>

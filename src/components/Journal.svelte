@@ -33,10 +33,12 @@
   }
 </script>
 
-<input type="search" placeholder={t('journal.search')} bind:value={search} />
+<input type="search" placeholder={t('journal.search')} aria-label={t('journal.search')} bind:value={search} />
 
-{#if entries.length === 0}
+{#if store.movements.length === 0 && store.tastings.length === 0}
   <p class="muted center">{t('journal.empty')}</p>
+{:else if entries.length === 0}
+  <p class="muted center">{t('list.noMatch')}</p>
 {:else}
   {#each entries as e (e.type === 'movement' ? e.movement.id : e.tasting.id)}
     <button class="card entry" disabled={!e.wine} onclick={() => e.wine && onopen(e.wine)}>
@@ -70,7 +72,9 @@
   }
 
   .icon {
-    font-size: 1.4rem;
+    display: flex;
+    flex-shrink: 0;
+    color: var(--on-surface-variant);
   }
 
   .body {

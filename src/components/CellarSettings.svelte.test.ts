@@ -42,3 +42,15 @@ it('asks where bottles go when they arrive while an empty cellar waits for delet
   expect(db.deleteCellar).not.toHaveBeenCalled()
   expect(alert).not.toHaveBeenCalled()
 })
+
+it('expands and collapses the storage checklist card with advice', async () => {
+  store.cellars[0].storage = { temperature: 'warm' }
+  render(CellarSettings)
+  const trigger = screen.getAllByRole('button', { name: /Storage/ })[0]
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.click(trigger)
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByText(/Move the bottles somewhere cooler/)).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+})

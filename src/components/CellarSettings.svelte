@@ -2,11 +2,9 @@
   import { t } from '../lib/i18n.svelte'
   import { cellarName } from '../lib/labels'
   import { cellarBottles } from '../lib/stock'
-  import { assessStorage } from '../lib/storage'
   import { addCellar, currentStock, patchCellar, removeCellar, sortedCellars, store, swapCellars } from '../lib/store.svelte'
   import type { Cellar } from '../lib/types'
-  import StorageBadge from './StorageBadge.svelte'
-  import StorageChecklist from './StorageChecklist.svelte'
+  import StorageCard from './StorageCard.svelte'
   import Icon from './Icon.svelte'
 
   let newName = $state('')
@@ -75,20 +73,7 @@
     <button class="link" onclick={() => rename(cellar)}>{t('cellar.rename')}</button>
     <button class="link danger" onclick={() => startDelete(cellar)}>{t('cellar.delete')}</button>
   </div>
-  <button
-    class="link storage"
-    aria-expanded={checking === cellar.id}
-    onclick={() => (checking = checking === cellar.id ? null : cellar.id)}
-  >
-    {t('storage.check')}
-    <StorageBadge score={assessStorage(cellar.storage).score} />
-  </button>
-  {#if checking === cellar.id}
-    <div class="card">
-      <StorageChecklist {cellar} />
-      <button class="primary done" onclick={() => (checking = null)}>{t('storage.done')}</button>
-    </div>
-  {/if}
+  <StorageCard {cellar} compact open={checking === cellar.id} ontoggle={() => (checking = checking === cellar.id ? null : cellar.id)} />
 {/each}
 
 {#if deleting}
@@ -122,18 +107,6 @@
 
   .cellar {
     padding: 0.2rem 0;
-  }
-
-  .storage {
-    display: flex;
-    gap: 0.4rem;
-    align-items: center;
-    padding: 0 0 0.4rem;
-    font-size: 0.85rem;
-  }
-
-  .done {
-    margin-top: 0.5rem;
   }
 
   .add {
