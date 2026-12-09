@@ -14,18 +14,19 @@
     sheet = $bindable(),
     pending = $bindable(),
     processing = $bindable(0),
+    photoFailed = $bindable(false),
     color,
   }: {
     sheet: TastingSheet
     pending: Record<string, Photo>
     /** Photos still being resized; saving now would drop them. */
     processing?: number
+    photoFailed?: boolean
     color: WineColor
   } = $props()
 
   const id = $props.id()
   let peopleInput: ChipInput | undefined = $state()
-  let photoFailed = $state(false)
   let mounted = true
   $effect(() => () => {
     mounted = false

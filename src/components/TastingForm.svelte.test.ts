@@ -139,3 +139,21 @@ it('retains a photo still processing when the detailed sheet is collapsed', asyn
   expect(addedPhotos?.[0]).toMatchObject({ blob: processed, thumb })
   expect(savedTasting?.sheet?.photoIds).toEqual([addedPhotos?.[0].id])
 })
+
+it('shows the photo error even if the detailed sheet was collapsed before processing failed', async () => {
+  let rejectPhoto!: (err: Error) => void
+  vi.mocked(photoLib.processPhoto).mockReturnValueOnce(new Promise((_resolve, reject) => (rejectPhoto = reject)))
+
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone: () => {} })
+  const toggle = screen.getByRole('button', { name: /Detailed tasting sheet/ })
+  await fireEvent.click(toggle)
+
+  const input = screen.getByText('Choose from gallery').querySelector('input[type="file"]') as HTMLInputElement
+  await fireEvent.change(input, { target: { files: [new File(['bad'], 'corrupt.jpg', { type: 'image/jpeg' })] } })
+  await fireEvent.click(toggle)
+
+  rejectPhoto(new Error('decode failed'))
+  expect(await screen.findByText('The photo could not be read. Try another one.')).toBeTruthy()
+  await fireEvent.click(toggle)
+  expect(screen.getByText('The photo could not be read. Try another one.')).toBeTruthy()
+})

@@ -26,6 +26,7 @@
   let detailed = $state(initial?.sheet !== undefined)
   let pending = $state<Record<string, Photo>>({})
   let processing = $state(0)
+  let photoFailed = $state(false)
   let saving = $state(false)
   // Bumped when the form closes, so a write still pending then does not close the next form.
   let session = 0
@@ -84,9 +85,10 @@
     <button type="button" class="link" aria-expanded={detailed} onclick={() => (detailed = !detailed)}>
       {detailed ? '−' : '+'} {t('tasting.sheet')}
     </button>
+    {#if !detailed && photoFailed}<p class="error">{t('tasting.photoFailed')}</p>{/if}
     {#if detailed || processing > 0}
       <div hidden={!detailed}>
-        <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing {color} />
+        <TastingSheetForm bind:this={sheetForm} bind:sheet bind:pending bind:processing bind:photoFailed {color} />
       </div>
     {/if}
 
