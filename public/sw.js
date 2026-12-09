@@ -14,7 +14,8 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// Navigations: network-first so new deploys are picked up, cached shell offline.
+// Navigations: network-first so new deploys are picked up, cached shell offline. "no-cache" revalidates
+// past the HTTP cache, where Pages keeps index.html for 10 minutes.
 // Same-origin assets: cache-first — Vite filenames are hashed, public files are versioned by query string.
 self.addEventListener('fetch', (event) => {
   const request = event.request
@@ -22,7 +23,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone()
@@ -42,6 +43,8 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url)
   if (url.origin !== location.origin) return
+  // Let non-navigation fetches of the HTML shell (update checks) hit the network instead of the cached shell.
+  if (url.pathname === SHELL || url.pathname === `${SHELL}index.html`) return
   // The wine names database lives in IndexedDB once downloaded; caching it too would double its size and hide updates.
   if (url.pathname.startsWith(`${SHELL}lwin/`)) return
 
