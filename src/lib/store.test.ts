@@ -3,6 +3,7 @@ import { encodeBackup, parseBackup } from './backup'
 import { parseImport } from './csvImport'
 import * as db from './db'
 import { place } from './racks'
+import { recent } from './recent.svelte'
 import { emptySheet } from './tasting'
 import {
   addMovements,
@@ -16,6 +17,7 @@ import {
   placeBottle,
   removeCellar,
   removeMovement,
+  removeRack,
   removeTasting,
   removeWine,
   restore,
@@ -34,6 +36,7 @@ import type { Cellar, Rack } from './types'
 vi.mock('./db', () => ({
   deleteCellar: vi.fn(),
   deleteMovement: vi.fn(),
+  deleteRack: vi.fn(),
   deleteTasting: vi.fn(),
   deleteWine: vi.fn(),
   loadAll: vi.fn(),
@@ -69,7 +72,7 @@ const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, d
 
 beforeEach(() => {
   pending = []
-  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.replaceAll, db.updatePlacements])
+  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.replaceAll, db.updatePlacements])
     vi.mocked(write).mockReset().mockImplementation(deferred)
   vi.mocked(db.loadAll).mockReset()
   Object.assign(store, {
@@ -244,6 +247,88 @@ it('refuses a resize that would drop a bottle placed while it waited', async () 
   expect(store.placements).toHaveLength(1)
 })
 
+it('marks wines as recent when edited, stocked or placed, not when the write is refused', async () => {
+  store.wines = [makeWine({ id: 'a' }), makeWine({ id: 'b' }), makeWine({ id: 'c' }), makeWine({ id: 'd' })]
+  store.racks = [rack]
+  store.movements = [mv({ id: 'm0', wineId: 'c', quantity: 1, cellarId: 'home' })]
+  recent.touches = {}
+
+  const tasks = [
+    patchWine('a', () => ({ name: 'A' })),
+    addMovements([mv({ id: 'm1', wineId: 'b', cellarId: 'home' })]),
+    placeBottle({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'c'),
+    placeBottle({ rackId: 'r', layer: 0, row: 1, column: 0 }, 'd'),
+  ]
+  await release(...tasks)
+
+  expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c'])
+})
+
+it('marks wines as recent when bottles return to the waiting list or are added', async () => {
+  const bottle = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a')
+  store.wines = ['a', 'b', 'c', 'd', 'e'].map((id) => makeWine({ id, name: id, producer: 'Domaine' }))
+  store.cellars = [cellar('home'), cellar('cave', 1)]
+  store.racks = [rack]
+  store.placements = [bottle]
+  store.movements = [
+    mv({ id: 'm0', wineId: 'a', quantity: 1, cellarId: 'home' }),
+    mv({ id: 'm1', wineId: 'b', quantity: 1, cellarId: 'home' }),
+    mv({ id: 'm2', wineId: 'c', quantity: 1, cellarId: 'cave' }),
+  ]
+  recent.touches = {}
+  const parsed = parseImport('name,producer,vintage,quantity,cellar\ne,Domaine,2020,2,home\n', 2026)
+  if (!parsed.ok) throw new Error(parsed.error)
+
+  const tasks = [
+    unplace(bottle),
+    removeMovement('m1'),
+    removeCellar('cave', 'home', 1),
+    addToWine('d', null, null, [mv({ id: 'm3', wineId: 'd', cellarId: 'home' })], storeGeneration()),
+    applyImport(parsed.rows, { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() }),
+  ]
+  await release(...tasks)
+
+  expect(store.movements.filter((m) => m.wineId === 'e')).toHaveLength(1)
+  expect(Object.keys(recent.touches).sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
+})
+
+it('marks wines as recent when a smaller rack drops their bottles', async () => {
+  const kept = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a')
+  const dropped = place({ rackId: 'r', layer: 0, row: 2, column: 0 }, 'b')
+  store.racks = [rack]
+  store.placements = [kept, dropped]
+  recent.touches = {}
+
+  const resize = updateRack({ ...rack, rows: 2 }, [dropped.id])
+  await release(resize)
+
+  expect(await resize).toBe(true)
+  expect(store.placements).toEqual([kept])
+  expect(Object.keys(recent.touches)).toEqual(['b'])
+})
+
+it('marks wines as recent when their rack is deleted', async () => {
+  const other: Rack = { ...rack, id: 'o', position: 1 }
+  store.racks = [rack, other]
+  store.placements = [place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'a'), place({ rackId: 'o', layer: 0, row: 0, column: 0 }, 'b')]
+  recent.touches = {}
+
+  await release(removeRack('r'))
+
+  expect(store.placements.map((p) => p.wineId)).toEqual(['b'])
+  expect(Object.keys(recent.touches)).toEqual(['a'])
+})
+
+it('does not mark wines whose bottles leave the stock with their cellar', async () => {
+  store.cellars = [cellar('home'), cellar('cave', 1)]
+  store.movements = [mv({ id: 'm0', wineId: 'w1', quantity: 1, cellarId: 'cave' })]
+  recent.touches = {}
+
+  await release(removeCellar('cave', null, 1))
+
+  expect(recent.touches).toEqual({})
+})
+
 it('adds to the wines of an import already committed instead of duplicating them', async () => {
   store.wines = []
   const parsed = parseImport('name,producer,quantity,cellar\nClos,Dom,2,Cave\n', 2026)
@@ -329,7 +414,7 @@ it('keeps a wine and its tastings deleted while an edit waited', async () => {
   const tasted = saveTasting({ id: 't', wineId: wine.id, date: '2026-01-01', rating: 4, notes: '' }, { since: storeGeneration() })
   await release(removed, edited, tasted)
 
-  expect([await edited, await tasted]).toEqual([false, false])
+  expect([await edited, await tasted]).toEqual(['stale', false])
   expect(db.putWine).not.toHaveBeenCalled()
   expect(db.putTasting).not.toHaveBeenCalled()
   expect(store.wines).toEqual([])
@@ -560,7 +645,7 @@ it('refuses saves from editors opened during a slow restore', async () => {
   const renamed = patchWine('w1', () => ({ name: 'Stale' }), since)
   await release(edited, renamed)
 
-  expect([await edited, await renamed]).toEqual([false, false])
+  expect([await edited, await renamed]).toEqual([false, 'stale'])
   expect(db.putTasting).not.toHaveBeenCalled()
   expect(db.putWine).not.toHaveBeenCalled()
   expect(store.wines[0].name).toBe('Restored')
@@ -588,4 +673,45 @@ it('gives movements stored before purchase places an empty place', async () => {
 
   expect(store.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
   expect(snapshot.data.movements).toEqual([mv({ id: 'old', quantity: 1, cellarId: 'home' })])
+})
+
+it('replaces a wine photo with an edit in one write', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  const photo = { id: 'new', blob: new Blob() }
+  const saved = patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo, replaces: 'old' })
+  await release(saved)
+
+  expect(await saved).toBe('saved')
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], photo, [], 'old']])
+  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: 'new' })
+})
+
+it('removes a wine photo', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  await release(patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: 'old' }))
+
+  expect(vi.mocked(db.putWine).mock.calls).toEqual([[store.wines[0], null, [], 'old']])
+  expect(store.wines[0].photoId).toBeNull()
+})
+
+it('refuses a photo change once the wine gained another photo', async () => {
+  const added = addToWine('w1', { id: 'dup', blob: new Blob() }, null, [], storeGeneration())
+  const changed = patchWine('w1', () => ({}), storeGeneration(), { photo: null, replaces: null })
+  await release(added, changed)
+
+  expect(await changed).toBe('stale')
+  expect(db.putWine).toHaveBeenCalledTimes(1)
+  expect(store.wines[0].photoId).toBe('dup')
+})
+
+it('keeps the wine and its photo when an edit with a picture fails to write', async () => {
+  store.wines = [makeWine({ photoId: 'old' })]
+  const error = new DOMException('full', 'QuotaExceededError')
+  vi.mocked(db.putWine).mockRejectedValueOnce(error)
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  expect(await patchWine('w1', () => ({ name: 'Renamed' }), storeGeneration(), { photo: { id: 'new', blob: new Blob() }, replaces: 'old' })).toBe('failed')
+  expect(store.wines[0]).toMatchObject({ name: makeWine().name, photoId: 'old' })
+  expect(logged).toHaveBeenCalledWith(expect.any(String), error)
+  logged.mockRestore()
 })

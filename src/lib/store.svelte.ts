@@ -3,7 +3,9 @@ import { defaultCellar, normalizeCellar, normalizeMovement, normalizeWine } from
 import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
 import { today } from './due'
 import { cleanShares } from './grapes'
+import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
+import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
 import { serial } from './serial'
 import { normalizeTasting } from './tasting'
@@ -131,21 +133,40 @@ export function movementsFor(wineId: string): Movement[] {
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
+/** A wine's new label photo, or null to remove it, chosen in an editor that showed `replaces`. */
+export interface PhotoChange {
+  photo: Photo | null
+  /** The wine's photoId as the editor showed it. */
+  replaces: string | null
+}
+
+/** How a wine edit ended: 'stale' when the data changed under the editor, 'failed' when the write did. */
+export type Patched = 'saved' | 'stale' | 'failed'
+
 /**
- * Changes a wine, applying `patch` to the wine as the previous writes left it. False when it
- * is gone, or when a restore ran since `since`, a storeGeneration() read when an editor opened.
+ * Changes a wine, applying `patch` to the wine as the previous writes left it, and `picture`
+ * in the same write, deleting the photo it replaces. Stale when the wine is gone, when a
+ * restore ran since `since`, a storeGeneration() read when an editor opened, or when the
+ * wine's photo is no longer the one `picture` replaces.
  */
-export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation): Promise<boolean> {
+export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation, picture?: PhotoChange): Promise<Patched> {
   return writes(async () => {
-    if (since !== generation) return false
+    if (since !== generation) return 'stale'
     const i = store.wines.findIndex((w) => w.id === id)
-    if (i < 0) return false
-    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])) }
+    if (i < 0) return 'stale'
+    if (picture && store.wines[i].photoId !== picture.replaces) return 'stale'
+    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoId: picture.photo?.id ?? null }) }
     // An edit of the grapes alone must not leave shares of grapes it removed.
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
-    await db.putWine($state.snapshot(wine))
+    try {
+      await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
+    } catch (e) {
+      console.error('Saving the wine failed', e)
+      return 'failed'
+    }
     store.wines[i] = wine
-    return true
+    touchWines(id)
+    return 'saved'
   })
 }
 
@@ -153,10 +174,8 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
  * Sets a wine's current value, recording it in the history once per `date`. Compares against
  * the value the previous writes left, so a correction queued behind an edit still lands.
  */
-export function setWineValue(id: string, value: number | null, date: string): Promise<boolean> {
-  return patchWine(id, (w) =>
-    value === w.value ? {} : { value, valueHistory: [...w.valueHistory.filter((p) => p.date !== date), { date, value }] },
-  )
+export function setWineValue(id: string, value: number | null, date: string): Promise<Patched> {
+  return patchWine(id, (w) => valuePatch(w, value, date))
 }
 
 /**
@@ -206,6 +225,7 @@ export function addToWine(id: string, photo: Photo | null, lwin: string | null, 
     }
     store.wines[i] = wine
     store.movements.push(...movements)
+    touchWines(id)
     return wine
   })
 }
@@ -285,6 +305,7 @@ async function recordMovements(movements: Movement[], freed: string[], placed: P
   if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
   await db.putMovements(movements, freed, placed)
   store.movements.push(...movements)
+  touchWines(...movements.map((m) => m.wineId))
   const gone = new Set([...freed, ...placed.map((p) => p.id)])
   if (gone.size > 0) store.placements = [...store.placements.filter((p) => !gone.has(p.id)), ...placed]
   await freeStalePlacements()
@@ -317,6 +338,7 @@ export function placeBottle(slot: Slot, wineId: string): Promise<boolean> {
   return writes(async () => {
     if (!canPlace(slot, wineId, store.racks, store.placements, stock)) return false
     await commitPlacements([place(slot, wineId)], [])
+    touchWines(wineId)
     return true
   })
 }
@@ -337,6 +359,7 @@ export function unplace(placement: Placement): Promise<boolean> {
   return writes(async () => {
     if (!holds(store.placements, placement)) return false
     await commitPlacements([], [placement.id])
+    touchWines(placement.wineId)
     return true
   })
 }
@@ -366,6 +389,7 @@ export function removeMovement(id: string, chosen: string[] = []): Promise<'remo
     if (!freed) return 'stale'
     await db.deleteMovement(id, freed)
     store.movements = store.movements.filter((x) => x.id !== id)
+    touchWines(m.wineId)
     if (freed.length > 0) store.placements = store.placements.filter((p) => !freed.includes(p.id))
     await freeStalePlacements()
     return 'removed'
@@ -413,6 +437,7 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
     const emptying = emptyCellar(stock, id, targetId, today(), () => crypto.randomUUID())
     await db.deleteCellar(id, emptying)
     store.movements.push(...emptying)
+    if (targetId) touchWines(...emptying.map((m) => m.wineId))
     store.cellars = store.cellars.filter((c) => c.id !== id)
     const rackIds = new Set(store.racks.filter((r) => r.cellarId === id).map((r) => r.id))
     store.racks = store.racks.filter((r) => !rackIds.has(r.id))
@@ -423,14 +448,17 @@ export function removeCellar(id: string, targetId: string | null, bottles: numbe
 
 /** Saves racks and empties the slots they no longer hold. */
 async function putRacks(racks: Rack[]): Promise<void> {
-  const dropped = racks.flatMap((r) => outside(r, store.placements)).map((p) => p.id)
+  const outsides = racks.flatMap((r) => outside(r, store.placements))
+  const dropped = outsides.map((p) => p.id)
   await db.putRacks($state.snapshot(racks), dropped)
   for (const r of racks) {
     const i = store.racks.findIndex((x) => x.id === r.id)
     if (i >= 0) store.racks[i] = r
     else store.racks.push(r)
   }
-  if (dropped.length > 0) store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  if (dropped.length === 0) return
+  store.placements = store.placements.filter((p) => !dropped.includes(p.id))
+  touchWines(...outsides.map((p) => p.wineId))
 }
 
 /** Adds a rack. False when its cellar is gone. */
@@ -467,8 +495,10 @@ export function swapRacks(a: string, b: string): Promise<void> {
 export function removeRack(id: string): Promise<void> {
   return writes(async () => {
     await db.deleteRack(id)
+    const freed = store.placements.filter((p) => p.rackId === id).map((p) => p.wineId)
     store.racks = store.racks.filter((r) => r.id !== id)
     store.placements = store.placements.filter((p) => p.rackId !== id)
+    touchWines(...freed)
   })
 }
 
@@ -489,6 +519,7 @@ export function applyImport(rows: ImportRow[], ctx: Omit<PlanContext, 'cellars'>
     store.wines.push(...wines)
     store.cellars.push(...cellars)
     store.movements.push(...movements)
+    touchWines(...movements.map((m) => m.wineId))
     return plan
   })
 }

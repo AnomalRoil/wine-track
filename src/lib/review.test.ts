@@ -90,6 +90,7 @@ describe('status changes', () => {
 describe('edit', () => {
   const list = [grapes, country, pending({ field: 'color', value: 'white' }), pending({ field: 'lwin', value: '1066553' })]
   const cases: { name: string; field: Suggestion['field']; raw: string; want: Suggestion | null }[] = [
+    { name: 'unchanged text', field: 'country', raw: ' France ', want: { ...country, status: 'accepted' } },
     { name: 'text', field: 'country', raw: ' Suisse ', want: pending({ field: 'country', value: 'Suisse', source: 'lwin', status: 'accepted', edited: true }) },
     { name: 'grape list', field: 'grapes', raw: 'Merlot; Cabernet Franc, Merlot', want: pending({ field: 'grapes', value: ['Merlot', 'Cabernet Franc'], grapeShares: {}, status: 'accepted', edited: true }) },
     {
@@ -121,9 +122,31 @@ describe('edit', () => {
   for (const c of cases) {
     it(c.name, () => {
       const got = edit(list, list.find((s) => s.field === c.field)!, c.raw)
-      expect(got && got.find((s) => s.field === c.field)).toEqual(c.want)
+      expect(got && got.find((s) => s.field === c.field)).toEqual(c.want && expect.objectContaining(c.want))
     })
   }
+
+  it('clears edited once the value is back to the one proposed', () => {
+    const once = edit(list, country, 'Suisse')!
+    const back = edit(once, once.find((s) => s.field === 'country')!, 'France')!
+    expect(back.find((s) => s.field === 'country')).toMatchObject({ value: 'France', edited: false })
+  })
+})
+
+describe('edit grape provenance', () => {
+  const found = pending({ field: 'grapes', value: ['Gamay'], grapeShares: { Gamay: 100 }, sourceUrl: 'https://foillard.example', typical: true })
+  const cases = [
+    { name: 'other grapes', raw: 'Merlot 100%', want: { edited: true } },
+    { name: 'other share', raw: 'Gamay 90%', want: { edited: true } },
+    { name: 'same blend', raw: ' Gamay 100% ', want: { edited: false } },
+  ]
+  for (const c of cases) it(c.name, () => expect(edit([found], found, c.raw)![0]).toMatchObject(c.want))
+
+  it('backs the blend again once an edit is reverted', () => {
+    const once = edit([found], found, 'Gamay 90%')!
+    const back = edit(once, once[0], 'Gamay 100%')![0]
+    expect(back).toMatchObject({ edited: false, sourceUrl: 'https://foillard.example', typical: true })
+  })
 })
 
 describe('formatValue', () => {

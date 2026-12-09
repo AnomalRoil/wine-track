@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanShares, effectiveShares, formatGrapes, parseGrapes, shareLabel, sharesTotal, type GrapeShares, type InvalidGrape } from './grapes'
+import { cleanShares, effectiveShares, formatGrapes, parseGrapes, sameShares, shareLabel, sharesTotal, type GrapeShares, type InvalidGrape } from './grapes'
 
 const blend = ['Merlot', 'Cabernet Franc']
 
@@ -107,5 +107,18 @@ describe('parseGrapes', () => {
     const shares = { Merlot: 62.5, 'Cabernet Franc': 37.5 }
     expect(parseGrapes(formatGrapes(blend, shares))).toEqual({ grapes: blend, grapeShares: shares, invalid: [] })
     expect(parseGrapes(formatGrapes(['Chardonnay'], {}))).toEqual({ grapes: ['Chardonnay'], grapeShares: {}, invalid: [] })
+  })
+})
+
+describe('sameShares', () => {
+  const cases: { name: string; a: GrapeShares; b: GrapeShares; want: boolean }[] = [
+    { name: 'same order', a: { Merlot: 60, 'Cabernet Franc': 40 }, b: { Merlot: 60, 'Cabernet Franc': 40 }, want: true },
+    { name: 'other key order', a: { Merlot: 60, 'Cabernet Franc': 40 }, b: { 'Cabernet Franc': 40, Merlot: 60 }, want: true },
+    { name: 'other share', a: { Merlot: 60 }, b: { Merlot: 65 }, want: false },
+    { name: 'missing grape', a: { Merlot: 60, 'Cabernet Franc': 40 }, b: { Merlot: 60 }, want: false },
+    { name: 'both empty', a: {}, b: {}, want: true },
+  ]
+  it.each(cases)('$name', ({ a, b, want }) => {
+    expect(sameShares(a, b)).toBe(want)
   })
 })
