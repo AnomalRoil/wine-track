@@ -42,7 +42,6 @@ const answer: DetailsLookup = {
     servingMinC: 17,
     servingMaxC: 18,
     decantMinutes: 120,
-    profile: null,
     source: 'critic',
     sourceUrl: 'https://critic.example/montrose',
   },
@@ -107,12 +106,21 @@ describe('lookupDetails', () => {
     expect(await lookupDetails(auth, 'claude-sonnet-5-5', draft, 'EUR')).toEqual({ ok: true, data: answer })
     expect(reply).toHaveBeenCalledTimes(1)
     const [request] = reply.mock.calls[0] as [
-      { messages: unknown[]; tools: unknown[]; output_config: { effort: string; format: { schema: { required: string[] } } } },
+      {
+        messages: unknown[]
+        tools: unknown[]
+        output_config: {
+          effort: string
+          format: { schema: { required: string[]; properties: { aging: { required: string[]; properties: Record<string, unknown> } } } }
+        }
+      },
     ]
     expect(request.messages).toEqual([{ role: 'user', content: detailsPrompt(draft, 'EUR') }])
     expect(request.tools).toEqual([{ type: 'web_search_20260209', name: 'web_search', max_uses: 5 }])
     expect(request.output_config.effort).toBe('medium')
     expect(request.output_config.format.schema.required).toEqual(['grapes', 'region', 'appellation', 'country', 'color', 'aging', 'value'])
+    expect(request.output_config.format.schema.properties.aging.properties).not.toHaveProperty('profile')
+    expect(request.output_config.format.schema.properties.aging.required).not.toContain('profile')
     expect(calls[0]).toMatchObject({ task: 'details', outcome: 'ok' })
   })
 
@@ -237,6 +245,12 @@ describe('readDetails', () => {
     expect(readDetails(listed, respelled, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', value: ['Merlot'], grapeShares: { Merlot: 40 } })
   })
 
+  it('keeps an entered share across accent differences', () => {
+    const listed = { ...draft, grapes: ['Mourvedre'], grapeShares: { Mourvedre: 60 } }
+    const accented = { ...answer, grapes: { ...answer.grapes, grapes: [{ name: 'Mourvèdre', percent: null }] } }
+    expect(readDetails(listed, accented, 'EUR').suggestions[0]).toMatchObject({ field: 'grapes', value: ['Mourvèdre'], grapeShares: { Mourvèdre: 60 } })
+  })
+
   it('never proposes dropping shares the user entered', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'], grapeShares: { Merlot: 50 } }
     const unstated = { ...answer, grapes: { ...answer.grapes, grapes: answer.grapes.grapes.map((g) => ({ ...g, percent: null })) } }
@@ -256,6 +270,8 @@ describe('readDetails', () => {
   it('keeps an appellation that only repeats the region out', () => {
     const found = readDetails(draft, { ...answer, region: 'Champagne', appellation: 'champagne' }, 'EUR')
     expect(found.suggestions.map((s) => s.field)).not.toContain('appellation')
+    const accented = readDetails(draft, { ...answer, region: 'Saint-Estèphe', appellation: 'Saint-Estephe' }, 'EUR')
+    expect(accented.suggestions.map((s) => s.field)).not.toContain('appellation')
   })
 
   it('never proposes a typical blend over grapes the user entered', () => {

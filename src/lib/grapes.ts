@@ -37,9 +37,9 @@ export function sharesTotal(grapes: readonly string[], shares: GrapeShares): num
 }
 
 /** "Merlot 60%, Cabernet Franc 40%"; grapes without a share are listed by name. */
-export function formatGrapes(grapes: readonly string[], shares: GrapeShares): string {
-  const effective = effectiveShares(grapes, shares)
-  return grapes.map((g) => (Object.hasOwn(effective, g) ? `${g} ${effective[g]}%` : g)).join(', ')
+export function formatGrapes(grapes: readonly string[], shares: GrapeShares, implicitSingle = true): string {
+  const shown = implicitSingle ? effectiveShares(grapes, shares) : cleanShares(grapes, shares)
+  return grapes.map((g) => (Object.hasOwn(shown, g) ? `${g} ${shown[g]}%` : g)).join(', ')
 }
 
 /** A share as the page shows it: "60%" in English, "60 %" in French. */

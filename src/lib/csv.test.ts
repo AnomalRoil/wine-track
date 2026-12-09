@@ -16,6 +16,7 @@ describe('parseCsv', () => {
     { name: 'tabs after a blank line', text: '\na\tb\n1\t2', want: [['a', 'b'], ['1', '2']] },
     { name: 'commas after a tab-only line', text: '\n\t\t\nname,quantity\nClos,2', want: [['name', 'quantity'], ['Clos', '2']] },
     { name: 'semicolons after a tab-only line', text: '\t\t\na;b\n1,5;2', want: [['a', 'b'], ['1,5', '2']] },
+    { name: 'mid-cell quotes stay literal in unquoted fields', text: 'name,qty\nClos "A",2\nCuvée 12",3', want: [['name', 'qty'], ['Clos "A"', '2'], ['Cuvée 12"', '3']] },
   ]
   for (const c of cases) {
     it(c.name, () => {
@@ -43,9 +44,9 @@ describe('decodeText', () => {
 
 describe('toCsv', () => {
   it('quotes, neutralizes formulas and roundtrips', () => {
-    const rows = [['name', 'n'], ['Clos "A", rouge', 12.5], ['=1+1', null], ['a;b', -3]]
+    const rows = [['name', 'n'], ['Clos "A", rouge', 12.5], ['=1+1', null], ['a;b', -3], ['a\tb', '\tlead']]
     const csv = toCsv(rows)
-    expect(csv).toBe('﻿name,n\r\n"Clos ""A"", rouge",12.5\r\n\'=1+1,\r\n"a;b",-3\r\n')
-    expect(cellsOf(csv)).toEqual([['name', 'n'], ['Clos "A", rouge', '12.5'], ["'=1+1", ''], ['a;b', '-3']])
+    expect(csv).toBe('\uFEFFname,n\r\n"Clos ""A"", rouge",12.5\r\n\'=1+1,\r\n"a;b",-3\r\n"a\tb","\'\tlead"\r\n')
+    expect(cellsOf(csv)).toEqual([['name', 'n'], ['Clos "A", rouge', '12.5'], ["'=1+1", ''], ['a;b', '-3'], ['a\tb', "'\tlead"]])
   })
 })

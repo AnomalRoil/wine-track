@@ -51,7 +51,7 @@ export function parseCsv(text: string): CsvRow[] {
       if (ch !== '"') cell += ch
       else if (text[i + 1] === '"') cell += text[++i]
       else quoted = false
-    } else if (ch === '"') {
+    } else if (ch === '"' && cell === '') {
       quoted = true
     } else if (ch === delimiter) {
       row.push(cell)
@@ -83,10 +83,10 @@ function quote(cell: string | number | null): string {
   if (cell === null) return ''
   if (typeof cell === 'number') return String(cell)
   if (ESCAPED_START.test(cell)) cell = `'${cell}`
-  return /[",;\n\r]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell
+  return /[",;\t\n\r]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell
 }
 
 /** Serializes rows as comma-separated CSV with a BOM, so spreadsheets detect UTF-8. */
 export function toCsv(rows: (string | number | null)[][]): string {
-  return '﻿' + rows.map((r) => r.map(quote).join(',')).join('\r\n') + '\r\n'
+  return '\uFEFF' + rows.map((r) => r.map(quote).join(',')).join('\r\n') + '\r\n'
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, type WineDraft } from './extract'
-import { applyLwin, completeFromLwin, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, search, words, type LwinWine } from './lwin'
+import { applyLwin, completeFromLwin, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, parseLwinCode, search, words, type LwinWine } from './lwin'
 import { makeWine } from './testing'
 
 const header = JSON.stringify({
@@ -59,6 +59,25 @@ describe('parseLwin', () => {
 
   it('rejects an unknown format', () => {
     expect(() => parseLwin('{"format":2,"tables":{}}\n')).toThrow()
+  })
+
+  it('does not index an empty producer key in byProducerWord', () => {
+    const withEmpty = parseLwin(`${header}\n1200001\t1\tDomaine\tGeneric\t1\t1\t0\t1\t1\t\t\n1200002\t0\t\tNo Producer\t1\t1\t0\t1\t1\t\t\n`)
+    expect(withEmpty.byProducerWord.has('')).toBe(false)
+    expect(withEmpty.producerKeys).toEqual(['', ''])
+  })
+})
+
+describe('parseLwinCode', () => {
+  it.each([
+    ['1066553', '1066553'],
+    [' 1066553.0 ', '1066553'],
+    ['10665532019', '1066553'],
+    ['106655320190600750', '1066553'],
+    ['106655', null],
+    ['abc', null],
+  ])('%s → %s', (raw, want) => {
+    expect(parseLwinCode(raw)).toBe(want)
   })
 })
 
@@ -247,6 +266,15 @@ describe('appellation from LWIN', () => {
   it('keeps the appellation of the draft when the wine has none', () => {
     expect(applyLwin({ ...emptyDraft(), appellation: 'Vinho do Porto' }, byCode('1100001')).appellation).toBe('Vinho do Porto')
   })
+
+  it('drops a draft appellation that repeats the wine region', () => {
+    const port = byCode('1100001') // region: 'Port', subRegion: ''
+    expect(applyLwin({ ...emptyDraft(), appellation: 'Port' }, port)).toMatchObject({ region: 'Port', appellation: '' })
+    expect(completeFromLwin({ ...emptyDraft(), appellation: 'port' }, port)).toMatchObject({ region: 'Port', appellation: '' })
+    const champagne = { ...byCode('1066553'), region: 'Champagne', subRegion: 'Champagne' }
+    expect(applyLwin({ ...emptyDraft(), appellation: 'Champagne' }, champagne)).toMatchObject({ region: 'Champagne', appellation: '' })
+    expect(completeFromLwin({ ...emptyDraft(), appellation: 'Champagne' }, champagne)).toMatchObject({ region: 'Champagne', appellation: '' })
+  })
 })
 
 describe('completeFromLwin', () => {
@@ -269,6 +297,8 @@ describe('completeFromLwin', () => {
 describe('findCodes', () => {
   it('finds each code in order, null for an unknown one', () => {
     expect(findCodes(index, ['1100002', '9999999', '1066540']).map((w) => w?.label ?? null)).toEqual(['Rose', null, 'Chablis'])
+    expect(findCodes(index, ['1066540', '1066553']).map((w) => w?.lwin)).toEqual(['1066540', '1066553'])
+    expect(findCodes(index, [])).toEqual([])
   })
 })
 

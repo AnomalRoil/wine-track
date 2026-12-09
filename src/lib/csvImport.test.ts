@@ -208,7 +208,11 @@ describe('parseImport empties cells it does not understand', () => {
     { name: 'valid row', column: 0, raw: 'A', want: {}, emptied: [] },
     { name: 'future vintage', column: 2, raw: '2031', want: { vintage: null }, emptied: [{ column: 'vintage', value: '2031', reason: 'vintage' }] },
     { name: 'vintage that is not a year', column: 2, raw: '20x9', want: { vintage: null }, emptied: [{ column: 'vintage', value: '20x9', reason: 'vintage' }] },
+    { name: 'hex vintage is rejected', column: 2, raw: '0x7e4', want: { vintage: null }, emptied: [{ column: 'vintage', value: '0x7e4', reason: 'vintage' }] },
+    { name: 'scientific vintage is rejected', column: 2, raw: '2e3', want: { vintage: null }, emptied: [{ column: 'vintage', value: '2e3', reason: 'vintage' }] },
     { name: 'fractional quantity adds no bottles', column: 3, raw: '1.5', want: { quantity: 0 }, emptied: [{ column: 'quantity', value: '1.5', reason: 'quantity' }] },
+    { name: 'scientific quantity is rejected', column: 3, raw: '1e2', want: { quantity: 0 }, emptied: [{ column: 'quantity', value: '1e2', reason: 'quantity' }] },
+    { name: 'signed quantity is rejected', column: 3, raw: '+2', want: { quantity: 0 }, emptied: [{ column: 'quantity', value: '+2', reason: 'quantity' }] },
     { name: 'negative quantity', column: 3, raw: '-2', want: { quantity: 0 }, emptied: [{ column: 'quantity', value: '-2', reason: 'quantity' }] },
     { name: 'text quantity', column: 3, raw: 'six', want: { quantity: 0 }, emptied: [{ column: 'quantity', value: 'six', reason: 'quantity' }] },
     { name: 'unknown size is the standard size', column: 4, raw: 'big', want: { sizeCl: 75 }, emptied: [{ column: 'size_cl', value: 'big', reason: 'size' }] },
@@ -219,6 +223,7 @@ describe('parseImport empties cells it does not understand', () => {
     { name: 'negative price', column: 6, raw: '-3', want: { price: null }, emptied: [{ column: 'purchase_price', value: '-3', reason: 'price' }] },
     { name: 'overflowing price', column: 6, raw: '9'.repeat(400), want: { price: null }, emptied: [{ column: 'purchase_price', value: '9'.repeat(400), reason: 'price' }] },
     { name: 'one bad window year keeps the others', column: 7, raw: 'soon', want: { window: { drinkFrom: null, peakUntil: 2030 } }, emptied: [{ column: 'drink_from', value: 'soon', reason: 'window' }] },
+    { name: 'scientific window year is rejected', column: 7, raw: '2e3', want: { window: { drinkFrom: null, peakUntil: 2030 } }, emptied: [{ column: 'drink_from', value: '2e3', reason: 'window' }] },
     { name: 'window year out of range', column: 8, raw: '3000', want: { window: { drinkFrom: 2025, peakUntil: null } }, emptied: [{ column: 'peak_until', value: '3000', reason: 'window' }] },
     { name: 'short LWIN', column: 9, raw: '106655', want: { lwin: null }, emptied: [{ column: 'lwin', value: '106655', reason: 'lwin' }] },
   ]
@@ -250,6 +255,13 @@ describe('parseImport empties cells it does not understand', () => {
 
   it('still rejects a row with neither name nor producer', () => {
     expect(row(',,2031,1,,,,,,', header)).toMatchObject({ errors: ['missing-name'], emptied: [{ column: 'vintage' }] })
+  })
+
+  it('unescapes formula prefix before trimming whitespace', () => {
+    const parsed = parseImport('name,notes\n"\'\tClos ","\'\rNote "', 2026)
+    if (!parsed.ok) throw new Error(parsed.error)
+    expect(parsed.rows[0].draft.name).toBe('Clos')
+    expect(parsed.rows[0].notes).toBe('Note')
   })
 })
 
@@ -641,6 +653,15 @@ it('keeps distinct non-Latin wine and cellar names apart', () => {
   expect(plan.cellars.map((c) => c.name)).toEqual(['赤', '白'])
 })
 
+it('reuses the first created unnamed cellar when ctx.cellars is empty', () => {
+  const p = parseImport('cellar,name,quantity\n,Wine A,1\n,Wine B,2\nMy cellar,Wine C,1', 2026)
+  if (!p.ok) throw new Error(p.error)
+  let n = 0
+  const plan = planImport(p.rows, [], { cellars: [], defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
+  expect(plan.cellars).toEqual([{ id: 'id2', name: '', position: 0, storage: {} }])
+  expect(plan.movements.map((m) => m.cellarId)).toEqual(['id2', 'id2', 'id2'])
+})
+
 describe('applyCompletion', () => {
   const completion = { grapes: [' Syrah '], region: 'Rhône', appellation: ' Cornas ', country: 'France' }
   const cases: { name: string; draft: Partial<ReturnType<typeof emptyDraft>>; want: [string[], string, string, string] }[] = [
@@ -660,6 +681,13 @@ describe('applyCompletion', () => {
   })
   it('accepts unknown answers', () => {
     expect(applyCompletion(emptyDraft(), { grapes: [], region: null, appellation: null, country: null }).region).toBe('')
+  })
+  it('drops an appellation repeating the region across accent differences', () => {
+    const d = applyCompletion(
+      { ...emptyDraft(), region: 'Saint-Estèphe' },
+      { grapes: [], region: 'Bordeaux', appellation: 'Saint-Estephe', country: null },
+    )
+    expect(d.appellation).toBe('')
   })
 })
 

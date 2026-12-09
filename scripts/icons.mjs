@@ -1,5 +1,5 @@
 // Draws the app icons from the bottle-end glyph: npm run icons
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { deflateSync } from 'node:zlib'
 
@@ -89,9 +89,10 @@ export function png(size, rounded) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const dir = new URL('../public/', import.meta.url)
-  writeFileSync(new URL('icons/icon-192.png', dir), png(192, true))
-  writeFileSync(new URL('icons/icon-512.png', dir), png(512, true))
-  writeFileSync(new URL('icons/icon-maskable-512.png', dir), png(512, false))
-  writeFileSync(new URL('icons/apple-touch-icon.png', dir), png(180, false))
+  const dir = new URL('../public/icons/', import.meta.url)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(new URL('icon-192.png', dir), png(192, true))
+  writeFileSync(new URL('icon-512.png', dir), png(512, true))
+  writeFileSync(new URL('icon-maskable-512.png', dir), png(512, false))
+  writeFileSync(new URL('apple-touch-icon.png', dir), png(180, false))
 }

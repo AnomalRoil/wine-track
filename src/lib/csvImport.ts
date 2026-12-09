@@ -1,9 +1,13 @@
 import { MAX_YEAR, MIN_YEAR, NO_AGING, WINDOW_KEYS } from './aging'
 import { parseCsv } from './csv'
-import type { WineDraft } from './extract'
+import { identity, matchCandidate, matchRow, matchWine, nameKey, wineKey, type MatchCandidate, type MatchRow, type WineDraft } from './draft'
 import { parseGrapes } from './grapes'
+import { parseLwinCode } from './lwin'
 import * as core from './messages/core'
+import { shownAppellation } from './place'
 import { BOTTLE_SIZES, STANDARD_SIZE_CL, WINE_COLORS, type Aging, type Cellar, type Movement, type Wine, type WineColor } from './types'
+
+export { identity, matchCandidate, matchRow, matchWine, nameKey, parseLwinCode, wineKey, type MatchCandidate, type MatchRow }
 
 /** Columns of the import template and of the CSV export, in order. */
 export const COLUMNS = [
@@ -193,16 +197,14 @@ export function parseNumber(raw: string): number {
   return Number.isFinite(n) ? n : NaN
 }
 
-/** "1066553", "1066553.0" or a longer LWIN (LWIN11, 16, 18) → "1066553"; null otherwise. */
-export function parseLwinCode(raw: string): string | null {
-  const digits = raw.trim().replace(/\.0+$/, '')
-  return /^\d{7}(\d{4}|\d{9}|\d{11})?$/.test(digits) ? digits.slice(0, 7) : null
+function parseIntStrict(raw: string): number {
+  return /^\d+$/.test(raw) ? Number(raw) : NaN
 }
 
 function parseVintage(raw: string, maxYear: number): number | null | undefined {
   if (raw === '' || ['nv', 'sa', 'nm', 'none'].includes(fold(raw))) return null
-  const n = Number(raw)
-  return Number.isInteger(n) && n >= 1800 && n <= maxYear ? n : undefined
+  const n = parseIntStrict(raw)
+  return n >= MIN_YEAR && n <= maxYear ? n : undefined
 }
 
 const KNOWN_CL = new Set<number>(BOTTLE_SIZES.map((s) => s.cl))
@@ -260,7 +262,7 @@ export function parseImport(text: string, currentYear: number): ParsedImport {
 
   const rows = lines.map(({ line, cells }): ImportRow => {
     // Undoes the escape toCsv adds before a formula sign or an apostrophe.
-    const get = (c: Column) => (index.has(c) ? (cells[index.get(c)!] ?? '').trim().replace(/^'(?=[=+\-@\t\r'])/, '') : '')
+    const get = (c: Column) => (index.has(c) ? (cells[index.get(c)!] ?? '').replace(/^'(?=[=+\-@\t\r'])/, '').trim() : '')
     const errors: RowError[] = []
     const emptied: EmptiedCell[] = []
     const empty = (column: Column, reason: CellError) => emptied.push({ column, value: get(column), reason })
@@ -269,7 +271,7 @@ export function parseImport(text: string, currentYear: number): ParsedImport {
     if (vintage === undefined) empty('vintage', 'vintage')
 
     const rawQuantity = get('quantity')
-    let quantity = rawQuantity === '' ? 1 : Number(rawQuantity)
+    let quantity = rawQuantity === '' ? 1 : parseIntStrict(rawQuantity)
     if (!Number.isInteger(quantity) || quantity < 0 || quantity > 10000) {
       empty('quantity', 'quantity')
       quantity = 0
@@ -293,8 +295,8 @@ export function parseImport(text: string, currentYear: number): ParsedImport {
     for (const key of WINDOW_KEYS) {
       const raw = get(WINDOW_COLUMNS[key])
       if (raw === '') continue
-      const year = Number(raw)
-      if (Number.isInteger(year) && year >= MIN_YEAR && year <= MAX_YEAR) window[key] = year
+      const year = parseIntStrict(raw)
+      if (year >= MIN_YEAR && year <= MAX_YEAR) window[key] = year
       else empty(WINDOW_COLUMNS[key], 'window')
     }
 
@@ -344,88 +346,6 @@ export function emptiedCount(rows: readonly ImportRow[]): { rows: number; fields
   return { rows: counted.length, fields: counted.reduce((n, r) => n + r.emptied.length, 0) }
 }
 
-/**
- * Compares names ignoring case, spacing and accents on Latin letters (Château = Chateau).
- * Unlike fold, it keeps every script's letters apart, including marks that change a
- * non-Latin letter (は ≠ ば).
- */
-export function identity(s: string): string {
-  return s
-    .normalize('NFKD')
-    .replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/** Identity used to detect duplicates: same name, producer, vintage and bottle size. */
-export function wineKey(w: Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'sizeCl'>): string {
-  return JSON.stringify([identity(w.name), identity(w.producer), w.vintage ?? 'nv', w.sizeCl])
-}
-
-/** Name and producer as matchWine compares them. */
-export function nameKey(w: Pick<WineDraft, 'name' | 'producer'>): string {
-  return JSON.stringify([identity(w.name), identity(w.producer)])
-}
-
-/** A wine as matchWine sees it; `name` is its nameKey. */
-export interface MatchRow {
-  lwin: string | null
-  name: string
-  vintage: number | null
-  sizeCl: number
-  /** Its vintage, size or code was not understood, so they may not be its own. */
-  unsure?: boolean
-}
-
-/** A wine a row can match; `names` holds every nameKey it is known by. */
-export interface MatchCandidate {
-  lwin: string | null
-  names: string[]
-  vintage: number | null
-  sizeCl: number
-  unsure?: boolean
-}
-
-type Matchable = Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'sizeCl' | 'lwin'>
-
-/** The MatchRow of a wine or draft. */
-export function matchRow(w: Matchable): MatchRow {
-  return { lwin: w.lwin, name: nameKey(w), vintage: w.vintage, sizeCl: w.sizeCl }
-}
-
-/** The MatchCandidate of a wine or draft, known by its own name only. */
-export function matchCandidate(w: Matchable): MatchCandidate {
-  return { lwin: w.lwin, names: [nameKey(w)], vintage: w.vintage, sizeCl: w.sizeCl }
-}
-
-/**
- * The candidate `row` adds bottles to, or undefined for a new wine. Candidates
- * are in creation order; vintage and size must always be equal. The first
- * matching line wins:
- *
- *   row code | candidate                  | result
- *   ---------+----------------------------+--------------------------------------
- *   unsure   | any                        | new wine
- *   any      | unsure                     | new wine
- *   X        | code X, any name           | earliest such candidate
- *   X        | no code, same name         | earliest such candidate; caller gives it X
- *   none     | no code, same name         | earliest such candidate
- *   none     | any code, same name        | earliest such candidate
- *   any      | other code or other name   | new wine
- *
- * After a match, the caller sets a claimed code on the candidate and adds
- * `row.name` to its names, so later rows see both.
- */
-export function matchWine<C extends MatchCandidate>(row: MatchRow, candidates: readonly C[]): C | undefined {
-  if (row.unsure) return undefined
-  const fits = candidates.filter((c) => !c.unsure && c.vintage === row.vintage && c.sizeCl === row.sizeCl)
-  const named = fits.filter((c) => c.names.includes(row.name))
-  if (row.lwin !== null) return fits.find((c) => c.lwin === row.lwin) ?? named.find((c) => c.lwin === null)
-  return named.find((c) => c.lwin === null) ?? named[0]
-}
-
 export type RowMatch =
   | { kind: 'invalid' }
   | { kind: 'new' }
@@ -468,6 +388,7 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
   }
   for (const w of existing) group(w).push({ ...matchCandidate(w), wineId: w.id })
   const sorted = [...ctx.cellars].sort((a, b) => a.position - b.position)
+  let defaultCellarId = sorted[0]?.id
   const cellarIds = new Map(sorted.map((c) => [identity(c.name || ctx.defaultCellarName), c.id]))
   let position = Math.max(-1, ...sorted.map((c) => c.position))
   const plan: ImportPlan = { matches: [], wines: [], codes: new Map(), cellars: [], movements: [] }
@@ -513,10 +434,12 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     }
     if (row.quantity === 0) continue
 
-    let cellarId = row.cellar ? cellarIds.get(identity(row.cellar)) : sorted[0]?.id
+    let cellarId = row.cellar ? cellarIds.get(identity(row.cellar)) : defaultCellarId
     if (!cellarId) {
       cellarId = ctx.newId()
-      cellarIds.set(identity(row.cellar), cellarId)
+      if (!row.cellar) defaultCellarId = cellarId
+      const key = identity(row.cellar || ctx.defaultCellarName)
+      if (!cellarIds.has(key)) cellarIds.set(key, cellarId)
       plan.cellars.push({ id: cellarId, name: row.cellar, position: ++position, storage: {} })
     }
     plan.movements.push({
@@ -551,14 +474,14 @@ export interface Completion {
 
 /** Fills only the fields the row left empty; what the user wrote always wins. Returns `draft` itself when nothing was filled. */
 export function applyCompletion(draft: WineDraft, c: Completion): WineDraft {
+  const region = draft.region || c.region?.trim() || ''
   const next = {
     ...draft,
-    grapes: draft.grapes.length > 0 ? draft.grapes : c.grapes.map((g) => g.trim()).filter(Boolean),
-    region: draft.region || c.region?.trim() || '',
+    grapes: draft.grapes.length > 0 ? draft.grapes : [...new Set(c.grapes.map((g) => g.trim()).filter(Boolean))],
+    region,
+    appellation: draft.appellation || shownAppellation({ appellation: c.appellation ?? '', region }),
     country: draft.country || c.country?.trim() || '',
   }
-  const appellation = draft.appellation || c.appellation?.trim() || ''
-  next.appellation = identity(appellation) === identity(next.region) ? draft.appellation : appellation
   const filled =
     next.grapes.length > draft.grapes.length ||
     next.region !== draft.region ||

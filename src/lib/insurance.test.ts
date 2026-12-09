@@ -42,6 +42,26 @@ describe('buildInventory', () => {
   it('lists bottles without any price', () => {
     expect(inv.unpriced.map((l) => [l.wine.id, l.cellarId, l.quantity])).toEqual([['w2', 'a', 2]])
   })
+
+  it('uses null totals when no bottle has a purchase price or value', () => {
+    const unpricedOnly = buildInventory(
+      [makeWine({ id: 'u', producer: 'Unpriced', value: null })],
+      [mv({ id: 'm1', wineId: 'u', quantity: 2, cellarId: 'a', unitPrice: null })],
+      cellars,
+    )
+    expect(unpricedOnly.cellars[0]).toMatchObject({ bottles: 2, purchase: null, value: null })
+    expect(unpricedOnly).toMatchObject({ bottles: 2, purchase: null, value: null })
+
+    const purchaseOnly = buildInventory(
+      [makeWine({ id: 'p', producer: 'Priced', value: null })],
+      [mv({ id: 'm2', wineId: 'p', quantity: 2, cellarId: 'a', unitPrice: 15 })],
+      cellars,
+    )
+    expect(purchaseOnly).toMatchObject({ bottles: 2, purchase: 30, value: null })
+
+    const empty = buildInventory([], [], cellars)
+    expect(empty).toMatchObject({ bottles: 0, purchase: null, value: null })
+  })
 })
 
 describe('renderInventory', () => {
@@ -82,5 +102,25 @@ describe('renderInventory', () => {
   it('never injects markup from data', () => {
     expect(html).not.toContain('<script>')
     expect(html).not.toContain('<h2>Empty</h2>')
+  })
+
+  it('renders em-dash instead of zero for totals with no priced bottles', () => {
+    const unpricedInv = buildInventory(
+      [makeWine({ id: 'u', producer: 'Unpriced', value: null })],
+      [mv({ id: 'm1', wineId: 'u', quantity: 2, cellarId: 'a', unitPrice: null })],
+      cellars,
+    )
+    const rendered = renderInventory(unpricedInv, {
+      owner: 'Ana',
+      address: '',
+      date: '9 Oct 2026',
+      lang: 'en',
+      t: (key) => en[key],
+      money: (n) => `€${n.toFixed(2)}`,
+      cellarName: (id) => cellars.find((c) => c.id === id)!.name,
+    })
+    expect(rendered).toContain('<dt>Total purchase price</dt><dd>—</dd>')
+    expect(rendered).toContain('<dt>Total estimated value</dt><dd>—</dd>')
+    expect(rendered).toContain('<tfoot><tr><td colspan="3">Total</td><td class="n">2</td><td class="n">—</td><td></td><td class="n">—</td></tr></tfoot>')
   })
 })
