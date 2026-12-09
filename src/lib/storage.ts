@@ -1,3 +1,4 @@
+import { addDays, ISO_DATE } from './date'
 import type { StorageAnswers, StorageFactor } from './types'
 
 export type StorageGrade = 'good' | 'fair' | 'poor'
@@ -66,8 +67,6 @@ export function agingPenalty(score: number | null): number {
   return score !== null && scoreGrade(score) === 'poor' ? 0.3 : 0
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-
 /**
  * The "YYYY-MM-DD" date to drink by once the penalty is applied to the time
  * left until `until`, or null when nothing changes. Display only: stored
@@ -80,7 +79,7 @@ export function shortenedUntil(until: string, today: string, score: number | nul
   const end = Date.parse(`${until}T00:00:00Z`)
   if (penalty === 0 || !ISO_DATE.test(until) || Number.isNaN(end) || end <= start) return null
   const days = Math.floor(((end - start) / 86_400_000) * (1 - penalty))
-  return new Date(start + days * 86_400_000).toISOString().slice(0, 10)
+  return addDays(today, days)
 }
 
 /** `shortenedUntil` for a drinking window ending in `until`, by calendar year. */

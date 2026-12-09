@@ -181,6 +181,23 @@ describe('backup', () => {
     expect(parseBackup(json)?.cellars).toEqual([{ id: 'main', name: '', position: 0, storage: {} }])
   })
 
+  it('normalizes out-of-range and dangling grape shares in v2 and v3 backups', () => {
+    const dirtyWine = { ...wine, grapes: ['Chardonnay'], grapeShares: { Chardonnay: 80, Syrah: 20, Merlot: 0 } }
+    for (const version of [2, 3] as const) {
+      const json = JSON.stringify({
+        app: 'wine-track',
+        version,
+        exportedAt: '',
+        wines: [dirtyWine],
+        tastings: [],
+        cellars: [{ id: 'main', name: '', position: 0 }],
+        movements: [],
+        photos: [],
+      })
+      expect(parseBackup(json)?.wines[0].grapeShares).toEqual({ Chardonnay: 80 })
+    }
+  })
+
   const invalid: { name: string; json: string }[] = [
     { name: 'oversized drinking year', json: JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [{ ...wine, drinkUntil: 1_000_000_000 }], tastings: [], cellars: [{ id: 'a', name: '', position: 0 }], movements: [], photos: [] }) },
     { name: 'not JSON', json: 'not json {' },

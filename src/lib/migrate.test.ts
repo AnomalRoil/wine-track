@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { legacyLayout, migrateRacksV2, migrateWinesV1, normalizeWine, type RackV2 } from './migrate'
+import { legacyLayout, migrateRacksV2, migrateWinesV1, normalizeData, normalizeWine, type RackV2 } from './migrate'
 import { place, rowOffset } from './racks'
-import { makeWine } from './testing'
+import { emptySheet } from './tasting'
+import { makeMovement, makeTasting, makeWine } from './testing'
 
 describe('normalizeWine grape shares', () => {
   const blend = ['Merlot', 'Cabernet Franc']
@@ -87,5 +88,25 @@ describe('migrateRacksV2', () => {
 
   it('gives diamond racks the shifted layout that keeps their drawing', () => {
     expect(migrateRacksV2(racks, []).racks.map((r) => r.layout)).toEqual(['diamond-left', 'diamond-right', 'standing'])
+  })
+})
+
+describe('normalizeData', () => {
+  it('normalizes wines, tastings, cellars, and movements together', () => {
+    const { appellation: _a, lwin: _l, ...legacyWine } = makeWine({ grapes: ['Merlot'], grapeShares: { Merlot: 100, Syrah: 20 } })
+    const { place: _p, ...legacyMove } = makeMovement()
+    const legacyTasting = makeTasting({ sheet: emptySheet() })
+    const data = normalizeData({
+      wines: [legacyWine],
+      tastings: [legacyTasting],
+      cellars: [{ id: 'main', name: '', position: 0 }],
+      movements: [legacyMove],
+      racks: [],
+      placements: [],
+    })
+    expect(data.wines[0]).toMatchObject({ appellation: '', lwin: null, grapeShares: { Merlot: 100 } })
+    expect(data.tastings[0].sheet).toBeUndefined()
+    expect(data.cellars[0].storage).toEqual({})
+    expect(data.movements[0].place).toBe('')
   })
 })

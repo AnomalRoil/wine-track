@@ -83,6 +83,17 @@ it('counts a grape listed in two spellings once per wine', () => {
   expect(composition([wine], computeStock([makeMovement({ wineId: 'a', quantity: 2 })]), 'grape')).toEqual([{ key: 'Merlot', count: 2, share: 1 }])
 })
 
+it('merges accented and unaccented regions, appellations, and grapes', () => {
+  const ws = [
+    makeWine({ id: 'a', region: 'Côtes du Rhône', appellation: 'Saint-Émilion', grapes: ['Aligoté'] }),
+    makeWine({ id: 'b', region: 'Cotes du Rhone', appellation: 'Saint-Emilion', grapes: ['Aligote'] }),
+  ]
+  const s = computeStock([makeMovement({ id: '1', wineId: 'a' }), makeMovement({ id: '2', wineId: 'b' })])
+  expect(composition(ws, s, 'region').map((x) => [x.key, x.count])).toEqual([['Côtes du Rhône', 2]])
+  expect(composition(ws, s, 'appellation').map((x) => [x.key, x.count])).toEqual([['Saint-Émilion', 2]])
+  expect(composition(ws, s, 'grape').map((x) => [x.key, x.count])).toEqual([['Aligoté', 2]])
+})
+
 describe('flows', () => {
   it('counts additions, drinks and gifts per month over the last months', () => {
     const got = monthlyFlows(movements, '2026-03-31', 4)
@@ -299,5 +310,23 @@ describe('drinkStatus', () => {
     ]
     const s = computeStock(ws.map((w) => makeMovement({ id: w.id, wineId: w.id })))
     expect(drinkShortcuts(ws, s, '2026-04-01').peak.map((w) => w.id)).toEqual(['soon', 'late', 'date'])
+  })
+
+  it('sorts drinkBy: null AFTER wines with a deadline even when lastYear ties at Infinity', () => {
+    const ws = [
+      makeWine({ id: 'open-no-date', peakFrom: 2025, drinkBy: null }),
+      makeWine({ id: 'later-date', drinkBy: '2026-08-01' }),
+      makeWine({ id: 'sooner-date', drinkBy: '2026-05-01' }),
+      makeWine({ id: 'bounded-no-date', peakFrom: 2025, peakUntil: 2027, drinkBy: null }),
+      makeWine({ id: 'bounded-with-date', peakFrom: 2025, peakUntil: 2027, drinkBy: '2026-06-01' }),
+    ]
+    const s = computeStock(ws.map((w) => makeMovement({ id: w.id, wineId: w.id })))
+    expect(drinkShortcuts(ws, s, '2026-04-01').peak.map((w) => w.id)).toEqual([
+      'bounded-with-date',
+      'bounded-no-date',
+      'sooner-date',
+      'later-date',
+      'open-no-date',
+    ])
   })
 })

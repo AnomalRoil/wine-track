@@ -94,6 +94,14 @@ describe('sortWines', () => {
   it('buyPrice puts unpriced last', () => {
     expect(sortWines(wines, ctx(), 'buyPrice').map((w) => w.id)).toEqual(['w2', 'w1', 'w3'])
   })
+  it('name falls back to producer when a wine has no name', () => {
+    const list = [
+      wine({ id: 'z', name: 'Zinfandel', producer: 'Alpha' }),
+      wine({ id: 'm', name: '', producer: 'Domaine Moreau' }),
+      wine({ id: 'a', name: 'Aligoté', producer: 'Zeta' }),
+    ]
+    expect(sortWines(list, ctx(), 'name').map((w) => w.id)).toEqual(['a', 'm', 'z'])
+  })
 })
 
 describe('avgRating', () => {
@@ -106,8 +114,11 @@ describe('avgRating', () => {
 })
 
 describe('distinctGrapes', () => {
-  it('dedupes case-insensitively and sorts', () => {
+  it('dedupes case- and accent-insensitively and sorts', () => {
     expect(distinctGrapes(wines)).toEqual(['Cabernet Sauvignon', 'Chardonnay', 'Merlot', 'Pinot Noir'])
+    const accented = [wine({ id: 'a', grapes: ['Aligoté'] }), wine({ id: 'b', grapes: ['aligote'] })]
+    expect(distinctGrapes(accented)).toEqual(['Aligoté'])
+    expect(filterWines(accented, ctx(), { ...emptyFilter(), grape: 'Aligote' }).map((w) => w.id)).toEqual(['a', 'b'])
   })
 })
 
@@ -144,6 +155,14 @@ describe('regionTree', () => {
       want: [{ name: 'Burgundy', appellations: ['chablis'] }],
     },
     { name: 'appellation repeating its region', wines: [{ region: 'Champagne', appellation: 'champagne' }], want: [{ name: 'Champagne', appellations: [] }] },
+    {
+      name: 'merges regions and appellations across accents',
+      wines: [
+        { region: 'Côtes du Rhône', appellation: 'Châteauneuf-du-Pape' },
+        { region: 'Cotes du Rhone', appellation: 'Chateauneuf-du-Pape' },
+      ],
+      want: [{ name: 'Côtes du Rhône', appellations: ['Châteauneuf-du-Pape'] }],
+    },
   ]
   for (const c of cases) {
     it(c.name, () => {

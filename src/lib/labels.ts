@@ -2,7 +2,7 @@ import { formatServing, type TempUnit } from './aging'
 import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
-import { slotName } from './racks'
+import { racksOf, slotName } from './racks'
 import { aromaFamily, type ScaleName } from './tasting'
 import { BOTTLE_SIZES, type Aging, type Placement, type Rack, type Wine } from './types'
 
@@ -34,7 +34,7 @@ export function wineLabel(w: Wine): string {
 
 export function rackName(rack: Rack): string {
   if (rack.name) return rack.name
-  const siblings = store.racks.filter((r) => r.cellarId === rack.cellarId).sort((a, b) => a.position - b.position)
+  const siblings = racksOf(store.racks, rack.cellarId)
   return t('rack.unnamed', { n: siblings.findIndex((r) => r.id === rack.id) + 1 })
 }
 

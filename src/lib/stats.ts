@@ -1,7 +1,11 @@
 import { lastYear, phaseOf, type Phase } from './aging'
-import { addDays, DRINK_HORIZON_DAYS } from './due'
-import { averageBuyPrices, bottlesOf, computeStock, type Stock } from './stock'
-import type { Movement, PricePoint, Tasting, Wine } from './types'
+import { addDays, addMonths } from './date'
+import { DRINK_HORIZON_DAYS } from './due'
+import { averageBuyPrices, bottlesOf, type Stock } from './stock'
+import { identity } from './text'
+import type { Movement, Tasting, Wine } from './types'
+
+export { addMonths }
 
 export interface Totals {
   bottles: number
@@ -48,7 +52,7 @@ export interface Share {
 }
 
 function groupKey(key: string): string {
-  return key.trim().toLowerCase()
+  return identity(key)
 }
 
 /** Counts per key, merging keys case-insensitively under the first spelling seen, largest first. */
@@ -125,13 +129,6 @@ function flows(movements: Movement[], periods: string[], periodOf: (date: string
   return [...byPeriod.values()]
 }
 
-/** "YYYY-MM" shifted by `n` months. */
-export function addMonths(month: string, n: number): string {
-  const [y, m] = month.split('-').map(Number)
-  const total = y * 12 + (m - 1) + n
-  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`
-}
-
 /** Bottles added, drunk and gifted in each of the `months` months ending with today's, oldest first. */
 export function monthlyFlows(movements: Movement[], today: string, months = 12): Flow[] {
   const current = today.slice(0, 7)
@@ -155,39 +152,76 @@ export interface ValuePoint {
 }
 
 /**
- * Latest-dated value set by the end of `month`, else the purchase price, else 0. The history
- * can be out of order, e.g. after a clock correction. The current month uses `wine.value`,
- * which also covers estimates cleared before clearing was dated.
- */
-function valueAt(wine: Wine, month: string, current: string, buy: number | undefined): number {
-  if (month >= current) return wine.value ?? buy ?? 0
-  let latest: PricePoint | undefined
-  for (const p of wine.valueHistory) if (p.date.slice(0, 7) <= month && (!latest || p.date >= latest.date)) latest = p
-  return latest?.value ?? buy ?? 0
-}
-
-/**
  * Month-end value and purchase cost of the stock, from the first movement's
- * month to today's, rebuilt by replaying movements against the value history.
+ * month to today's, rebuilt incrementally by replaying movements against the value history.
  */
 export function valueOverTime(wines: Wine[], movements: Movement[], today: string): ValuePoint[] {
   if (movements.length === 0) return []
   const sorted = [...movements].sort((a, b) => a.date.localeCompare(b.date))
   const current = today.slice(0, 7)
-  const points: ValuePoint[] = []
-  let applied = 0
-  for (let month = sorted[0].date.slice(0, 7); month <= current; month = addMonths(month, 1)) {
-    while (applied < sorted.length && sorted[applied].date.slice(0, 7) <= month) applied++
-    const past = sorted.slice(0, applied)
-    const stock = computeStock(past)
-    const prices = averageBuyPrices(past)
-    const point = { month, value: 0, invested: 0 }
-    for (const { wine, bottles } of inStock(wines, stock)) {
-      const buy = prices.get(wine.id)
-      point.value += valueAt(wine, month, current, buy) * bottles
-      point.invested += (buy ?? 0) * bottles
+  const firstMonth = sorted[0].date.slice(0, 7)
+  if (firstMonth > current) return []
+
+  const wineById = new Map(wines.map((w) => [w.id, w]))
+  // Collect value history events sorted by date, preserving array order on equal dates.
+  const events: { month: string; date: string; order: number; wineId: string; value: number | null }[] = []
+  for (const w of wines) {
+    for (let i = 0; i < w.valueHistory.length; i++) {
+      const p = w.valueHistory[i]
+      events.push({ month: p.date.slice(0, 7), date: p.date, order: i, wineId: w.id, value: p.value })
     }
-    points.push(point)
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)
+
+  const bottles = new Map<string, number>()
+  const active = new Set<string>()
+  const spent = new Map<string, { bottles: number; spent: number }>()
+  const latestVal = new Map<string, number | null>()
+
+  const points: ValuePoint[] = []
+  let mi = 0
+  let hi = 0
+  for (let month = firstMonth; month <= current; month = addMonths(month, 1)) {
+    let dirty = month === firstMonth || month === current
+    while (mi < sorted.length && sorted[mi].date.slice(0, 7) <= month) {
+      const m = sorted[mi++]
+      const delta = m.kind === 'add' ? m.quantity : m.kind === 'transfer' ? (m.toCellarId ? 0 : -m.quantity) : -m.quantity
+      const next = (bottles.get(m.wineId) ?? 0) + delta
+      bottles.set(m.wineId, next)
+      if (wineById.has(m.wineId)) {
+        if (next > 0) active.add(m.wineId)
+        else active.delete(m.wineId)
+      }
+      if (m.kind === 'add' && m.unitPrice !== null) {
+        const s = spent.get(m.wineId) ?? { bottles: 0, spent: 0 }
+        s.bottles += m.quantity
+        s.spent += m.quantity * m.unitPrice
+        spent.set(m.wineId, s)
+      }
+      dirty = true
+    }
+    while (hi < events.length && events[hi].month <= month) {
+      const e = events[hi++]
+      latestVal.set(e.wineId, e.value)
+      dirty = true
+    }
+    if (!dirty && points.length > 0) {
+      const prev = points[points.length - 1]
+      points.push({ month, value: prev.value, invested: prev.invested })
+      continue
+    }
+    let value = 0
+    let invested = 0
+    for (const id of active) {
+      const b = bottles.get(id)!
+      const s = spent.get(id)
+      const buy = s && s.bottles > 0 ? s.spent / s.bottles : undefined
+      // The current month uses `wine.value`, covering estimates cleared before clearing was dated.
+      const est = month >= current ? wineById.get(id)!.value : latestVal.get(id)
+      value += (est ?? buy ?? 0) * b
+      invested += (buy ?? 0) * b
+    }
+    points.push({ month, value, invested })
   }
   return points
 }
@@ -262,6 +296,16 @@ export function drinkStatus(wine: Wine, today: string): DrinkStatus | null {
   return 'ready'
 }
 
+function compareDeadline(a: Wine, b: Wine): number {
+  const ya = lastYear(a)
+  const yb = lastYear(b)
+  if (ya !== yb) return ya - yb
+  if (a.drinkBy === b.drinkBy) return 0
+  if (!a.drinkBy) return 1
+  if (!b.drinkBy) return -1
+  return a.drinkBy.localeCompare(b.drinkBy)
+}
+
 /** In-stock wines by drink status, the window closing soonest first, then by drink-before date. */
 export function drinkShortcuts(wines: Wine[], stock: Stock, today: string): Record<DrinkStatus, Wine[]> {
   const out: Record<DrinkStatus, Wine[]> = { ready: [], peak: [], decline: [] }
@@ -269,8 +313,6 @@ export function drinkShortcuts(wines: Wine[], stock: Stock, today: string): Reco
     const status = drinkStatus(wine, today)
     if (status) out[status].push(wine)
   }
-  for (const list of Object.values(out)) {
-    list.sort((a, b) => lastYear(a) - lastYear(b) || (a.drinkBy ?? '').localeCompare(b.drinkBy ?? ''))
-  }
+  for (const list of Object.values(out)) list.sort(compareDeadline)
   return out
 }
