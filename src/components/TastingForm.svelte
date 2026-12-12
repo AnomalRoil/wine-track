@@ -3,7 +3,7 @@
   import { today } from '../lib/due'
   import { t } from '../lib/i18n.svelte'
   import { saveTasting, store, storeGeneration } from '../lib/store.svelte'
-  import { emptySheet, tastingSave } from '../lib/tasting'
+  import { emptySheet, hasDetails, tastingSave } from '../lib/tasting'
   import type { Photo, Tasting, WineColor } from '../lib/types'
   import TastingFields from './TastingFields.svelte'
 
@@ -21,7 +21,7 @@
   let rating = $state(initial?.rating ?? 3.5)
   let notes = $state(initial?.notes ?? '')
   let sheet = $state(initial?.sheet ?? emptySheet())
-  const detailed = initial?.sheet !== undefined
+  const detailed = initial?.sheet !== undefined && hasDetails(initial.sheet)
   let pending = $state<Record<string, Photo>>({})
   let processing = $state(0)
   let saving = $state(false)

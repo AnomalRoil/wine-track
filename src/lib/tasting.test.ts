@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { en } from './messages/tasting'
-import { AROMA_FAMILIES, AROMA_GROUPS, answered, emptySheet, isEmptySheet, keyAromas, normalizeTasting, SCALES, shadeChoices, shadesFor, SHADES, tastingSave } from './tasting'
+import { AROMA_FAMILIES, AROMA_GROUPS, answered, emptySheet, hasDetails, isEmptySheet, keyAromas, normalizeTasting, SCALES, shadeChoices, shadesFor, SHADES, tastingSave } from './tasting'
 import { makeTasting } from './testing'
 import { WINE_COLORS, type Photo, type TastingSheet } from './types'
 
@@ -63,6 +63,21 @@ describe('isEmptySheet', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect(isEmptySheet(c.sheet)).toBe(c.want)
+    })
+  }
+})
+
+describe('hasDetails', () => {
+  const cases: { name: string; sheet: TastingSheet; want: boolean }[] = [
+    { name: 'fresh sheet', sheet: emptySheet(), want: false },
+    { name: 'place and people', sheet: sheet({ place: 'Chez Paul', people: ['Ana'] }), want: false },
+    { name: 'meal', sheet: sheet({ place: 'Chez Paul', meal: 'Lamb' }), want: true },
+    { name: 'photo', sheet: sheet({ photoIds: ['p1'] }), want: true },
+    { name: 'scale', sheet: sheet({ acidity: 'high' }), want: true },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(hasDetails(c.sheet)).toBe(c.want)
     })
   }
 })

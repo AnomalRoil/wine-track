@@ -137,6 +137,11 @@ export function isEmptySheet(sheet: TastingSheet): boolean {
   })
 }
 
+/** True when the sheet holds more than place and people, which the form shows outside the sheet. */
+export function hasDetails(sheet: TastingSheet): boolean {
+  return !isEmptySheet({ ...sheet, place: '', people: [] })
+}
+
 export interface TastingFields {
   id: string
   wineId: string
