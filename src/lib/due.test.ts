@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, addYears, computeDue } from './due'
-import { makeWine } from './testing'
+import { computeStock, type Stock } from './stock'
+import { makeMovement, makeWine } from './testing'
 import type { Wine } from './types'
 
 function wine(id: string, drinkBy: string | null, tasteAgainOn: string | null): Wine {
@@ -19,6 +20,17 @@ describe('addDays / addYears', () => {
   })
 })
 
+/** One bottle of every wine, or `n` bottles of those `bottles` names. */
+function stockOf(wines: Wine[], bottles: Record<string, number> = {}): Stock {
+  return computeStock(
+    wines.flatMap((w, i) => {
+      const n = bottles[w.id] ?? 1
+      const add = makeMovement({ id: `a${i}`, wineId: w.id, quantity: Math.max(n, 1) })
+      return n > 0 ? [add] : [add, makeMovement({ id: `c${i}`, wineId: w.id, kind: 'consume' })]
+    }),
+  )
+}
+
 describe('computeDue', () => {
   const today = '2026-08-28'
 
@@ -30,7 +42,7 @@ describe('computeDue', () => {
       wine('taste-now', null, '2026-09-01'),
       wine('taste-later', null, '2027-01-01'),
     ]
-    const due = computeDue(wines, today)
+    const due = computeDue(wines, stockOf(wines), today)
     expect(due.drinkSoon.map((d) => d.wine.id)).toEqual(['past', 'soon'])
     expect(due.drinkSoon[0].overdue).toBe(true)
     expect(due.drinkSoon[1].overdue).toBe(false)
@@ -46,7 +58,7 @@ describe('computeDue', () => {
       wine('overdue', '2026-08-01', null),
       wine('upcoming', '2026-09-01', null),
     ]
-    expect(computeDue(wines, today).drinkSoon).toEqual([
+    expect(computeDue(wines, stockOf(wines), today).drinkSoon).toEqual([
       { wine: wines[4], date: '2026-08-01', overdue: true },
       { wine: wines[0], date: today, overdue: false, entering: 'peak' },
       { wine: wines[1], date: today, overdue: false, entering: 'decline' },
@@ -56,8 +68,26 @@ describe('computeDue', () => {
 
   it('a wine can appear in both sections', () => {
     const both = wine('both', '2026-09-01', '2026-09-02')
-    const due = computeDue([both], today)
+    const due = computeDue([both], stockOf([both], { both: 2 }), today)
     expect(due.drinkSoon).toHaveLength(1)
     expect(due.tasteAgain).toHaveLength(1)
+  })
+
+  describe('stock', () => {
+    const peak = makeWine({ id: 'peak', peakFrom: 2026, peakUntil: 2030 })
+    const drinkBy = wine('drink-by', '2026-09-27', null)
+    const tasteAgain = wine('taste-again', null, '2026-09-07')
+    const cases: { name: string; wine: Wine; stock: Stock; drinkSoon: boolean; tasteAgain: boolean }[] = [
+      { name: 'entering peak, in stock', wine: peak, stock: stockOf([peak]), drinkSoon: true, tasteAgain: false },
+      { name: 'entering peak, tasted only', wine: peak, stock: new Map(), drinkSoon: false, tasteAgain: false },
+      { name: 'drink-by, drunk to zero', wine: drinkBy, stock: stockOf([drinkBy], { 'drink-by': 0 }), drinkSoon: false, tasteAgain: false },
+      { name: 'taste again, tasted only', wine: tasteAgain, stock: new Map(), drinkSoon: false, tasteAgain: true },
+    ]
+    for (const c of cases) {
+      it(c.name, () => {
+        const due = computeDue([c.wine], c.stock, today)
+        expect([due.drinkSoon.length > 0, due.tasteAgain.length > 0]).toEqual([c.drinkSoon, c.tasteAgain])
+      })
+    }
   })
 })

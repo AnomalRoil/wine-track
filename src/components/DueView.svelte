@@ -4,13 +4,13 @@
   import { buildIcs, icsTimestamp, type CalendarItem } from '../lib/ics'
   import { t } from '../lib/i18n.svelte'
   import { wineLabel } from '../lib/labels'
-  import { store } from '../lib/store.svelte'
+  import { currentStock, store } from '../lib/store.svelte'
   import type { Wine } from '../lib/types'
   import Icon from './Icon.svelte'
 
   let { onopen }: { onopen: (wine: Wine) => void } = $props()
 
-  const due = $derived(computeDue(store.wines, today()))
+  const due = $derived(computeDue(store.wines, currentStock(), today()))
 
   function exportAll() {
     const items: CalendarItem[] = [
