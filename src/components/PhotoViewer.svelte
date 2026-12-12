@@ -233,7 +233,8 @@ between photos, and, when the caller allows them, make cover, crop and remove.
 </ModalDialog>
 
 <style>
-  :global(.dialog.viewer) {
+  /* Outranks the dialog card style of ModalDialog. */
+  :global(.layer .dialog.viewer) {
     position: fixed;
     inset: 0;
     display: flex;
@@ -286,6 +287,11 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     align-items: center;
     gap: 0.5rem;
     padding: 0.5rem;
+  }
+
+  .actions .tonal {
+    padding: 0 0.9rem;
+    white-space: nowrap;
   }
 
   .actions button.icon,

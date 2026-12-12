@@ -9,14 +9,16 @@
   let { photos }: { photos: PhotoDraft } = $props()
 </script>
 
-<PhotoStrip
-  ids={photos.ids}
-  pending={photos.pending}
-  cover
-  onremove={(id) => photos.remove(id)}
-  oncover={(id) => photos.cover(id)}
-  oncrop={(id, photo) => photos.crop(id, photo)}
-/>
+<div class="strip">
+  <PhotoStrip
+    ids={photos.ids}
+    pending={photos.pending}
+    cover
+    onremove={(id) => photos.remove(id)}
+    oncover={(id) => photos.cover(id)}
+    oncrop={(id, photo) => photos.crop(id, photo)}
+  />
+</div>
 {#if photos.full}
   <p class="muted">{t('photos.full', { n: MAX_PHOTOS })}</p>
 {:else}
@@ -33,6 +35,10 @@
 {/if}
 
 <style>
+  .strip :global(.photos) {
+    justify-content: center;
+  }
+
   p {
     text-align: center;
   }
