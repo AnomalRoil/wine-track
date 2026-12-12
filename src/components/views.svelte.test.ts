@@ -50,6 +50,17 @@ describe('WineCard', () => {
     expect(container.querySelector('.sub')).toBeNull()
   })
 
+  it('marks a tasted-only wine in the count position', () => {
+    render(WineCard, { wine: makeWine(), rating: 4, bottles: 0, tastedOnly: true, onopen: () => {} })
+    expect(screen.getByRole('img', { name: 'Tasted only' })).toBeTruthy()
+  })
+
+  it('shows the bottle count over the marker', () => {
+    const { container } = render(WineCard, { wine: makeWine(), rating: null, bottles: 2, tastedOnly: true, onopen: () => {} })
+    expect(container.querySelector('.count')?.textContent).toBe('2')
+    expect(screen.queryByRole('img', { name: 'Tasted only' })).toBeNull()
+  })
+
   it('ignores late photo resolution after unmount and avoids leaking blob URLs', async () => {
     let resolvePhoto!: (p: Photo | undefined) => void
     vi.mocked(db.getPhoto).mockImplementation(() => new Promise((r) => (resolvePhoto = r)))
