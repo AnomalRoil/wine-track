@@ -19,7 +19,12 @@ vi.mock('../lib/lwinData.svelte', async (original) => ({
   searchLwin: vi.fn(async () => []),
   matchLwin: vi.fn(async () => [[]]),
 }))
-vi.mock('../lib/photo', async (original) => ({ ...(await original<typeof import('../lib/photo')>()), processPhoto: vi.fn() }))
+vi.mock('../lib/photo', async (original) => ({
+  ...(await original<typeof import('../lib/photo')>()),
+  processPhoto: vi.fn(),
+  makeThumb: vi.fn(async (blob: Blob) => blob),
+  labelBase64: vi.fn(async () => 'jpeg'),
+}))
 vi.mock('../lib/extract', async (original) => ({
   ...(await original<typeof import('../lib/extract')>()),
   extractFromLabel: vi.fn(),

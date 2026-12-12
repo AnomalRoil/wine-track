@@ -4,19 +4,21 @@
   import { wineKey } from '../lib/csvImport'
   import { emptyDraft, extractFromLabel, mergeExtraction, type FailureKind, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
-  import { blobToBase64, makeThumb, processPhoto } from '../lib/photo'
+  import { labelBase64 } from '../lib/photo'
+  import { PhotoDraft } from '../lib/photoDraft.svelte'
   import { hasApiKey, settings } from '../lib/settings.svelte'
   import { today } from '../lib/due'
   import { failureText, wineLabel } from '../lib/labels'
   import { applyLwin, confidentMatch, displayName, duplicateOf, lwinFields, type LwinWine } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { addToWine, addWine, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
-  import type { Aging, Photo, Wine } from '../lib/types'
+  import type { Aging, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
   import BottleGlyph from './BottleGlyph.svelte'
   import WineForm from './WineForm.svelte'
   import Icon from './Icon.svelte'
   import NeedsKey from './NeedsKey.svelte'
+  import PhotoEdit from './PhotoEdit.svelte'
   import StockFields from './StockFields.svelte'
 
   let {
@@ -39,24 +41,29 @@
   /** Fields the user or an applied LWIN match set, which a label read keeps. */
   const touched = new Set<keyof WineDraft>()
   let aging = $state<Aging>({ ...NO_AGING })
-  let photoBlob = $state<Blob | null>(null)
-  let photoUrl = $state<string | null>(null)
+  const photos = new PhotoDraft()
+  /** Object URL of the cover, shown large while the label is read and atop the form. */
+  let coverUrl = $state<string | null>(null)
   let extractError = $state<{ kind: FailureKind; detail?: string } | null>(null)
-  let labelRead = $state(false)
+  /** The photos, by id, the last successful label read saw; another photo offers a new read. */
+  let readPhotos = $state<string | null>(null)
+  const labelRead = $derived(readPhotos === photos.ids.join(' '))
   /** A label read started from the form, which stays mounted meanwhile. */
   let reading = $state(false)
+  /**
+   * The camera is open for the back label: the read of the front alone stops, so its result
+   * cannot close this screen, and its input, before the back label arrives.
+   */
+  let awaitingBack = $state(false)
   let photoFailed = $state(false)
   const cellars = $derived(sortedCellars())
   let quantity = $state(untrack(() => (intoCellar ? 1 : 0)))
   let cellarId = $state(untrack(() => intoCellar ?? sortedCellars()[0].id))
   let unitPrice = $state<number | null>(null)
   let place = $state('')
-  // generation drops a pending extraction; session also drops a photo still being processed
-  // and the navigation after a save.
+  // generation drops a pending extraction; session also drops the navigation after a save.
   let generation = 0
   let session = 0
-  /** The photo being resized, which a save waits for. */
-  let photoTask: Promise<Blob> | null = null
   let saving = $state(false)
   /** A save, restore, or label read is in flight; each waits for the other. */
   const pending = $derived(saving || reading || store.restoring)
@@ -78,15 +85,24 @@
   /** A restore ran while saving, so the wine was dropped. */
   let stale = $state(false)
 
+  $effect(() => {
+    const cover = photos.pending[photos.ids[0]]
+    if (!cover) return
+    const url = URL.createObjectURL(cover.blob)
+    coverUrl = url
+    return () => {
+      URL.revokeObjectURL(url)
+      if (coverUrl === url) coverUrl = null
+    }
+  })
+
   function reset() {
-    if (photoUrl) URL.revokeObjectURL(photoUrl)
-    photoUrl = null
-    photoBlob = null
+    photos.reset()
     draft = emptyDraft()
     touched.clear()
     aging = { ...NO_AGING }
     extractError = null
-    labelRead = false
+    readPhotos = null
     reading = false
     photoFailed = false
     lwinMatch = null
@@ -96,9 +112,9 @@
     quantity = intoCellar ? 1 : 0
     unitPrice = null
     place = ''
-    photoTask = null
     generation++
     session++
+    awaitingBack = false
     step = 'idle'
   }
 
@@ -112,31 +128,44 @@
   async function usePhoto(file: File) {
     step = hasApiKey() ? 'extracting' : 'form'
     const current = session
-    const task = (photoTask = processPhoto(file))
-    const blob = await task.catch(() => null)
+    await photos.add(file)
     if (current !== session) return
-    photoTask = null
-    if (!blob) {
+    if (photos.ids.length === 0) {
+      photos.dismiss()
       photoFailed = true
       step = 'form'
       return
     }
-    photoBlob = blob
-    photoUrl = URL.createObjectURL(blob)
-    if (step === 'extracting') await extract()
+    if (step === 'extracting' && !awaitingBack) await extract()
   }
 
   untrack(() => photo && usePhoto(photo))
 
-  // Leaving mid-extraction drops its result and frees the preview.
+  function startBackLabel() {
+    generation++
+    awaitingBack = true
+  }
+
+  /** Reads the labels again with the back label, or with the front alone when none was taken. */
+  async function addBackLabel(e: Event) {
+    const input = e.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ''
+    awaitingBack = false
+    const current = session
+    if (file) await photos.add(file)
+    if (current === session && step === 'extracting') await extract()
+  }
+
+  // Leaving mid-extraction drops its result and the photos still being resized.
   $effect(() => () => {
     generation++
     session++
-    if (photoUrl) URL.revokeObjectURL(photoUrl)
+    photos.reset()
   })
 
   async function extract() {
-    if (!photoBlob || pending) return
+    if (photos.ids.length === 0 || pending) return
     extractError = null
     if (step === 'form') {
       reading = true
@@ -144,9 +173,13 @@
       step = 'extracting'
     }
     const gen = ++generation
-    let image: string
+    let images: string[]
+    let read: string
     try {
-      image = await blobToBase64(photoBlob)
+      await photos.settled()
+      if (gen !== generation) return
+      read = photos.ids.join(' ')
+      images = await Promise.all(photos.added().map((p) => labelBase64(p.blob)))
     } catch (err) {
       if (gen !== generation) return
       reading = false
@@ -155,13 +188,13 @@
       return
     }
     if (gen !== generation) return
-    const result = await extractFromLabel(settings, settings.model, image)
+    const result = await extractFromLabel(settings, settings.model, images)
     if (gen !== generation) return
     reading = false
     if (result.ok) {
       const kept = new Set([...touched, ...(form?.typedFields() ?? [])])
       draft = mergeExtraction($state.snapshot(draft), result.data, kept)
-      labelRead = true
+      readPhotos = read
     } else {
       extractError = result
     }
@@ -186,17 +219,17 @@
     save()
   }
 
-  /** The photo taken, once resized; null when there is none. */
-  async function takenPhoto(): Promise<Photo | null> {
-    const blob = photoTask ? await photoTask.catch(() => null) : photoBlob
-    return blob && { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
+  /** The photos taken, once resized; an unreadable one is left out. */
+  async function takenPhotos() {
+    await photos.settled()
+    return photos.added()
   }
 
-  // Sends only the duplicate's id: the store applies the photo and bottles to the wine as
-  // it is when the write runs, so edits or a deletion made meanwhile are kept.
+  // Sends only the duplicate's id: the store appends the photos and adds the bottles to the
+  // wine as it is when the write runs, so edits or a deletion made meanwhile are kept.
   async function addToDuplicate() {
     if (pending || !form!.validate()) return
-    const { id, photoId } = duplicate!
+    const { id } = duplicate!
     const { lwin } = $state.snapshot(draft)
     const since = storeGeneration()
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
@@ -206,7 +239,7 @@
     const current = session
     let wine: Wine | null
     try {
-      wine = await addToWine(id, photoId ? null : await takenPhoto(), lwin, additions, since)
+      wine = await addToWine(id, await takenPhotos(), lwin, additions, since)
     } finally {
       saving = false
     }
@@ -223,6 +256,7 @@
 
   function skipExtraction() {
     generation++
+    awaitingBack = false
     step = 'form'
   }
 
@@ -248,14 +282,14 @@
     const since = storeGeneration()
     const fields = { ...$state.snapshot(draft), ...cleanAging($state.snapshot(aging)) }
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
-    const photo = await takenPhoto()
+    const taken = await takenPhotos()
     const wine: Wine = {
       id: crypto.randomUUID(),
       ...fields,
       wished: false,
       value: null,
       valueHistory: [],
-      photoId: photo?.id ?? null,
+      photoIds: taken.map((p) => p.id),
       drinkBy: null,
       tasteAgainOn: null,
       createdAt: Date.now(),
@@ -264,7 +298,7 @@
       stock.quantity > 0
         ? [{ id: crypto.randomUUID(), wineId: wine.id, date: today(), kind: 'add' as const, ...stock, toCellarId: null, note: '' }]
         : []
-    const saved = await addWine(wine, photo, additions, since)
+    const saved = await addWine(wine, taken, additions, since)
     // Left while writing: the wine is kept, the caller no longer expects it.
     if (current !== session) return
     stale = !saved
@@ -290,8 +324,18 @@
   </div>
 {:else if step === 'extracting'}
   <div class="start">
-    {#if photoUrl}<img class="preview" src={photoUrl} alt="" />{/if}
-    <p class="pulse">{t('capture.extracting')}</p>
+    {#if coverUrl}<img class="preview" src={coverUrl} alt="" />{/if}
+    {#if awaitingBack}
+      <button class="primary" onclick={() => ((awaitingBack = false), extract())}><Icon name="sparkle" size={20} />{t('capture.readLabel')}</button>
+    {:else}
+      <p class="pulse">{t('capture.extracting')}</p>
+    {/if}
+    {#if !photos.full}
+      <label class="button">
+        <Icon name="camera" size={20} />{t('photos.addBackLabel')}
+        <input type="file" accept="image/*" capture="environment" onclick={startBackLabel} onchange={addBackLabel} oncancel={addBackLabel} />
+      </label>
+    {/if}
     <button class="link" onclick={skipExtraction}>{t('capture.skip')}</button>
     {#if oncancel}<button class="link" onclick={oncancel}>{t('form.cancel')}</button>{/if}
   </div>
@@ -301,7 +345,7 @@
   {#if extractError}
     <p class="error card">
       {failureText(extractError.kind, extractError.detail)}
-      {#if photoBlob && hasApiKey()}
+      {#if photos.ids.length > 0 && hasApiKey()}
         <button class="link" onclick={extract}>{t('extract.retry')}</button>
       {/if}
     </p>
@@ -315,9 +359,10 @@
       </div>
     </div>
   {/if}
-  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} {photoUrl} saving={saving || store.restoring} busy={reading} onsave={save} oncancel={oncancel ?? reset}>
+  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} onsave={save} oncancel={oncancel ?? reset}>
     {#snippet photoNote()}
-      {@const readable = photoBlob && !labelRead && !extractError}
+      <PhotoEdit {photos} />
+      {@const readable = photos.ids.length > 0 && !labelRead && !extractError}
       {#if readable}
         <div class="read-label" class:pulse={reading}>
           <NeedsKey
