@@ -91,8 +91,9 @@ export function mergeExtraction(draft: WineDraft, e: WineExtraction, touched: Re
   return { ...draft, ...Object.fromEntries(LABEL_FIELDS.filter((f) => !touched.has(f)).map((f) => [f, label[f]])) }
 }
 
-const EXTRACT_PROMPT = `This photo shows a wine bottle label (front and/or back).
-Extract the wine's details. Use null for any field that is not legible or not present.
+const EXTRACT_PROMPT = `These photos show the labels of one wine bottle: front, back, or both.
+Extract the wine's details, combining what every photo shows. Use null for any field that
+is not legible or not present.
 - vintage: the year printed on the label (millésime); null for non-vintage wines.
 - grapes: varieties if printed, or if the appellation implies them with certainty
   (e.g. Chablis implies Chardonnay); otherwise an empty list.
@@ -105,13 +106,14 @@ Extract the wine's details. Use null for any field that is not legible or not pr
   dessert wine; use "unknown" if you cannot tell.
 - volumeCl: the bottle volume printed on the label, in centiliters (75 cl → 75, 1.5 L → 150).`
 
-export function extractFromLabel(auth: Auth, model: Model, jpegBase64: string): Promise<Result<WineExtraction>> {
+/** Reads a wine from the JPEG photos of its labels, all sent in one request. */
+export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[]): Promise<Result<WineExtraction>> {
   return ask({
     task: 'label',
     auth,
     model,
     content: [
-      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
+      ...jpegsBase64.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })),
       { type: 'text', text: EXTRACT_PROMPT },
     ],
     schema: WineExtraction,
