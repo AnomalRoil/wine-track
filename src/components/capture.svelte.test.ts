@@ -440,3 +440,38 @@ it('A sheet photo resized after Cancel does not block the next capture', async (
   await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
   expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false)
 })
+
+it('Just tasted keeps the front and back labels on the wine', async () => {
+  const answers = await readingFront()
+  const input = backLabelInput()
+  await fireEvent.click(input)
+  await fireEvent.change(input, { target: { files: [new File(['back'], 'back.jpg')] } })
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
+  answers[1]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(db.putWineTasting).toHaveBeenCalled())
+  const [wine, tasting, photos] = vi.mocked(db.putWineTasting).mock.calls[0]
+  expect(wine.photoIds).toEqual(photos.map((p) => p.id))
+  expect(await Promise.all(photos.map((p) => p.blob.text()))).toEqual(['front', 'back'])
+  expect(tasting.wineId).toBe(wine.id)
+  expect(db.putWine).not.toHaveBeenCalled()
+})
+
+it('Adding the tasting to a duplicate appends the label photos to it', async () => {
+  store.wines = [makeWine({ name: 'Chablis', producer: 'Dauvissat', vintage: 2020, sizeCl: 150, photoIds: ['old'] })]
+  const answers = await readingFront()
+  answers[0]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Add the tasting to it' }))
+  await waitFor(() => expect(db.putTasting).toHaveBeenCalled())
+  const [wine, added, movements] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(['old', added![0].id])
+  expect(movements).toEqual([])
+  expect(vi.mocked(db.putTasting).mock.calls[0][0].wineId).toBe('w1')
+})
