@@ -194,7 +194,10 @@ export const en = {
   'size.balthazar': 'Balthazar',
   'size.nebuchadnezzar': 'Nebuchadnezzar',
 
-  'capture.addToCellar': 'Bottles to add to the cellar',
+  'capture.mode': 'What are you adding?',
+  'capture.toCellar': 'Add to my cellar',
+  'capture.tasted': 'Just tasted',
+  'capture.tastedHint': 'Saved with a tasting. No bottle goes into your cellar.',
 
   'stock.add': 'Add',
   'stock.quantity': 'Bottles',
@@ -446,7 +449,10 @@ export const fr: Messages<typeof en> = {
   'size.balthazar': 'Balthazar',
   'size.nebuchadnezzar': 'Nabuchodonosor',
 
-  'capture.addToCellar': 'Bouteilles à mettre en cave',
+  'capture.mode': 'Qu’ajoutez-vous ?',
+  'capture.toCellar': 'Mettre en cave',
+  'capture.tasted': 'Juste dégusté',
+  'capture.tastedHint': 'Enregistré avec une dégustation. Aucune bouteille n’entre en cave.',
 
   'stock.add': 'Ajouter',
   'stock.quantity': 'Bouteilles',
@@ -700,7 +706,10 @@ export const de: Messages<typeof en> = {
   'size.balthazar': 'Balthasar',
   'size.nebuchadnezzar': 'Nebukadnezar',
 
-  'capture.addToCellar': 'Flaschen für den Keller',
+  'capture.mode': 'Was fügen Sie hinzu?',
+  'capture.toCellar': 'In den Keller legen',
+  'capture.tasted': 'Gerade verkostet',
+  'capture.tastedHint': 'Wird mit einer Verkostung gespeichert. Keine Flasche kommt in den Keller.',
 
   'stock.add': 'Hinzufügen',
   'stock.quantity': 'Flaschen',
