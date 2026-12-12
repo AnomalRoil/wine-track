@@ -46,10 +46,9 @@
     if (!isEmptySheet(filled)) saved.sheet = filled
     const kept = new Set(saved.sheet?.photoIds)
     const added = Object.values($state.snapshot(pending)).filter((p) => kept.has(p.id))
-    const removed = (initial?.sheet?.photoIds ?? []).filter((id) => !kept.has(id))
     let ok: boolean
     try {
-      ok = await saveTasting(saved, { since, edit: initial !== undefined, added, removedPhotoIds: removed })
+      ok = await saveTasting(saved, { since, edit: initial !== undefined, added, replaces: initial?.sheet?.photoIds })
     } finally {
       saving = false
     }
@@ -62,7 +61,7 @@
     if (!latest) return
     const before = new Set(initial?.sheet?.photoIds)
     initial = $state.snapshot(latest)
-    // A restore may have dropped stored photos the draft still points at, or brought new ones:
+    // A restore or a crop may have dropped stored photos the draft still points at, or brought new ones:
     // keep only photos that still exist or were added in this form, plus the restored ones.
     const stored = latest.sheet?.photoIds ?? []
     const restored = stored.filter((id) => !before.has(id) && !sheet.photoIds.includes(id))

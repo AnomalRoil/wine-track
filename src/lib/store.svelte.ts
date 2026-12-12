@@ -278,19 +278,24 @@ export interface TastingSave {
   edit?: boolean
   /** Photos the tasting gained. */
   added?: Photo[]
-  /** Photos it no longer shows. */
-  removedPhotoIds?: string[]
+  /** The tasting's photoIds as the form showed them; those it no longer shows are deleted. */
+  replaces?: string[]
 }
 
 /**
  * Saves a tasting with its photo changes. False when its wine is gone, a restore ran
- * since the form opened, or the tasting it edits was deleted.
+ * since the form opened, or the tasting it edits was deleted or its photos are no longer
+ * the ones `replaces` names.
  */
-export function saveTasting(tasting: Tasting, { since, edit = false, added = [], removedPhotoIds = [] }: TastingSave): Promise<boolean> {
+export function saveTasting(tasting: Tasting, { since, edit = false, added = [], replaces = [] }: TastingSave): Promise<boolean> {
   return writes(async () => {
     if (since !== generation || !store.wines.some((w) => w.id === tasting.wineId)) return false
-    if (edit && !store.tastings.some((t) => t.id === tasting.id)) return false
-    await db.putTasting($state.snapshot(tasting), added, removedPhotoIds)
+    if (edit) {
+      const current = store.tastings.find((t) => t.id === tasting.id)
+      if (!current || !sameIds(current.sheet?.photoIds ?? [], replaces)) return false
+    }
+    const kept = tasting.sheet?.photoIds ?? []
+    await db.putTasting($state.snapshot(tasting), added, replaces.filter((id) => !kept.includes(id)))
     upsert(store.tastings, tasting)
     return true
   })
@@ -298,10 +303,12 @@ export function saveTasting(tasting: Tasting, { since, edit = false, added = [],
 
 /**
  * Puts `photo`, a crop of photo `from`, in its place among a stored tasting's photos and
- * deletes `from`. False when the tasting or that photo is gone, or the write fails.
+ * deletes `from`. False when a restore ran since `since`, the tasting or that photo is
+ * gone, or the write fails.
  */
-export function replaceTastingPhoto(tastingId: string, from: string, photo: Photo): Promise<boolean> {
+export function replaceTastingPhoto(tastingId: string, from: string, photo: Photo, since = generation): Promise<boolean> {
   return writes(async () => {
+    if (since !== generation) return false
     const current = store.tastings.find((t) => t.id === tastingId)
     if (!current?.sheet?.photoIds.includes(from)) return false
     const tasting = { ...current, sheet: { ...current.sheet, photoIds: replacePhoto(current.sheet.photoIds, from, photo.id) } }

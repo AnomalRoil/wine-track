@@ -629,13 +629,41 @@ it('replaces a cropped tasting photo in place and deletes the old one', async ()
 it('drops a tasting crop whose photo was removed meanwhile', async () => {
   const tasting = { id: 't', wineId: 'w1', date: '2026-01-01', rating: 4, notes: '', sheet: { ...emptySheet(), photoIds: ['p1'] } }
   store.tastings = [tasting]
-  const edited = saveTasting({ ...tasting, sheet: { ...tasting.sheet, photoIds: [] } }, { since: storeGeneration(), edit: true, removedPhotoIds: ['p1'] })
+  const edited = saveTasting({ ...tasting, sheet: { ...tasting.sheet, photoIds: [] } }, { since: storeGeneration(), edit: true, replaces: ['p1'] })
   const replaced = replaceTastingPhoto('t', 'p1', { id: 'c1', blob: new Blob(['crop']) })
   await release(edited, replaced)
 
   expect(await replaced).toBe(false)
   expect(db.putTasting).toHaveBeenCalledTimes(1)
   expect(store.tastings[0].sheet?.photoIds).toEqual([])
+})
+
+it('drops a tasting edit whose photos were cropped meanwhile', async () => {
+  const tasting = { id: 't', wineId: 'w1', date: '2026-01-01', rating: 4, notes: '', sheet: { ...emptySheet(), photoIds: ['p1'] } }
+  store.tastings = [tasting]
+  const replaced = replaceTastingPhoto('t', 'p1', { id: 'c1', blob: new Blob(['crop']) })
+  const edited = saveTasting({ ...tasting, notes: 'Edited' }, { since: storeGeneration(), edit: true, replaces: ['p1'] })
+  await release(replaced, edited)
+
+  expect(await edited).toBe(false)
+  expect(db.putTasting).toHaveBeenCalledTimes(1)
+  expect(store.tastings[0].sheet?.photoIds).toEqual(['c1'])
+})
+
+it('drops a tasting crop started before a restore', async () => {
+  const tasting = { id: 't', wineId: 'w1', date: '2026-01-01', rating: 4, notes: '', sheet: { ...emptySheet(), photoIds: ['p1'] } }
+  const backup: db.Data = { wines: [makeWine()], tastings: [tasting], cellars: [cellar('home')], movements: [], racks: [], placements: [] }
+  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(backup))
+  store.tastings = [tasting]
+  const since = storeGeneration()
+
+  const restored = restore(backup, [{ id: 'p1', blob: new Blob() }])
+  const replaced = replaceTastingPhoto('t', 'p1', { id: 'c1', blob: new Blob(['crop']) }, since)
+  await release(restored, replaced)
+
+  expect(await replaced).toBe(false)
+  expect(db.putTasting).not.toHaveBeenCalled()
+  expect(store.tastings[0].sheet?.photoIds).toEqual(['p1'])
 })
 
 it('drops a tasting edit started before a restore', async () => {
