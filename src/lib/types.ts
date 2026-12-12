@@ -1,3 +1,4 @@
+import type { Crop } from './crop'
 import type { GrapeShares } from './grapes'
 import type { SCALES, Shade } from './tasting'
 
@@ -106,7 +107,8 @@ export interface Wine extends Aging {
   value: number | null
   /** Every value ever set, oldest first; the last entry equals `value`. */
   valueHistory: PricePoint[]
-  photoId: string | null
+  /** Photos in display order, at most MAX_PHOTOS; the first is the cover shown in lists. */
+  photoIds: string[]
   /** "YYYY-MM-DD" deadline to drink the wine, or null. */
   drinkBy: string | null
   /** "YYYY-MM-DD" reminder to taste again, or null. */
@@ -233,7 +235,11 @@ export interface TastingSheet {
 
 export interface Photo {
   id: string
+  /** The image shown: the original, or its crop when `crop` is set. */
   blob: Blob
-  /** Square list icon; generated lazily for photos saved before it existed. */
+  /** Square list icon of `blob`; generated lazily for photos saved before it existed. */
   thumb?: Blob
+  /** The uncropped image, kept with `crop` so the crop can change or be reset. */
+  original?: Blob
+  crop?: Crop
 }

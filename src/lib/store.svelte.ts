@@ -7,6 +7,7 @@ import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
+import { appendPhotos, sameIds } from './photos'
 import { serial } from './serial'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
@@ -64,7 +65,7 @@ export function restore(data: db.Data, photos: Photo[]): Promise<void> {
     generation++
     try {
       const images = new Set(photos.map((p) => p.id))
-      const wines = data.wines.map((w) => (w.photoId && !images.has(w.photoId) ? { ...w, photoId: null } : w))
+      const wines = data.wines.map((w) => ({ ...w, photoIds: w.photoIds.filter((id) => images.has(id)) }))
       const tastings = data.tastings.map((t) =>
         t.sheet ? { ...t, sheet: { ...t.sheet, photoIds: t.sheet.photoIds.filter((id) => images.has(id)) } } : t,
       )
@@ -145,11 +146,14 @@ export function movementsFor(wineId: string): Movement[] {
     .sort((a, b) => b.date.localeCompare(a.date))
 }
 
-/** A wine's new label photo, or null to remove it, chosen in an editor that showed `replaces`. */
+/** A wine's photos as an editor that showed `replaces` left them. */
 export interface PhotoChange {
-  photo: Photo | null
-  /** The wine's photoId as the editor showed it. */
-  replaces: string | null
+  /** Cover first. */
+  photoIds: string[]
+  /** The new or recropped photos among them. */
+  added: Photo[]
+  /** The wine's photoIds as the editor showed them; those no longer in `photoIds` are deleted. */
+  replaces: string[]
 }
 
 /** How a wine edit ended: 'stale' when the data changed under the editor, 'failed' when the write did. */
@@ -157,21 +161,22 @@ export type Patched = 'saved' | 'stale' | 'failed'
 
 /**
  * Changes a wine, applying `patch` to the wine as the previous writes left it, and `picture`
- * in the same write, deleting the photo it replaces. Stale when the wine is gone, when a
+ * in the same write, deleting the photos it drops. Stale when the wine is gone, when a
  * restore ran since `since`, a storeGeneration() read when an editor opened, or when the
- * wine's photo is no longer the one `picture` replaces.
+ * wine's photos are no longer the ones `picture` replaces.
  */
 export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, since = generation, picture?: PhotoChange): Promise<Patched> {
   return writes(async () => {
     if (since !== generation) return 'stale'
     const i = store.wines.findIndex((w) => w.id === id)
     if (i < 0) return 'stale'
-    if (picture && store.wines[i].photoId !== picture.replaces) return 'stale'
-    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoId: picture.photo?.id ?? null }) }
+    if (picture && !sameIds(store.wines[i].photoIds, picture.replaces)) return 'stale'
+    const wine = { ...store.wines[i], ...patch($state.snapshot(store.wines[i])), ...(picture && { photoIds: picture.photoIds }) }
     // An edit of the grapes alone must not leave shares of grapes it removed.
     wine.grapeShares = cleanShares(wine.grapes, wine.grapeShares)
+    const dropped = picture ? picture.replaces.filter((id) => !picture.photoIds.includes(id)) : []
     try {
-      await db.putWine($state.snapshot(wine), picture?.photo ?? null, [], picture?.replaces ?? null)
+      await db.putWine($state.snapshot(wine), picture?.added ?? [], [], dropped)
     } catch (e) {
       console.error('Saving the wine failed', e)
       return 'failed'
@@ -191,18 +196,18 @@ export function setWineValue(id: string, value: number | null, date: string, sin
 }
 
 /**
- * Adds a new wine with its label photo and stock additions, all or nothing. False when a
+ * Adds a new wine with its photos and stock additions, all or nothing. False when a
  * restore ran since `since`, a storeGeneration() read when the save started, when an
  * addition's cellar is gone, or when the write fails.
  */
-export function addWine(wine: Wine, photo: Photo | null, movements: Movement[], since = generation): Promise<boolean> {
+export function addWine(wine: Wine, photos: Photo[], movements: Movement[], since = generation): Promise<boolean> {
   return writes(async () => {
     if (since !== generation) return false
     const wineIds = new Set([...store.wines.map((w) => w.id), wine.id])
     if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
     wine = { ...wine, grapeShares: cleanShares(wine.grapes, wine.grapeShares) }
     try {
-      await db.putWine($state.snapshot(wine), photo, $state.snapshot(movements))
+      await db.putWine($state.snapshot(wine), photos, $state.snapshot(movements))
     } catch {
       // The transaction rolled back, so the caller keeps the draft and can retry without a duplicate.
       return false
@@ -214,11 +219,12 @@ export function addWine(wine: Wine, photo: Photo | null, movements: Movement[], 
 }
 
 /**
- * Adds stock additions to a stored wine, giving it `photo` and `lwin` when it has none yet,
- * all or nothing. Returns the wine as saved; null when it is gone, has a code other than
- * `lwin`, a restore ran since `since`, an addition's cellar is gone, or the write fails.
+ * Adds stock additions and `photos` to a stored wine, after its own photos and as many as fit,
+ * and gives it `lwin` when it has no code yet, all or nothing. Returns the wine as saved; null
+ * when it is gone, has a code other than `lwin`, a restore ran since `since`, an addition's
+ * cellar is gone, or the write fails.
  */
-export function addToWine(id: string, photo: Photo | null, lwin: string | null, movements: Movement[], since = generation): Promise<Wine | null> {
+export function addToWine(id: string, photos: Photo[], lwin: string | null, movements: Movement[], since = generation): Promise<Wine | null> {
   return writes(async () => {
     if (since !== generation) return null
     const i = store.wines.findIndex((w) => w.id === id)
@@ -226,12 +232,13 @@ export function addToWine(id: string, photo: Photo | null, lwin: string | null, 
     if (!canRecord(stock, movements, new Set(store.wines.map((w) => w.id)), new Set(store.cellars.map((c) => c.id)))) return null
     const current = store.wines[i]
     if (lwin && current.lwin && lwin !== current.lwin) return null
-    const newPhoto = current.photoId ? null : photo
+    const photoIds = appendPhotos(current.photoIds, photos.map((p) => p.id))
+    const added = photos.filter((p) => photoIds.includes(p.id) && !current.photoIds.includes(p.id))
     const newLwin = current.lwin ? null : lwin
-    if (!newPhoto && !newLwin && movements.length === 0) return current
-    const wine = { ...current, ...(newPhoto && { photoId: newPhoto.id }), ...(newLwin && { lwin: newLwin }) }
+    if (added.length === 0 && !newLwin && movements.length === 0) return current
+    const wine = { ...current, photoIds, ...(newLwin && { lwin: newLwin }) }
     try {
-      await db.putWine($state.snapshot(wine), newPhoto, $state.snapshot(movements))
+      await db.putWine($state.snapshot(wine), added, $state.snapshot(movements))
     } catch {
       return null
     }
@@ -245,11 +252,11 @@ export function addToWine(id: string, photo: Photo | null, lwin: string | null, 
 /** Stores a thumbnail made for a photo read at `since`, unless a restore or deletion dropped the photo. */
 export function saveThumb(photo: Photo, since: number): Promise<void> {
   return writes(async () => {
-    if (since === generation && store.wines.some((w) => w.photoId === photo.id)) await db.putPhoto(photo)
+    if (since === generation && store.wines.some((w) => w.photoIds.includes(photo.id))) await db.putPhoto(photo)
   })
 }
 
-/** Deletes a wine as the previous writes left it, with its photo, tastings, stock and slots. */
+/** Deletes a wine as the previous writes left it, with its photos, tastings, stock and slots. */
 export function removeWine(id: string, since = generation): Promise<void> {
   return writes(async () => {
     if (since !== generation) return
