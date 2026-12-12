@@ -279,6 +279,7 @@ it('crops a stored photo in the editor and replaces it on save', async () => {
   await fireEvent.click(button('Apply'))
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull())
   expect(vi.mocked(cropPhoto).mock.calls[0]).toEqual([original, { x: 0, y: 0, width: 1, height: 1, rotation: 90 }])
+  expect(() => structuredClone(vi.mocked(cropPhoto).mock.calls[0][1])).not.toThrow()
   await fireEvent.click(button('Close'))
 
   await saveEditor()

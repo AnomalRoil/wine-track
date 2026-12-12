@@ -63,7 +63,8 @@
     busy = true
     failed = false
     try {
-      await ondone(await cropPhoto(photo, crop))
+      // IndexedDB cannot store the state proxy.
+      await ondone(await cropPhoto(photo, $state.snapshot(crop)))
     } catch {
       failed = true
     } finally {
