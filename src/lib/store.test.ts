@@ -21,6 +21,7 @@ import {
   removeRack,
   removeTasting,
   removeWine,
+  replaceTastingPhoto,
   restore,
   patchWine,
   saveTasting,
@@ -610,6 +611,31 @@ it('keeps a tasting deleted while an edit of it waited', async () => {
   expect(await edited).toBe(false)
   expect(db.putTasting).not.toHaveBeenCalled()
   expect(store.tastings).toEqual([])
+})
+
+it('replaces a cropped tasting photo in place and deletes the old one', async () => {
+  const tasting = { id: 't', wineId: 'w1', date: '2026-01-01', rating: 4, notes: '', sheet: { ...emptySheet(), photoIds: ['p1', 'p2'] } }
+  store.tastings = [tasting]
+  const cropped = { id: 'c1', blob: new Blob(['crop']) }
+
+  const replaced = replaceTastingPhoto('t', 'p1', cropped)
+  await release(replaced)
+
+  expect(await replaced).toBe(true)
+  expect(vi.mocked(db.putTasting).mock.calls[0].slice(1)).toEqual([[cropped], ['p1']])
+  expect(store.tastings[0].sheet?.photoIds).toEqual(['c1', 'p2'])
+})
+
+it('drops a tasting crop whose photo was removed meanwhile', async () => {
+  const tasting = { id: 't', wineId: 'w1', date: '2026-01-01', rating: 4, notes: '', sheet: { ...emptySheet(), photoIds: ['p1'] } }
+  store.tastings = [tasting]
+  const edited = saveTasting({ ...tasting, sheet: { ...tasting.sheet, photoIds: [] } }, { since: storeGeneration(), edit: true, removedPhotoIds: ['p1'] })
+  const replaced = replaceTastingPhoto('t', 'p1', { id: 'c1', blob: new Blob(['crop']) })
+  await release(edited, replaced)
+
+  expect(await replaced).toBe(false)
+  expect(db.putTasting).toHaveBeenCalledTimes(1)
+  expect(store.tastings[0].sheet?.photoIds).toEqual([])
 })
 
 it('drops a tasting edit started before a restore', async () => {

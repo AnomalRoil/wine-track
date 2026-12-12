@@ -7,7 +7,7 @@ import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
-import { appendPhotos, sameIds } from './photos'
+import { appendPhotos, replacePhoto, sameIds } from './photos'
 import { serial } from './serial'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
@@ -291,6 +291,25 @@ export function saveTasting(tasting: Tasting, { since, edit = false, added = [],
     if (since !== generation || !store.wines.some((w) => w.id === tasting.wineId)) return false
     if (edit && !store.tastings.some((t) => t.id === tasting.id)) return false
     await db.putTasting($state.snapshot(tasting), added, removedPhotoIds)
+    upsert(store.tastings, tasting)
+    return true
+  })
+}
+
+/**
+ * Puts `photo`, a crop of photo `from`, in its place among a stored tasting's photos and
+ * deletes `from`. False when the tasting or that photo is gone, or the write fails.
+ */
+export function replaceTastingPhoto(tastingId: string, from: string, photo: Photo): Promise<boolean> {
+  return writes(async () => {
+    const current = store.tastings.find((t) => t.id === tastingId)
+    if (!current?.sheet?.photoIds.includes(from)) return false
+    const tasting = { ...current, sheet: { ...current.sheet, photoIds: replacePhoto(current.sheet.photoIds, from, photo.id) } }
+    try {
+      await db.putTasting($state.snapshot(tasting), [photo], [from])
+    } catch {
+      return false
+    }
     upsert(store.tastings, tasting)
     return true
   })
