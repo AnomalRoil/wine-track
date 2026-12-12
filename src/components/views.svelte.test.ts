@@ -184,6 +184,9 @@ describe('Overview with tastings only', () => {
     expect(screen.getByText('Ratings')).toBeTruthy()
     expect(screen.getByText('No bottles in stock.')).toBeTruthy()
     expect(screen.getByText('No bottles added or removed in this period.')).toBeTruthy()
+    expect(screen.getByText('No bottles added yet.')).toBeTruthy()
+    expect(screen.getByText('No bottle has gained value yet.')).toBeTruthy()
+    expect(screen.getByText('No bottles drunk yet.')).toBeTruthy()
   })
 
   it('stays empty without bottles or tastings', () => {

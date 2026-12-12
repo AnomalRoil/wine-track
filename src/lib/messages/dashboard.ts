@@ -48,6 +48,9 @@ export const en = {
 
   'dashboard.topAdded': 'Top added value',
   'dashboard.drunkRegions': 'Most drunk regions',
+  'dashboard.noValue': 'No bottles added yet.',
+  'dashboard.noGains': 'No bottle has gained value yet.',
+  'dashboard.noDrunk': 'No bottles drunk yet.',
   'dashboard.ratings': 'Ratings',
   'dashboard.tastings': '{n} {n|tasting|tastings}',
 
@@ -104,6 +107,9 @@ export const fr: Messages<typeof en> = {
 
   'dashboard.topAdded': 'Meilleures plus-values',
   'dashboard.drunkRegions': 'Régions les plus bues',
+  'dashboard.noValue': 'Aucune bouteille ajoutée pour l’instant.',
+  'dashboard.noGains': 'Aucune bouteille n’a encore pris de valeur.',
+  'dashboard.noDrunk': 'Aucune bouteille bue pour l’instant.',
   'dashboard.ratings': 'Notes',
   'dashboard.tastings': '{n} {n|dégustation|dégustations}',
 
@@ -160,6 +166,9 @@ export const de: Messages<typeof en> = {
 
   'dashboard.topAdded': 'Größter Wertzuwachs',
   'dashboard.drunkRegions': 'Meistgetrunkene Regionen',
+  'dashboard.noValue': 'Noch keine Flaschen hinzugefügt.',
+  'dashboard.noGains': 'Noch keine Flasche hat an Wert gewonnen.',
+  'dashboard.noDrunk': 'Noch keine Flaschen getrunken.',
   'dashboard.ratings': 'Bewertungen',
   'dashboard.tastings': '{n} {n|Verkostung|Verkostungen}',
 
