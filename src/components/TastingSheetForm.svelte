@@ -2,13 +2,14 @@
   import { t } from '../lib/i18n.svelte'
   import { answerLabel } from '../lib/labels'
   import { makeThumb, processPhoto } from '../lib/photo'
+  import { replacePhoto } from '../lib/photos'
   import { SCALES, SHADES, shadeChoices, type ScaleName } from '../lib/tasting'
   import type { Photo, TastingSheet, WineColor } from '../lib/types'
   import AromaPicker from './AromaPicker.svelte'
   import ChipInput from './ChipInput.svelte'
   import ChoiceRow from './ChoiceRow.svelte'
   import Icon from './Icon.svelte'
-  import TastingPhotos from './TastingPhotos.svelte'
+  import PhotoStrip from './PhotoStrip.svelte'
 
   let {
     sheet = $bindable(),
@@ -71,6 +72,12 @@
     sheet.photoIds = sheet.photoIds.filter((p) => p !== photoId)
     delete pending[photoId]
   }
+
+  function cropPhoto(photoId: string, photo: Photo) {
+    pending[photo.id] = photo
+    sheet.photoIds = replacePhoto(sheet.photoIds, photoId, photo.id)
+    delete pending[photoId]
+  }
 </script>
 
 <section>
@@ -82,7 +89,7 @@
   <label for="{id}-meal">{t('tasting.meal')}</label>
   <input id="{id}-meal" type="text" bind:value={sheet.meal} />
   <span class="label">{t('tasting.photos')}</span>
-  <TastingPhotos ids={sheet.photoIds} {pending} onremove={removePhoto} />
+  <PhotoStrip ids={sheet.photoIds} {pending} onremove={removePhoto} oncrop={cropPhoto} />
   <div class="row wrap take">
     <label class="button">
       <Icon name="camera" size={20} />{t('tasting.takePhoto')}

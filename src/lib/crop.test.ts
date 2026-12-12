@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cropPixels, dragCrop, fitWithin, FULL_CROP, isFullCrop, MIN_CROP, rotateCrop, turnedSize, type Crop } from './crop'
+import { cropPixels, dragCrop, fitWithin, FULL_CROP, isFullCrop, MIN_CROP, rotateCrop, sameCrop, turnedSize, type Crop } from './crop'
 
 const crop = (x: number, y: number, width: number, height: number, rotation: Crop['rotation'] = 0): Crop => ({ x, y, width, height, rotation })
 
@@ -64,4 +64,10 @@ describe('fitWithin', () => {
   it('scales the long side down', () => expect(fitWithin(4000, 3000, 2048)).toEqual({ width: 2048, height: 1536 }))
   it('scales a tall image down', () => expect(fitWithin(1000, 3000, 1568)).toEqual({ width: 523, height: 1568 }))
   it('never scales up', () => expect(fitWithin(800, 600, 2048)).toEqual({ width: 800, height: 600 }))
+})
+
+it('sameCrop compares every field', () => {
+  expect(sameCrop(crop(0, 0, 1, 1), FULL_CROP)).toBe(true)
+  expect(sameCrop(crop(0, 0, 1, 1, 90), FULL_CROP)).toBe(false)
+  expect(sameCrop(crop(0.1, 0, 0.9, 1), FULL_CROP)).toBe(false)
 })
