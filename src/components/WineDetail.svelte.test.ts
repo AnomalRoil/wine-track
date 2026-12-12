@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { parseImport } from '../lib/csvImport'
 import * as db from '../lib/db'
-import { processPhoto } from '../lib/photo'
+import { cropPhoto, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { makeTasting, makeWine } from '../lib/testing'
@@ -17,6 +17,8 @@ vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
   processPhoto: vi.fn(async () => new Blob(['resized'], { type: 'image/jpeg' })),
   makeThumb: vi.fn(async () => new Blob(['thumb'], { type: 'image/jpeg' })),
+  renderCrop: vi.fn(async (blob: Blob) => blob),
+  cropPhoto: vi.fn(),
 }))
 
 /** Holds each wine write until the test releases it. */
@@ -175,95 +177,113 @@ it('shows the appellation before the region and saves an edited one', async () =
 const pickPhoto = (input: HTMLInputElement) =>
   fireEvent.change(input, { target: { files: [new File(['label'], 'label.jpg', { type: 'image/jpeg' })] } })
 const photoInput = (label: string) => screen.getByText(label).querySelector<HTMLInputElement>('input[type=file]')!
+const thumbs = () => screen.queryAllByRole('button', { name: /^Open photo/ })
+
+/** Saves the open editor, releasing its write. */
+async function saveEditor() {
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+}
 
 it('adds a picture to a wine without one on save', async () => {
   await openEditor()
   await pickPhoto(photoInput('Add picture'))
-  expect(await screen.findByText('Change picture')).toBeTruthy()
+  await vi.waitFor(() => expect(thumbs()).toHaveLength(1))
   expect(db.putWine).not.toHaveBeenCalled()
 
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
+  await saveEditor()
 
-  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
-  const [wine, photo, , replaced] = vi.mocked(db.putWine).mock.calls[0]
-  expect(photo).toMatchObject({ id: wine.photoId })
+  const [wine, photos, , dropped] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual([photos![0].id])
   // IndexedDB rejects reactive proxies.
-  expect(() => structuredClone(photo)).not.toThrow()
-  expect(await photo!.blob.text()).toBe('resized')
-  expect(replaced).toBeNull()
-  expect(store.wines[0].photoId).toBe(photo!.id)
+  expect(() => structuredClone(photos)).not.toThrow()
+  expect(await photos![0].blob.text()).toBe('resized')
+  expect(dropped).toEqual([])
+  expect(store.wines[0].photoIds).toEqual(wine.photoIds)
 })
 
-it('previews the chosen picture and drops the preview once removed', async () => {
+it('adds a back label after the stored photo and can make it the cover', async () => {
+  store.wines = [makeWine({ photoIds: ['old'] })]
   await openEditor()
   await pickPhoto(photoInput('Add picture'))
-  await screen.findByText('Change picture')
-  expect(document.querySelector<HTMLImageElement>('img.preview')?.src).toBe('blob:photo')
+  await vi.waitFor(() => expect(thumbs()).toHaveLength(2))
+  expect(screen.getByText('Cover')).toBeTruthy()
 
-  await fireEvent.click(button('Remove picture'))
+  await fireEvent.click(thumbs()[1])
+  await fireEvent.click(button('Make cover'))
+  await fireEvent.click(button('Close'))
+  await saveEditor()
 
-  expect(document.querySelector('img.preview')).toBeNull()
+  const [wine, photos, , dropped] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual([photos![0].id, 'old'])
+  expect(dropped).toEqual([])
 })
 
-it('saves a removal without waiting for the picture still being resized', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
-  vi.mocked(processPhoto).mockReturnValueOnce(new Promise(() => {}))
+it('removes a stored picture on save', async () => {
+  store.wines = [makeWine({ photoIds: ['old', 'back'] })]
   await openEditor()
-  await pickPhoto(photoInput('Change picture'))
-  await fireEvent.click(button('Remove picture'))
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Remove picture' })[0])
 
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
+  await saveEditor()
 
-  await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
+  expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([[], [], ['old']])
+  expect(store.wines[0].photoIds).toEqual(['back'])
 })
 
-it('leaves the stored picture alone when the edit is cancelled', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
+it('leaves the stored pictures alone when the edit is cancelled', async () => {
+  store.wines = [makeWine({ photoIds: ['old'] })]
   await openEditor()
-  await pickPhoto(photoInput('Change picture'))
-  await fireEvent.click(button('Remove picture'))
-  expect(screen.getByText('Add picture')).toBeTruthy()
+  await pickPhoto(photoInput('Add picture'))
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Remove picture' })[0])
 
   await fireEvent.click(button('Cancel'))
 
   expect(db.putWine).not.toHaveBeenCalled()
-  expect(store.wines[0].photoId).toBe('old')
+  expect(store.wines[0].photoIds).toEqual(['old'])
 })
 
-it('removes the stored picture on save', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
+it('drops a pending removal when a restore brings other pictures', async () => {
+  store.wines = [makeWine({ photoIds: ['old'] })]
   await openEditor()
   await fireEvent.click(button('Remove picture'))
-
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
-
-  await vi.waitFor(() => expect(store.wines[0].photoId).toBeNull())
-  expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([null, [], 'old'])
-})
-
-it('drops a pending removal when a restore brings another picture', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
-  await openEditor()
-  await fireEvent.click(button('Remove picture'))
-  const wines = [makeWine({ photoId: 'restored' })]
+  expect(thumbs()).toHaveLength(0)
+  const wines = [makeWine({ photoIds: ['restored'] })]
   vi.mocked(db.loadAll).mockResolvedValue({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] })
   await restore({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] }, [])
 
   await fireEvent.click(button('Save'))
   expect(await screen.findByText('Something changed in the meantime. Check and try again.')).toBeTruthy()
-  expect(screen.getByText('Change picture')).toBeTruthy()
+  expect(thumbs()).toHaveLength(1)
 
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
-  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
-  expect(store.wines[0].photoId).toBe('restored')
+  await saveEditor()
+  expect(store.wines[0].photoIds).toEqual(['restored'])
+})
+
+it('crops a stored photo in the editor and replaces it on save', async () => {
+  const original = { id: 'old', blob: new Blob(['old']) }
+  vi.mocked(db.getPhoto).mockResolvedValue(original)
+  const crop = { x: 0, y: 0, width: 0.5, height: 1, rotation: 0 as const }
+  const cropped = { id: 'cropped', blob: new Blob(['crop']), original: original.blob, crop }
+  vi.mocked(cropPhoto).mockResolvedValue(cropped)
+  store.wines = [makeWine({ photoIds: ['old', 'back'] })]
+  await openEditor()
+
+  await fireEvent.click(thumbs()[0])
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(screen.getByRole('img', { name: /Kept area/ })).toBeTruthy())
+  await fireEvent.click(button('Reset'))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull())
+  expect(vi.mocked(cropPhoto).mock.calls[0]).toEqual([original, { x: 0, y: 0, width: 1, height: 1, rotation: 90 }])
+  await fireEvent.click(button('Close'))
+
+  await saveEditor()
+  expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([[cropped], [], ['old']])
+  expect(store.wines[0].photoIds).toEqual(['cropped', 'back'])
 })
 
 it('locks the picture while a save waits for it', async () => {
@@ -276,20 +296,21 @@ it('locks the picture while a save waits for it', async () => {
   await fireEvent.click(button('Save'))
   expect(input.matches(':disabled')).toBe(true)
   expect(photoInput('Take picture').matches(':disabled')).toBe(true)
+  expect(name().matches(':disabled')).toBe(true)
   resized(new Blob(['first'], { type: 'image/jpeg' }))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
 
   await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
-  expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('first')
+  expect(await vi.mocked(db.putWine).mock.calls[0][1]![0].blob.text()).toBe('first')
 })
 
 it('locks the picture controls during a restore', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
+  store.wines = [makeWine({ photoIds: ['old'] })]
   await openEditor()
   store.restoring = true
 
-  await vi.waitFor(() => expect(photoInput('Change picture').matches(':disabled')).toBe(true))
+  await vi.waitFor(() => expect(photoInput('Add picture').matches(':disabled')).toBe(true))
   expect(button('Remove picture').matches(':disabled')).toBe(true)
 })
 
@@ -321,7 +342,7 @@ it('stops the save when the picture failed before Save', async () => {
   expect(db.putWine).not.toHaveBeenCalled()
 })
 
-it('saves once another picture replaces an unreadable one', async () => {
+it('saves once another picture follows an unreadable one', async () => {
   vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
   await openEditor()
   await pickPhoto(photoInput('Add picture'))
@@ -329,30 +350,27 @@ it('saves once another picture replaces an unreadable one', async () => {
   await fireEvent.click(button('Save'))
 
   await pickPhoto(photoInput('Add picture'))
-  await screen.findByText('Change picture')
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
+  await vi.waitFor(() => expect(thumbs()).toHaveLength(1))
+  await saveEditor()
 
-  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
-  expect(await vi.mocked(db.putWine).mock.calls[0][1]!.blob.text()).toBe('resized')
+  expect(await vi.mocked(db.putWine).mock.calls[0][1]![0].blob.text()).toBe('resized')
 })
 
 it('keeps the form and the chosen picture when the write fails', async () => {
   vi.mocked(db.putWine).mockRejectedValueOnce(new DOMException('closed', 'InvalidStateError'))
   await openEditor()
   await pickPhoto(photoInput('Add picture'))
-  await screen.findByText('Change picture')
+  await vi.waitFor(() => expect(thumbs()).toHaveLength(1))
 
   await fireEvent.click(button('Save'))
 
   expect(await screen.findByText('The changes could not be saved. Try again.')).toBeTruthy()
   expect(screen.queryByText('Something changed in the meantime. Check and try again.')).toBeNull()
-  expect(screen.getByText('Change picture')).toBeTruthy()
-  expect(store.wines[0].photoId).toBeNull()
+  expect(thumbs()).toHaveLength(1)
+  expect(store.wines[0].photoIds).toEqual([])
 })
 
-it('saves the other changes once an unreadable first picture is discarded', async () => {
+it('saves the other changes once an unreadable picture is discarded', async () => {
   vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
   await openEditor()
   await fireEvent.input(name(), { target: { value: 'Renamed' } })
@@ -362,27 +380,73 @@ it('saves the other changes once an unreadable first picture is discarded', asyn
 
   await fireEvent.click(button('Discard picture'))
   expect(screen.queryByText('The picture could not be read. Try another one.')).toBeNull()
-  await fireEvent.click(button('Save'))
-  await vi.waitFor(() => expect(pending).toHaveLength(1))
-  pending[0]()
+  await saveEditor()
 
-  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
-  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoId: null })
-  expect(vi.mocked(db.putWine).mock.calls[0][1]).toBeNull()
+  expect(store.wines[0]).toMatchObject({ name: 'Renamed', photoIds: [] })
+  expect(vi.mocked(db.putWine).mock.calls[0][1]).toEqual([])
 })
 
-it('locks the form while a save waits for the picture', async () => {
+it('says the picture is being prepared while it is resized', async () => {
   let resized!: (blob: Blob) => void
   vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
   await openEditor()
+
   await pickPhoto(photoInput('Add picture'))
 
-  await fireEvent.click(button('Save'))
-  expect(name().matches(':disabled')).toBe(true)
+  expect(screen.getByRole('status').textContent).toBe('Preparing picture…')
   resized(new Blob(['first'], { type: 'image/jpeg' }))
+  await vi.waitFor(() => expect(screen.queryByText('Preparing picture…')).toBeNull())
+  expect(thumbs()).toHaveLength(1)
+})
+
+it('offers no more photos once a wine has six', async () => {
+  store.wines = [makeWine({ photoIds: ['1', '2', '3', '4', '5', '6'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(screen.queryByText('Add picture')).toBeNull()
+
+  await fireEvent.click(button('Edit wine'))
+  expect(screen.queryByText('Add picture')).toBeNull()
+  expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
+})
+
+it('adds a photo from the wine page after the existing ones', async () => {
+  store.wines = [makeWine({ photoIds: ['old'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await pickPhoto(photoInput('Add picture'))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
-  await vi.waitFor(() => expect(screen.queryByLabelText('Wine name')).toBeNull())
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toHaveLength(2))
+  const [wine, photos] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(['old', photos![0].id])
+  expect(thumbs()).toHaveLength(2)
+})
+
+it('makes another photo the cover from the wine page viewer', async () => {
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
+  expect(screen.getByText('2 of 2')).toBeTruthy()
+  await fireEvent.click(button('Make cover'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toEqual(['b', 'a']))
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+})
+
+it('removes a photo from the wine page viewer once confirmed', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await fireEvent.click(button('Remove'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toEqual(['b']))
+  expect(vi.mocked(db.putWine).mock.calls[0].slice(1)).toEqual([[], [], ['a']])
+  expect(screen.getByRole('dialog')).toBeTruthy()
 })
 
 it('lets an unexpected save error through', async () => {
@@ -539,31 +603,16 @@ it('keeps an unfinished date typed while a failed clear was pending', async () =
   expect(input.value).toBe('')
 })
 
-it('shows the picture controls only in the edit page', async () => {
-  store.wines = [makeWine({ photoId: 'old' })]
+it('offers adding photos on the wine page and their full editing in the edit page', async () => {
+  store.wines = [makeWine({ photoIds: ['old'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  for (const label of ['Take picture', 'Add picture', 'Change picture', 'Remove picture']) {
-    expect(screen.queryByText(label)).toBeNull()
-  }
+  expect(screen.getByText('Take picture')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Remove picture' })).toBeNull()
 
   await fireEvent.click(button('Edit wine'))
 
-  for (const label of ['Take picture', 'Change picture', 'Remove picture']) {
-    expect(screen.getByText(label)).toBeTruthy()
-  }
-})
-
-it('says the picture is being prepared while it is resized', async () => {
-  let resized!: (blob: Blob) => void
-  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resized = resolve)))
-  await openEditor()
-
-  await pickPhoto(photoInput('Add picture'))
-
-  expect(screen.getByRole('status').textContent).toBe('Preparing picture…')
-  resized(new Blob(['first'], { type: 'image/jpeg' }))
-  await vi.waitFor(() => expect(screen.queryByText('Preparing picture…')).toBeNull())
-  expect(screen.getByText('Change picture')).toBeTruthy()
+  for (const label of ['Take picture', 'Add picture']) expect(screen.getByText(label)).toBeTruthy()
+  expect(button('Remove picture')).toBeTruthy()
 })
 
 it('ignores a late-resolving photo after switching and revokes the active URL on unmount', async () => {
@@ -581,10 +630,10 @@ it('ignores a late-resolving photo after switching and revokes the active URL on
     if (id === 'p1') return new Promise((resolve) => (resolveFirst = resolve))
     return Promise.resolve({ id, blob: new Blob([id]) })
   })
-  store.wines = [makeWine({ id: 'w1', photoId: 'p1' })]
+  store.wines = [makeWine({ id: 'w1', photoIds: ['p1'] })]
   const { unmount } = render(WineDetail, { wineId: 'w1', onclose: () => {} })
 
-  store.wines = [makeWine({ id: 'w1', photoId: 'p2' })]
+  store.wines = [makeWine({ id: 'w1', photoIds: ['p2'] })]
   await vi.waitFor(() => expect(document.querySelector<HTMLImageElement>('section.hero img')?.src).toBe('blob:photo-1'))
 
   resolveFirst({ id: 'p1', blob: new Blob(['p1']) })
@@ -598,9 +647,9 @@ it('ignores a late-resolving photo after switching and revokes the active URL on
   expect(revoked).toEqual(['blob:photo-1'])
 })
 
-it('closes the fullscreen hero photo on Escape', async () => {
+it('opens the cover in the viewer and closes it on Escape', async () => {
   vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', blob: new Blob(['img']) })
-  store.wines = [makeWine({ photoId: 'p1' })]
+  store.wines = [makeWine({ photoIds: ['p1'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
   const photo = await vi.waitFor(() => {
     const btn = document.querySelector<HTMLButtonElement>('button.photo')
@@ -609,10 +658,11 @@ it('closes the fullscreen hero photo on Escape', async () => {
   })
 
   await fireEvent.click(photo)
-  expect(photo.classList.contains('fullscreen')).toBe(true)
+  const dialog = screen.getByRole('dialog', { name: 'Photos' })
+  await vi.waitFor(() => expect(dialog.querySelector('.stage img')).not.toBeNull())
 
-  await fireEvent.keyDown(window, { key: 'Escape' })
-  expect(photo.classList.contains('fullscreen')).toBe(false)
+  await fireEvent.keyDown(dialog, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('keeps adding and editing a tasting mutually exclusive', async () => {
