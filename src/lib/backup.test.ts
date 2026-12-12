@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_AGING } from './aging'
 import { decodePhotos, encodeBackup, parseBackup, serializeBackup } from './backup'
+import { computeStock, tastedOnly } from './stock'
 import { emptySheet } from './tasting'
 import { makeMovement, makeTasting, makeWine } from './testing'
 import type { Tasting } from './types'
@@ -49,6 +50,25 @@ describe('backup', () => {
     }
     const parsed = parseBackup(serializeBackup(data, [photo, tastingPhoto], '2026-08-28T10:00:00Z'))
     expect(parsed).toEqual({ app: 'wine-track', version: 4, exportedAt: '2026-08-28T10:00:00Z', ...data, photos: [photo, tastingPhoto] })
+  })
+
+  it('keeps a tasted-only wine tasted only, with its photos, through a round trip', () => {
+    const labels = [
+      { id: 'front', mediaType: 'image/jpeg', data: 'CCCC' },
+      { id: 'back', mediaType: 'image/jpeg', data: 'DDDD' },
+      { id: 'glass', mediaType: 'image/jpeg', data: 'EEEE' },
+    ]
+    const data = {
+      wines: [wine, makeWine({ id: 'w2', photoIds: ['front', 'back'] })],
+      tastings: [makeTasting({ id: 't2', wineId: 'w2', sheet: { ...emptySheet(), photoIds: ['glass'] } })],
+      cellars: [{ id: 'main', name: '', position: 0, storage: {} }],
+      movements: [makeMovement()],
+      racks: [],
+      placements: [],
+    }
+    const parsed = parseBackup(serializeBackup(data, labels, '2026-12-12T10:00:00Z'))!
+    expect(parsed).toEqual({ app: 'wine-track', version: 4, exportedAt: '2026-12-12T10:00:00Z', ...data, photos: labels })
+    expect([...tastedOnly(computeStock(parsed.movements), parsed.tastings)]).toEqual(['w2'])
   })
 
   it('fills aging fields, grape shares and the LWIN missing from an older version 2 backup', () => {

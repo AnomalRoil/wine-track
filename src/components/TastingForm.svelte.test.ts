@@ -188,3 +188,29 @@ it('saves a cropped photo in place of the stored one and deletes the old one', a
   expect(added?.map((p) => p.id)).toEqual(['c1'])
   expect(removed).toEqual(['p1'])
 })
+
+it('saves place and people without opening the detailed sheet', async () => {
+  const ondone = vi.fn()
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.input(screen.getByLabelText('Place'), { target: { value: 'Chez Paul' } })
+  await fireEvent.input(screen.getByLabelText('Who was there'), { target: { value: 'Ana' } })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save tasting' }))
+
+  await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
+  expect(vi.mocked(db.putTasting).mock.lastCall?.[0].sheet).toMatchObject({ place: 'Chez Paul', people: ['Ana'] })
+})
+
+it('keeps the detailed sheet closed when editing a tasting with only place and people', async () => {
+  store.tastings = [makeTasting({ sheet: { ...emptySheet(), place: 'Chez Paul', people: ['Ana'] } })]
+  render(TastingForm, { wineId: 'w1', color: 'red', tasting: store.tastings[0], ondone: vi.fn() })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByLabelText<HTMLInputElement>('Place').value).toBe('Chez Paul')
+})
+
+it('opens the detailed sheet when editing a tasting with sheet details', async () => {
+  store.tastings = [makeTasting({ sheet: { ...emptySheet(), place: 'Chez Paul', acidity: 'high' } })]
+  render(TastingForm, { wineId: 'w1', color: 'red', tasting: store.tastings[0], ondone: vi.fn() })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('true')
+})

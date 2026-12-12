@@ -366,3 +366,77 @@ it('Offers to read the label again once another photo is added in the form', asy
   await screen.findByRole('button', { name: 'Read the label' })
   expect(screen.getAllByRole('button', { name: /^Open photo/ })).toHaveLength(2)
 })
+
+/** Opens a manual Just tasted capture of `wine` with a sheet photo still being resized. */
+async function tastedWithSlowPhoto(wine: string, onsaved: (wine: Wine) => void) {
+  let resize: (blob: Blob) => void = () => {}
+  vi.mocked(processPhoto).mockReturnValue(new Promise((resolve) => (resize = resolve)))
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+  await fireEvent.input(name(), { target: { value: wine } })
+  await fireEvent.input(document.querySelector('#producer')!, { target: { value: 'Dauvissat' } })
+  await fireEvent.click(screen.getByRole('button', { name: /Detailed tasting sheet/ }))
+  return { resize: (blob: Blob) => resize(blob) }
+}
+
+async function addSheetPhoto() {
+  const input = screen.getByText('Choose from gallery').querySelector('input[type="file"]') as HTMLInputElement
+  await fireEvent.change(input, { target: { files: [new File(['raw'], 'glass.jpg', { type: 'image/jpeg' })] } })
+}
+
+it('Saving a just tasted wine waits for its sheet photo and keeps it', async () => {
+  const onsaved = vi.fn()
+  const { resize } = await tastedWithSlowPhoto('Other', onsaved)
+  await addSheetPhoto()
+
+  const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  await fireEvent.submit(save.form!)
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(onsaved).not.toHaveBeenCalled()
+
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await waitFor(() => expect(save.disabled).toBe(false))
+  await fireEvent.click(save)
+
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  const [, tasting, photos] = vi.mocked(db.putWineTasting).mock.lastCall!
+  expect(photos).toHaveLength(1)
+  expect(tasting.sheet?.photoIds).toEqual([photos[0].id])
+})
+
+it('Adding the tasting to a duplicate waits for its sheet photo and keeps it', async () => {
+  store.wines = [makeWine({ name: 'Les Clos', producer: 'Dauvissat', vintage: null })]
+  const onsaved = vi.fn()
+  const { resize } = await tastedWithSlowPhoto('Les Clos', onsaved)
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const addTo = screen.getByRole('button', { name: 'Add the tasting to it' }) as HTMLButtonElement
+  await addSheetPhoto()
+
+  expect(addTo.disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Save as a new wine' }) as HTMLButtonElement).disabled).toBe(true)
+  await fireEvent.click(addTo)
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(db.putTasting).not.toHaveBeenCalled()
+
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await waitFor(() => expect(addTo.disabled).toBe(false))
+  await fireEvent.click(addTo)
+
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  const [tasting, added] = vi.mocked(db.putTasting).mock.lastCall!
+  expect(tasting).toMatchObject({ wineId: 'w1', sheet: { photoIds: [added!.at(0)!.id] } })
+  expect(store.movements).toEqual([])
+})
+
+it('A sheet photo resized after Cancel does not block the next capture', async () => {
+  const { resize } = await tastedWithSlowPhoto('Other', vi.fn())
+  await addSheetPhoto()
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await new Promise((resolve) => setTimeout(resolve))
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+  expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false)
+})

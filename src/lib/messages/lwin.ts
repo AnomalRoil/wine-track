@@ -22,6 +22,7 @@ export const en = {
   'lwin.importMatch': 'Found in LWIN: {name}',
   'dup.found': 'Your collection already has {name}.',
   'dup.addTo': 'Add the bottles to it',
+  'dup.addTasting': 'Add the tasting to it',
   'dup.open': 'Open it',
   'dup.saveNew': 'Save as a new wine',
 } as const
@@ -48,6 +49,7 @@ export const fr: Messages<typeof en> = {
   'lwin.importMatch': 'Trouvé dans LWIN : {name}',
   'dup.found': 'Votre collection contient déjà {name}.',
   'dup.addTo': 'Y ajouter les bouteilles',
+  'dup.addTasting': 'Y ajouter la dégustation',
   'dup.open': 'L’ouvrir',
   'dup.saveNew': 'Enregistrer comme nouveau vin',
 }
@@ -74,6 +76,7 @@ export const de: Messages<typeof en> = {
   'lwin.importMatch': 'In LWIN gefunden: {name}',
   'dup.found': 'Ihre Sammlung enthält bereits {name}.',
   'dup.addTo': 'Flaschen dort hinzufügen',
+  'dup.addTasting': 'Verkostung dort hinzufügen',
   'dup.open': 'Öffnen',
   'dup.saveNew': 'Als neuen Wein speichern',
 }

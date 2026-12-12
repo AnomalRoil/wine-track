@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** What the last capture added, kept for the session. */
+  let lastMode: 'cellar' | 'tasted' = 'cellar'
+</script>
+
 <script lang="ts">
   import { cleanAging, NO_AGING } from '../lib/aging'
   import { untrack } from 'svelte'
@@ -11,8 +16,9 @@
   import { failureText, wineLabel } from '../lib/labels'
   import { applyLwin, confidentMatch, displayName, duplicateOf, lwinFields, type LwinWine } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
-  import { addToWine, addWine, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
-  import type { Aging, Wine } from '../lib/types'
+  import { addTastedWine, addToWine, addWine, saveTasting, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
+  import { emptySheet, tastingSave } from '../lib/tasting'
+  import type { Aging, Photo, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
   import BottleGlyph from './BottleGlyph.svelte'
   import WineForm from './WineForm.svelte'
@@ -20,6 +26,7 @@
   import NeedsKey from './NeedsKey.svelte'
   import PhotoEdit from './PhotoEdit.svelte'
   import StockFields from './StockFields.svelte'
+  import TastingFields from './TastingFields.svelte'
 
   let {
     onsaved,
@@ -57,10 +64,19 @@
   let awaitingBack = $state(false)
   let photoFailed = $state(false)
   const cellars = $derived(sortedCellars())
-  let quantity = $state(untrack(() => (intoCellar ? 1 : 0)))
+  let mode = $state(untrack(() => (intoCellar ? 'cellar' : lastMode)))
+  let quantity = $state(1)
   let cellarId = $state(untrack(() => intoCellar ?? sortedCellars()[0].id))
   let unitPrice = $state<number | null>(null)
   let place = $state('')
+  let tastingDate = $state(today())
+  let rating = $state(3.5)
+  let notes = $state('')
+  let sheet = $state(emptySheet())
+  let sheetPhotos = $state<Record<string, Photo>>({})
+  /** Sheet photos still being resized, which every save waits for. */
+  let processing = $state(0)
+  let tastingFields = $state<TastingFields>()
   // generation drops a pending extraction; session also drops the navigation after a save.
   let generation = 0
   let session = 0
@@ -74,7 +90,7 @@
   }
   let saving = $state(false)
   /** A save, restore, or label read is in flight; each waits for the other. */
-  const pending = $derived(saving || reading || store.restoring)
+  const pending = $derived(saving || reading || store.restoring || processing > 0)
   /** A database wine the label looks like, offered until applied or ignored. */
   let lwinMatch = $state.raw<LwinWine | null>(null)
   /** A wine of the collection the draft repeats, shown instead of saving. */
@@ -117,9 +133,14 @@
     duplicate = null
     allowedDuplicateId = null
     stale = false
-    quantity = intoCellar ? 1 : 0
+    quantity = 1
     unitPrice = null
     place = ''
+    tastingDate = today()
+    rating = 3.5
+    notes = ''
+    sheet = emptySheet()
+    sheetPhotos = {}
     dropRead()
     session++
     awaitingBack = false
@@ -223,6 +244,20 @@
     lwinMatch = null
   }
 
+  function setMode(value: 'cellar' | 'tasted') {
+    mode = lastMode = value
+  }
+
+  /** The tasting the form describes, for wine `wineId`; commits the person being typed first. */
+  function tasting(wineId: string) {
+    tastingFields?.commit()
+    return tastingSave(
+      { id: crypto.randomUUID(), wineId, date: tastingDate, rating, notes },
+      $state.snapshot(sheet),
+      $state.snapshot(sheetPhotos),
+    )
+  }
+
   function saveAsNew() {
     if (pending || !form!.validate()) return
     allowedDuplicateId = duplicate!.id
@@ -242,14 +277,19 @@
     const { id } = duplicate!
     const { lwin } = $state.snapshot(draft)
     const since = storeGeneration()
+    const tasted = mode === 'tasted' ? tasting(id) : null
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
     const additions =
-      stock.quantity > 0 ? [{ id: crypto.randomUUID(), wineId: id, date: today(), kind: 'add' as const, ...stock, toCellarId: null, note: '' }] : []
+      !tasted && stock.quantity > 0
+        ? [{ id: crypto.randomUUID(), wineId: id, date: today(), kind: 'add' as const, ...stock, toCellarId: null, note: '' }]
+        : []
     saving = true
     const current = session
     let wine: Wine | null
     try {
       wine = await addToWine(id, await takenPhotos(), lwin, additions, since)
+      // A retry after a failed tasting finds the photos and code already written, so addToWine writes nothing again.
+      if (wine && tasted && !(await saveTasting(tasted.tasting, { since, added: tasted.added }).catch(() => false))) wine = null
     } finally {
       saving = false
     }
@@ -292,9 +332,11 @@
     const since = storeGeneration()
     const fields = { ...$state.snapshot(draft), ...cleanAging($state.snapshot(aging)) }
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
+    const id = crypto.randomUUID()
+    const tasted = mode === 'tasted' ? tasting(id) : null
     const taken = await takenPhotos()
     const wine: Wine = {
-      id: crypto.randomUUID(),
+      id,
       ...fields,
       wished: false,
       value: null,
@@ -306,9 +348,11 @@
     }
     const additions =
       stock.quantity > 0
-        ? [{ id: crypto.randomUUID(), wineId: wine.id, date: today(), kind: 'add' as const, ...stock, toCellarId: null, note: '' }]
+        ? [{ id: crypto.randomUUID(), wineId: id, date: today(), kind: 'add' as const, ...stock, toCellarId: null, note: '' }]
         : []
-    const saved = await addWine(wine, taken, additions, since)
+    const saved = tasted
+      ? await addTastedWine(wine, tasted.tasting, [...taken, ...tasted.added], since)
+      : await addWine(wine, taken, additions, since)
     // Left while writing: the wine is kept, the caller no longer expects it.
     if (current !== session) return
     stale = !saved
@@ -369,7 +413,7 @@
       </div>
     </div>
   {/if}
-  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} onsave={save} oncancel={oncancel ?? reset}>
+  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} saveBlocked={processing > 0} onsave={save} oncancel={oncancel ?? reset}>
     {#snippet photoNote()}
       <PhotoEdit {photos} />
       {@const readable = photos.ids.length > 0 && !labelRead && !extractError}
@@ -386,19 +430,45 @@
     {/snippet}
     {#snippet extra()}
       {#if !intoCellar}
-        <h2>{t('capture.addToCellar')}</h2>
+        <span class="mode-label" id="capture-mode">{t('capture.mode')}</span>
+        <div class="connected mode" role="group" aria-labelledby="capture-mode">
+          {#each [['cellar', t('capture.toCellar')], ['tasted', t('capture.tasted')]] as const as [value, text] (value)}
+            <button type="button" class={mode === value ? 'primary' : 'tonal'} aria-pressed={mode === value} onclick={() => setMode(value)}>
+              {text}
+            </button>
+          {/each}
+        </div>
       {/if}
-      <StockFields
-        bind:quantity
-        bind:unitPrice
-        bind:place
-        bind:cellarId
-        min={intoCellar ? 1 : 0}
-        required={Boolean(intoCellar)}
-        showPurchase
-        showCellar={!intoCellar && quantity > 0 && cellars.length > 1}
-        {cellars}
-      />
+      {#if mode === 'cellar'}
+        <StockFields
+          bind:quantity
+          bind:unitPrice
+          bind:place
+          bind:cellarId
+          min={intoCellar ? 1 : 0}
+          required={Boolean(intoCellar)}
+          showPurchase
+          showCellar={!intoCellar && quantity > 0 && cellars.length > 1}
+          {cellars}
+        />
+      {:else}
+        <p class="muted hint">{t('capture.tastedHint')}</p>
+      {/if}
+      <!-- Stays mounted while a sheet photo is resized, so switching back to the cellar does not lose it. -->
+      {#if mode === 'tasted' || processing > 0}
+        <div hidden={mode !== 'tasted'}>
+          <TastingFields
+            bind:this={tastingFields}
+            bind:date={tastingDate}
+            bind:rating
+            bind:notes
+            bind:sheet
+            bind:pending={sheetPhotos}
+            bind:processing
+            color={draft.color}
+          />
+        </div>
+      {/if}
       <details class="aging">
         <summary>{t('aging.title')}</summary>
         <AgingFields bind:aging wine={draft} busy={reading} />
@@ -408,7 +478,7 @@
           <p>{t('dup.found', { name: wineLabel(duplicate) })}</p>
           <div class="row wrap">
             <button type="button" class="primary" disabled={pending} onclick={addToDuplicate}>
-              {intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
+              {mode === 'tasted' ? t('dup.addTasting') : intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
             </button>
             <button type="button" disabled={pending} onclick={saveAsNew}>{t('dup.saveNew')}</button>
           </div>
@@ -419,6 +489,23 @@
 {/if}
 
 <style>
+  .mode-label {
+    display: block;
+    margin: 1rem 0.25rem 0.4rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+  }
+
+  .mode > button {
+    flex: 1;
+    padding: 0 0.75rem;
+  }
+
+  .hint {
+    margin: 0.75rem 0.25rem 0;
+  }
+
   .aging {
     margin-top: 1rem;
   }

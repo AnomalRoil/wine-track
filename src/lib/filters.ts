@@ -1,6 +1,6 @@
 import { lastYear, phaseOf, urgency, type Phase } from './aging'
 import { matchesSearch } from './search'
-import { bottlesOf, type Stock } from './stock'
+import { bottlesOf, tastedOnly, type Stock } from './stock'
 import { identity } from './text'
 import type { Tasting, Wine, WineColor } from './types'
 
@@ -25,6 +25,8 @@ export interface WineFilter {
   minRating: number | null
   ownedOnly: boolean
   wishedOnly: boolean
+  /** Only wines with a tasting and no movement. */
+  tastedOnly: boolean
   /** Only wines with bottles in this cellar. */
   cellarId: string | null
   tag: string | null
@@ -42,6 +44,7 @@ export function emptyFilter(): WineFilter {
     minRating: null,
     ownedOnly: false,
     wishedOnly: false,
+    tastedOnly: false,
     cellarId: null,
     tag: null,
     phases: [],
@@ -59,6 +62,7 @@ export function isFilterActive(f: WineFilter): boolean {
     f.minRating !== null ||
     f.ownedOnly ||
     f.wishedOnly ||
+    f.tastedOnly ||
     f.cellarId !== null ||
     f.tag !== null ||
     f.phases.length > 0
@@ -89,9 +93,11 @@ function hasName(names: string[], name: string): boolean {
 
 export function filterWines(wines: Wine[], ctx: FilterContext, f: WineFilter): Wine[] {
   const ratings = f.minRating !== null ? ratingsByWine(ctx.tastings) : null
+  const tasted = f.tastedOnly ? tastedOnly(ctx.stock, ctx.tastings) : null
   return wines.filter((w) => {
     if (f.ownedOnly && bottlesOf(ctx.stock, w.id) <= 0) return false
     if (f.wishedOnly && !w.wished) return false
+    if (tasted && !tasted.has(w.id)) return false
     if (f.cellarId !== null && bottlesOf(ctx.stock, w.id, f.cellarId) <= 0) return false
     if (f.tag !== null && !hasName(w.tags, f.tag)) return false
     if (f.colors.length > 0 && !f.colors.includes(w.color)) return false

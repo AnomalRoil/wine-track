@@ -219,6 +219,25 @@ export function addWine(wine: Wine, photos: Photo[], movements: Movement[], sinc
 }
 
 /**
+ * Adds a new wine with its first tasting and their photos, all or nothing, without stock.
+ * False when a restore ran since `since` or the write fails.
+ */
+export function addTastedWine(wine: Wine, tasting: Tasting, photos: Photo[], since = generation): Promise<boolean> {
+  return writes(async () => {
+    if (since !== generation) return false
+    wine = { ...wine, grapeShares: cleanShares(wine.grapes, wine.grapeShares) }
+    try {
+      await db.putWineTasting($state.snapshot(wine), $state.snapshot(tasting), photos)
+    } catch {
+      return false
+    }
+    store.wines.push(wine)
+    store.tastings.push(tasting)
+    return true
+  })
+}
+
+/**
  * Adds stock additions and `photos` to a stored wine, after its own photos and as many as fit,
  * and gives it `lwin` when it has no code yet, all or nothing. Returns the wine as saved; null
  * when it is gone, has a code other than `lwin`, a restore ran since `since`, an addition's

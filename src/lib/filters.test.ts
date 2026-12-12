@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avgRating, distinctGrapes, distinctTags, emptyFilter, filterWines, regionTree, sortWines, type FilterContext } from './filters'
+import { avgRating, distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree, sortWines, type FilterContext } from './filters'
 import { computeStock } from './stock'
 import { makeMovement, makeWine as wine } from './testing'
 import type { Tasting } from './types'
@@ -66,6 +66,42 @@ describe('filterWines', () => {
     ]
     const got = filterWines(wines, ctx(tastings), { ...emptyFilter(), minRating: 4 }).map((w) => w.id)
     expect(got).toEqual(['w1'])
+  })
+})
+
+describe('filterWines with tasted-only wines', () => {
+  const four = [
+    wine({ id: 'stocked', name: 'Stocked' }),
+    wine({ id: 'emptied', name: 'Emptied' }),
+    wine({ id: 'tasted', name: 'Tasted' }),
+    wine({ id: 'listed', name: 'Listed' }),
+  ]
+  const fourCtx: FilterContext = {
+    tastings: [tasting({ id: 't1', wineId: 'tasted', rating: 4.5 })],
+    stock: computeStock([
+      makeMovement({ id: 'm1', wineId: 'stocked', cellarId: 'main' }),
+      makeMovement({ id: 'm2', wineId: 'emptied', cellarId: 'main' }),
+      makeMovement({ id: 'm3', wineId: 'emptied', kind: 'consume', cellarId: 'main' }),
+    ]),
+    buyPrices: new Map(),
+    year: 2026,
+  }
+  const cases: { name: string; patch: Partial<ReturnType<typeof emptyFilter>>; want: string[] }[] = [
+    { name: 'default', patch: {}, want: ['stocked', 'emptied', 'tasted', 'listed'] },
+    { name: 'tasted only', patch: { tastedOnly: true }, want: ['tasted'] },
+    { name: 'owned hides tasted', patch: { ownedOnly: true }, want: ['stocked'] },
+    { name: 'cellar hides tasted', patch: { cellarId: 'main' }, want: ['stocked'] },
+    { name: 'rating keeps tasted', patch: { minRating: 4 }, want: ['tasted'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      const got = filterWines(four, fourCtx, { ...emptyFilter(), ...c.patch }).map((w) => w.id)
+      expect(got).toEqual(c.want)
+    })
+  }
+
+  it('counts tasted only as active', () => {
+    expect(isFilterActive({ ...emptyFilter(), tastedOnly: true })).toBe(true)
   })
 })
 

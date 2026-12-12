@@ -6,7 +6,7 @@ import { cropPhoto, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
-import { makeTasting, makeWine } from '../lib/testing'
+import { makeMovement, makeTasting, makeWine } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
@@ -46,6 +46,21 @@ async function openEditor() {
 
 const name = () => screen.getByLabelText<HTMLInputElement>('Wine name')
 const button = (label: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name: label })
+
+it('labels the first tile Tasted only for a wine tasted and never stocked', async () => {
+  store.tastings = [makeTasting()]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(screen.getByText('Tasted only')).toBeTruthy()
+  expect(screen.queryByText('In stock')).toBeNull()
+})
+
+it('keeps In stock for a wine drunk to zero', async () => {
+  store.tastings = [makeTasting()]
+  store.movements = [makeMovement({ id: 'a', cellarId: 'home' }), makeMovement({ id: 'b', kind: 'consume', cellarId: 'home' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(screen.getByText('In stock')).toBeTruthy()
+  expect(screen.queryByText('Tasted only')).toBeNull()
+})
 
 it('keeps the draft after a restore and saves it on retry', async () => {
   await openEditor()

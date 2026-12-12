@@ -11,7 +11,7 @@
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
-  import { averageBuyPrice, bottlesOf } from '../lib/stock'
+  import { averageBuyPrice, bottlesOf, tastedOnly } from '../lib/stock'
   import {
     addToWine,
     currentStock,
@@ -58,6 +58,7 @@
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
+  const tasted = $derived(tastedOnly(stock, tastings).has(wineId))
   const perCellar = $derived(
     sortedCellars()
       .map((c) => ({ id: c.id, n: bottlesOf(stock, wineId, c.id) }))
@@ -226,8 +227,8 @@
 
   <div class="tiles">
     <div class="tile">
-      <span class="label">{t('detail.inStock')}</span>
-      <span class="big">{total}</span>
+      <span class="label">{tasted ? t('list.tastedOnly') : t('detail.inStock')}</span>
+      <span class="big">{tasted ? '—' : total}</span>
       {#if perCellar.length > 0}
         <span class="label">{perCellar.map((c) => (perCellar.length > 1 ? `${cellarName(c.id)}: ${c.n}` : cellarName(c.id))).join(' · ')}</span>
       {/if}

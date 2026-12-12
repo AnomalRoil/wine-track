@@ -91,7 +91,7 @@
 
 <h1>{t('dashboard.title')}</h1>
 
-{#if sum.bottles === 0 && store.movements.length === 0}
+{#if sum.bottles === 0 && store.movements.length === 0 && store.tastings.length === 0}
   <p class="muted center">{t('dashboard.empty')}</p>
 {:else}
   <div class="tiles">
@@ -153,10 +153,14 @@
     {/each}
   </div>
   <div class="card">
-    {#key dimension}
-      <ShareList items={shares} label={shareLabel} />
-    {/key}
-    {#if dimension === 'grape'}
+    {#if shares.length === 0}
+      <p class="muted">{t('dashboard.noStock')}</p>
+    {:else}
+      {#key dimension}
+        <ShareList items={shares} label={shareLabel} />
+      {/key}
+    {/if}
+    {#if dimension === 'grape' && shares.length > 0}
       <p class="muted note">{t('dashboard.grapeNote')}</p>
     {/if}
   </div>
@@ -167,45 +171,57 @@
     <button class="chip" class:active={byYear} onclick={() => (byYear = true)}>{t('dashboard.years')}</button>
   </h2>
   <div class="card">
-    <ColumnChart
-      labels={flows.map((f) => (byYear ? f.period : shortMonth(f.period)))}
-      titles={flows.map((f) => (byYear ? f.period : longMonth(f.period)))}
-      series={flowSeries(flows)}
-    />
+    {#if flows.every((f) => f.added + f.drunk + f.gifted === 0)}
+      <p class="muted">{t('dashboard.noFlows')}</p>
+    {:else}
+      <ColumnChart
+        labels={flows.map((f) => (byYear ? f.period : shortMonth(f.period)))}
+        titles={flows.map((f) => (byYear ? f.period : longMonth(f.period)))}
+        series={flowSeries(flows)}
+      />
+    {/if}
   </div>
 
-  {#if !settings.hidePrices && values.length > 0}
+  {#if !settings.hidePrices}
     <h2>{t('dashboard.valueOverTime')}</h2>
     <div class="card">
-      <LineChart
-        labels={values.map((p) => (valueByYear ? p.month : shortMonth(p.month)))}
-        titles={values.map((p) => (valueByYear ? p.month : longMonth(p.month)))}
-        series={[
-          { label: t('dashboard.valueLine'), color: 'var(--series-1)', values: values.map((p) => p.value) },
-          { label: t('dashboard.investedLine'), color: 'var(--series-2)', values: values.map((p) => p.invested) },
-        ]}
-        format={money}
-      />
-      <p class="muted note">{t('dashboard.valueNote')}</p>
+      {#if values.length === 0}
+        <p class="muted">{t('dashboard.noValue')}</p>
+      {:else}
+        <LineChart
+          labels={values.map((p) => (valueByYear ? p.month : shortMonth(p.month)))}
+          titles={values.map((p) => (valueByYear ? p.month : longMonth(p.month)))}
+          series={[
+            { label: t('dashboard.valueLine'), color: 'var(--series-1)', values: values.map((p) => p.value) },
+            { label: t('dashboard.investedLine'), color: 'var(--series-2)', values: values.map((p) => p.invested) },
+          ]}
+          format={money}
+        />
+        <p class="muted note">{t('dashboard.valueNote')}</p>
+      {/if}
     </div>
   {/if}
 
-  {#if !settings.hidePrices && gains.length > 0}
+  {#if !settings.hidePrices}
     <h2>{t('dashboard.topAdded')}</h2>
     {#each gains as g (g.wine.id)}
       <button class="card wine" onclick={() => onopen(g.wine)}>
         <span class="name">{wineLabel(g.wine)}</span>
         <span class="gain">+{money(g.added)}</span>
       </button>
+    {:else}
+      <p class="card muted">{t('dashboard.noGains')}</p>
     {/each}
   {/if}
 
-  {#if regions.length > 0}
-    <h2>{t('dashboard.drunkRegions')}</h2>
-    <div class="card">
+  <h2>{t('dashboard.drunkRegions')}</h2>
+  <div class="card">
+    {#if regions.length === 0}
+      <p class="muted">{t('dashboard.noDrunk')}</p>
+    {:else}
       <ShareList items={regions} label={(key) => key || t('dashboard.unset')} limit={5} />
-    </div>
-  {/if}
+    {/if}
+  </div>
 
   {#if store.tastings.length > 0}
     <h2>{t('dashboard.ratings')}</h2>

@@ -4,7 +4,7 @@ import * as db from '../lib/db'
 import { emptyFilter } from '../lib/filters'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
-import { makeMovement, makeWine } from '../lib/testing'
+import { makeMovement, makeTasting, makeWine } from '../lib/testing'
 import type { Photo, Rack } from '../lib/types'
 import BottleSheet from './BottleSheet.svelte'
 import CellarView from './CellarView.svelte'
@@ -48,6 +48,17 @@ describe('WineCard', () => {
     const { container } = render(WineCard, { wine, rating: null, bottles: 1, onopen: () => {} })
     expect(container.querySelector('.name')?.textContent).toBe('Domaine Tempier')
     expect(container.querySelector('.sub')).toBeNull()
+  })
+
+  it('marks a tasted-only wine in the count position', () => {
+    render(WineCard, { wine: makeWine(), rating: 4, bottles: 0, tastedOnly: true, onopen: () => {} })
+    expect(screen.getByRole('img', { name: 'Tasted only' })).toBeTruthy()
+  })
+
+  it('shows the bottle count over the marker', () => {
+    const { container } = render(WineCard, { wine: makeWine(), rating: null, bottles: 2, tastedOnly: true, onopen: () => {} })
+    expect(container.querySelector('.count')?.textContent).toBe('2')
+    expect(screen.queryByRole('img', { name: 'Tasted only' })).toBeNull()
   })
 
   it('ignores late photo resolution after unmount and avoids leaking blob URLs', async () => {
@@ -106,6 +117,20 @@ describe('FilterBar', () => {
     await fireEvent.input(container.querySelector('#minrating') as HTMLInputElement, { target: { value: '0' } })
     expect(screen.getByText('Min rating: —')).toBeTruthy()
   })
+
+  it('turns off In cellar when Tasted only turns on, and back', async () => {
+    const filter = $state(emptyFilter())
+    render(FilterBar, { filter, grapes: [], regions: [], tags: [] })
+    const owned = screen.getByRole('button', { name: 'In cellar' })
+    const tasted = screen.getByRole('button', { name: 'Tasted only' })
+
+    await fireEvent.click(owned)
+    await fireEvent.click(tasted)
+    expect([owned.getAttribute('aria-pressed'), tasted.getAttribute('aria-pressed')]).toEqual(['false', 'true'])
+
+    await fireEvent.click(owned)
+    expect([owned.getAttribute('aria-pressed'), tasted.getAttribute('aria-pressed')]).toEqual(['true', 'false'])
+  })
 })
 
 describe('CellarView', () => {
@@ -146,6 +171,28 @@ describe('Overview', () => {
     settings.hidePrices = true
     render(Overview, { onopen: () => {} })
     expect(screen.queryByText('Top added value')).toBeNull()
+  })
+})
+
+describe('Overview with tastings only', () => {
+  it('shows the ratings and empty stock charts', () => {
+    store.wines = [makeWine()]
+    store.tastings = [makeTasting({ rating: 4 })]
+    render(Overview, { onopen: () => {} })
+
+    expect(screen.queryByText('Add bottles or tastings to see statistics here.')).toBeNull()
+    expect(screen.getByText('Ratings')).toBeTruthy()
+    expect(screen.getByText('No bottles in stock.')).toBeTruthy()
+    expect(screen.getByText('No bottles added or removed in this period.')).toBeTruthy()
+    expect(screen.getByText('No bottles added yet.')).toBeTruthy()
+    expect(screen.getByText('No bottle has gained value yet.')).toBeTruthy()
+    expect(screen.getByText('No bottles drunk yet.')).toBeTruthy()
+  })
+
+  it('stays empty without bottles or tastings', () => {
+    store.wines = [makeWine()]
+    render(Overview, { onopen: () => {} })
+    expect(screen.getByText('Add bottles or tastings to see statistics here.')).toBeTruthy()
   })
 })
 
