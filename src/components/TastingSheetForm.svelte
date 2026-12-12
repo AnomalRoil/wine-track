@@ -5,7 +5,6 @@
   import { SCALES, SHADES, shadeChoices, type ScaleName } from '../lib/tasting'
   import type { Photo, TastingSheet, WineColor } from '../lib/types'
   import AromaPicker from './AromaPicker.svelte'
-  import ChipInput from './ChipInput.svelte'
   import ChoiceRow from './ChoiceRow.svelte'
   import Icon from './Icon.svelte'
   import TastingPhotos from './TastingPhotos.svelte'
@@ -26,16 +25,10 @@
   } = $props()
 
   const id = $props.id()
-  let peopleInput: ChipInput | undefined = $state()
   let mounted = true
   $effect(() => () => {
     mounted = false
   })
-
-  /** Commits text still typed in the people field; the form calls it before saving. */
-  export function commit() {
-    peopleInput?.commit()
-  }
 
   function options(name: ScaleName) {
     return SCALES[name].map((value) => ({ value, label: answerLabel(name, value) }))
@@ -75,10 +68,6 @@
 
 <section>
   <h3>{t('tasting.context')}</h3>
-  <label for="{id}-people">{t('tasting.people')}</label>
-  <ChipInput bind:this={peopleInput} bind:values={sheet.people} id="{id}-people" placeholder={t('tasting.addPerson')} />
-  <label for="{id}-place">{t('tasting.place')}</label>
-  <input id="{id}-place" type="text" bind:value={sheet.place} />
   <label for="{id}-meal">{t('tasting.meal')}</label>
   <input id="{id}-meal" type="text" bind:value={sheet.meal} />
   <span class="label">{t('tasting.photos')}</span>

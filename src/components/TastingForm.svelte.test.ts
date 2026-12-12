@@ -157,3 +157,16 @@ it('shows the photo error even if the detailed sheet was collapsed before proces
   await fireEvent.click(toggle)
   expect(screen.getByText('The photo could not be read. Try another one.')).toBeTruthy()
 })
+
+it('saves place and people without opening the detailed sheet', async () => {
+  const ondone = vi.fn()
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.input(screen.getByLabelText('Place'), { target: { value: 'Chez Paul' } })
+  await fireEvent.input(screen.getByLabelText('Who was there'), { target: { value: 'Ana' } })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save tasting' }))
+
+  await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
+  expect(vi.mocked(db.putTasting).mock.lastCall?.[0].sheet).toMatchObject({ place: 'Chez Paul', people: ['Ana'] })
+})
