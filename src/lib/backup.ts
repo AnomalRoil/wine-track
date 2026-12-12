@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MAX_YEAR, MIN_YEAR, webUrl } from './aging'
-import { ROTATIONS } from './crop'
+import { fitCrop, ROTATIONS } from './crop'
 import { ISO_DATE } from './date'
 import type { Data } from './db'
 import { defaultCellar, migrateRacksV2, migrateWinesV1, normalizeData } from './migrate'
@@ -139,7 +139,9 @@ const PlacementSchema = z.object({
   // The grid finds bottles by slot id; any other id would hide the bottle.
   .refine((p) => p.id === slotId(p))
 
-const share = z.number().min(0).max(1)
+// Crops saved before fitCrop existed may be off by a rounding error, e.g. a y of -1e-17.
+const EPSILON = 1e-9
+const share = z.number().min(-EPSILON).max(1 + EPSILON)
 
 const CropSchema = z
   .object({
@@ -149,7 +151,7 @@ const CropSchema = z
     height: share.positive(),
     rotation: z.union(ROTATIONS.map((r) => z.literal(r))),
   })
-  .refine((c) => c.x + c.width <= 1 + 1e-9 && c.y + c.height <= 1 + 1e-9)
+  .refine((c) => c.x + c.width <= 1 + EPSILON && c.y + c.height <= 1 + EPSILON)
 
 const ImageSchema = z.object({ mediaType: z.string(), data: z.string() })
 
@@ -209,7 +211,7 @@ export async function encodeBackup(data: Data, photos: Photo[], encode: (blob: B
     photos.map(async (p) => ({
       id: p.id,
       ...(await image(p.blob)),
-      ...(p.original && p.crop && { original: await image(p.original), crop: p.crop }),
+      ...(p.original && p.crop && { original: await image(p.original), crop: fitCrop(p.crop) }),
     })),
   )
   return serializeBackup(data, encoded, exportedAt)
@@ -220,7 +222,7 @@ export function decodePhotos(photos: BackupPhoto[], decode: (data: string, media
   return photos.map(({ id, mediaType, data, original, crop }) => ({
     id,
     blob: decode(data, mediaType),
-    ...(original && crop && { original: decode(original.data, original.mediaType), crop }),
+    ...(original && crop && { original: decode(original.data, original.mediaType), crop: fitCrop(crop) }),
   }))
 }
 

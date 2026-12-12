@@ -1,4 +1,4 @@
-import { cropPixels, fitWithin, isFullCrop, turnedSize, type Crop } from './crop'
+import { cropPixels, fitCrop, fitWithin, isFullCrop, turnedSize, type Crop } from './crop'
 import type { Photo } from './types'
 
 /** Long side of stored photos: enough to read label text once zoomed. */
@@ -84,7 +84,8 @@ export function renderCrop(image: Blob, crop: Crop): Promise<Blob> {
  * `photo` with `crop` applied to its original, under a new id so every view showing the
  * old image reloads. A crop of the whole unturned image gives back the original alone.
  */
-export async function cropPhoto(photo: Photo, crop: Crop): Promise<Photo> {
+export async function cropPhoto(photo: Photo, asked: Crop): Promise<Photo> {
+  const crop = fitCrop(asked)
   const original = photo.original ?? photo.blob
   const id = crypto.randomUUID()
   if (isFullCrop(crop)) return { id, blob: original, thumb: await makeThumb(original) }

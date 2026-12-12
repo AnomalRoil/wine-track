@@ -247,6 +247,19 @@ describe('backup', () => {
     expect(decoded[1]).not.toHaveProperty('original')
   })
 
+  // A minimum-size rectangle dragged against the top edge left y at -1.4e-17 before fitCrop.
+  it('exports and imports a crop stored off by a rounding error', async () => {
+    const crop = { x: 0, y: -1.3877787807814457e-17, width: 1, height: 0.05, rotation: 0 as const }
+    const photos = [{ id: 'p1', blob: new Blob(['cropped'], { type: 'image/jpeg' }), original: new Blob(['full'], { type: 'image/jpeg' }), crop }]
+    const data = { wines: [{ ...wine, photoIds: ['p1'] }], tastings: [], cellars: [{ id: 'main', name: '', position: 0, storage: {} }], movements: [], racks: [], placements: [] }
+    const parsed = parseBackup(await encodeBackup(data, photos, async (blob) => btoa(await blob.text()), ''))
+    expect(parsed?.photos[0].crop).toEqual({ ...crop, y: 0 })
+
+    const original = { mediaType: 'image/jpeg', data: 'AAAA' }
+    const exported = parseBackup(serializeBackup(data, [{ ...photo, original, crop }], ''))!
+    expect(decodePhotos(exported.photos, (_, type) => new Blob([], { type }))[0].crop).toEqual({ ...crop, y: 0 })
+  })
+
   it('drops a crop whose original is missing', () => {
     const decoded = decodePhotos([{ id: 'p1', mediaType: 'image/jpeg', data: 'AAAA', crop: { x: 0, y: 0, width: 1, height: 1, rotation: 90 } }], (_, type) => new Blob([], { type }))
     expect(decoded).toEqual([{ id: 'p1', blob: expect.any(Blob) }])

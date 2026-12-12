@@ -24,33 +24,40 @@ export function isFullCrop(c: Crop): boolean {
   return c.rotation === 0 && c.x === 0 && c.y === 0 && c.width === 1 && c.height === 1
 }
 
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
+
+/** `c` moved and shrunk inside the image, undoing rounding such as a y of -1e-17. */
+export function fitCrop(c: Crop): Crop {
+  const width = clamp(c.width, 0, 1)
+  const height = clamp(c.height, 0, 1)
+  return { x: clamp(c.x, 0, 1 - width), y: clamp(c.y, 0, 1 - height), width, height, rotation: c.rotation }
+}
+
 /** Turns the image a quarter clockwise; the kept rectangle turns with it. */
 export function rotateCrop(c: Crop): Crop {
-  return {
+  return fitCrop({
     x: 1 - c.y - c.height,
     y: c.x,
     width: c.height,
     height: c.width,
     rotation: ((c.rotation + 90) % 360) as Rotation,
-  }
+  })
 }
 
 /** A corner handle, or the whole rectangle. */
 export type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'move'
 
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
-
 /** The crop after dragging `handle` by `dx`, `dy` fractions of the image, kept inside it. */
 export function dragCrop(c: Crop, handle: Handle, dx: number, dy: number): Crop {
   if (handle === 'move') {
-    return { ...c, x: clamp(c.x + dx, 0, 1 - c.width), y: clamp(c.y + dy, 0, 1 - c.height) }
+    return fitCrop({ ...c, x: c.x + dx, y: c.y + dy })
   }
   let [left, top, right, bottom] = [c.x, c.y, c.x + c.width, c.y + c.height]
   if (handle === 'nw' || handle === 'sw') left = clamp(left + dx, 0, right - MIN_CROP)
   else right = clamp(right + dx, left + MIN_CROP, 1)
   if (handle === 'nw' || handle === 'ne') top = clamp(top + dy, 0, bottom - MIN_CROP)
   else bottom = clamp(bottom + dy, top + MIN_CROP, 1)
-  return { x: left, y: top, width: right - left, height: bottom - top, rotation: c.rotation }
+  return fitCrop({ x: left, y: top, width: right - left, height: bottom - top, rotation: c.rotation })
 }
 
 /** Size of a `width` × `height` image turned by `rotation`. */

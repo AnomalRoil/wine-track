@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cropPixels, dragCrop, fitWithin, FULL_CROP, isFullCrop, MIN_CROP, rotateCrop, sameCrop, turnedSize, type Crop } from './crop'
+import { cropPixels, dragCrop, fitCrop, fitWithin, FULL_CROP, isFullCrop, MIN_CROP, rotateCrop, sameCrop, turnedSize, type Crop } from './crop'
 
 const crop = (x: number, y: number, width: number, height: number, rotation: Crop['rotation'] = 0): Crop => ({ x, y, width, height, rotation })
 
@@ -41,6 +41,26 @@ describe('dragCrop', () => {
     },
   ]
   for (const t of cases) it(t.name, () => close(dragCrop(c, t.handle, t.dx, t.dy), t.want))
+})
+
+describe('fitCrop', () => {
+  it('moves a rounding error back inside the image', () => expect(fitCrop(crop(-1e-17, -1.4e-17, 0.05, 0.05))).toEqual(crop(0, 0, 0.05, 0.05)))
+  it('keeps the right and bottom edges inside', () => expect(fitCrop(crop(0.6, 0.5, 0.4 + 1e-16, 0.5))).toEqual(crop(0.6 - 1e-16, 0.5, 0.4 + 1e-16, 0.5)))
+})
+
+// The drags that once left y at -1.4e-17: a minimum-size rectangle at the top edge.
+it('keeps every crop of a drag and rotate sequence inside the image', () => {
+  let c = FULL_CROP
+  c = dragCrop(c, 'ne', 0, 0.2)
+  c = dragCrop(c, 'se', 0, -1)
+  c = dragCrop(c, 'move', 0, -1)
+  c = dragCrop(c, 'ne', 0, -1)
+  for (let i = 0; i < 4; i++) {
+    for (const key of ['x', 'y'] as const) expect(c[key], key).toBeGreaterThanOrEqual(0)
+    expect(c.x + c.width).toBeLessThanOrEqual(1)
+    expect(c.y + c.height).toBeLessThanOrEqual(1)
+    c = rotateCrop(c)
+  }
 })
 
 describe('cropPixels', () => {
