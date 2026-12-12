@@ -107,7 +107,7 @@ is not legible or not present.
 - volumeCl: the bottle volume printed on the label, in centiliters (75 cl → 75, 1.5 L → 150).`
 
 /** Reads a wine from the JPEG photos of its labels, all sent in one request. */
-export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[]): Promise<Result<WineExtraction>> {
+export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[], signal?: AbortSignal): Promise<Result<WineExtraction>> {
   return ask({
     task: 'label',
     auth,
@@ -119,6 +119,7 @@ export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[]
     schema: WineExtraction,
     maxTokens: 2000,
     timeoutMs: 90_000,
+    signal,
   })
 }
 

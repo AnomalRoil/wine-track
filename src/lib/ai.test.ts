@@ -65,6 +65,18 @@ describe('ask auth trimming', () => {
     const headers = new Headers(fetchMock.mock.calls[0][1]?.headers)
     expect(headers.get('anthropic-workspace-id')).toBeNull()
   })
+
+  it('stops the request when the caller aborts it', async () => {
+    fetchMock.mockImplementation(
+      (_, init) => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    )
+    const controller = new AbortController()
+    const result = ask({ task: 'label', auth: { apiKey: 'sk-test', workspaceId: '' }, model: 'claude-sonnet-5-5', content: 'hi', schema, maxTokens: 100, timeoutMs: 10_000, signal: controller.signal })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    controller.abort()
+    expect(await result).toMatchObject({ ok: false })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('webSearchTool', () => {

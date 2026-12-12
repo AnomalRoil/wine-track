@@ -64,6 +64,14 @@
   // generation drops a pending extraction; session also drops the navigation after a save.
   let generation = 0
   let session = 0
+  /** Stops the label read in flight, so a dropped one costs no more tokens. */
+  let reader: AbortController | null = null
+
+  function dropRead() {
+    generation++
+    reader?.abort()
+    reader = null
+  }
   let saving = $state(false)
   /** A save, restore, or label read is in flight; each waits for the other. */
   const pending = $derived(saving || reading || store.restoring)
@@ -112,7 +120,7 @@
     quantity = intoCellar ? 1 : 0
     unitPrice = null
     place = ''
-    generation++
+    dropRead()
     session++
     awaitingBack = false
     step = 'idle'
@@ -142,7 +150,7 @@
   untrack(() => photo && usePhoto(photo))
 
   function startBackLabel() {
-    generation++
+    dropRead()
     awaitingBack = true
   }
 
@@ -159,7 +167,7 @@
 
   // Leaving mid-extraction drops its result and the photos still being resized.
   $effect(() => () => {
-    generation++
+    dropRead()
     session++
     photos.reset()
   })
@@ -188,7 +196,9 @@
       return
     }
     if (gen !== generation) return
-    const result = await extractFromLabel(settings, settings.model, images)
+    const controller = (reader = new AbortController())
+    const result = await extractFromLabel(settings, settings.model, images, controller.signal)
+    if (reader === controller) reader = null
     if (gen !== generation) return
     reading = false
     if (result.ok) {
@@ -255,7 +265,7 @@
   }
 
   function skipExtraction() {
-    generation++
+    dropRead()
     awaitingBack = false
     step = 'form'
   }

@@ -321,8 +321,11 @@ it('Reads a single photo right away', async () => {
 
 it('Reads the front and back labels in one request once the back is taken', async () => {
   const answers = await readingFront()
+  const front = vi.mocked(extractFromLabel).mock.calls[0][3]!
+  expect(front.aborted).toBe(false)
   const input = backLabelInput()
   await fireEvent.click(input)
+  expect(front.aborted).toBe(true)
   answers[0]({ ok: true, data: { ...label, name: 'Front only' } })
   await fireEvent.change(input, { target: { files: [new File(['back'], 'back.jpg')] } })
 
