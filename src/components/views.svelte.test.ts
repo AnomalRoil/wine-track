@@ -4,7 +4,7 @@ import * as db from '../lib/db'
 import { emptyFilter } from '../lib/filters'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
-import { makeMovement, makeWine } from '../lib/testing'
+import { makeMovement, makeTasting, makeWine } from '../lib/testing'
 import type { Photo, Rack } from '../lib/types'
 import BottleSheet from './BottleSheet.svelte'
 import CellarView from './CellarView.svelte'
@@ -171,6 +171,25 @@ describe('Overview', () => {
     settings.hidePrices = true
     render(Overview, { onopen: () => {} })
     expect(screen.queryByText('Top added value')).toBeNull()
+  })
+})
+
+describe('Overview with tastings only', () => {
+  it('shows the ratings and empty stock charts', () => {
+    store.wines = [makeWine()]
+    store.tastings = [makeTasting({ rating: 4 })]
+    render(Overview, { onopen: () => {} })
+
+    expect(screen.queryByText('Add bottles or tastings to see statistics here.')).toBeNull()
+    expect(screen.getByText('Ratings')).toBeTruthy()
+    expect(screen.getByText('No bottles in stock.')).toBeTruthy()
+    expect(screen.getByText('No bottles added or removed in this period.')).toBeTruthy()
+  })
+
+  it('stays empty without bottles or tastings', () => {
+    store.wines = [makeWine()]
+    render(Overview, { onopen: () => {} })
+    expect(screen.getByText('Add bottles or tastings to see statistics here.')).toBeTruthy()
   })
 })
 

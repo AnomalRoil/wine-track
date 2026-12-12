@@ -2,7 +2,7 @@ import type { Messages } from './types'
 
 export const en = {
   'dashboard.title': 'Overview',
-  'dashboard.empty': 'Add bottles to a cellar to see statistics here.',
+  'dashboard.empty': 'Add bottles or tastings to see statistics here.',
   'dashboard.bottles': 'Bottles',
   'dashboard.wines': 'Wines in stock',
   'dashboard.cellars': 'Cellars',
@@ -31,6 +31,7 @@ export const en = {
   'dashboard.others': '{n} more',
   'dashboard.fewer': 'Show fewer',
   'dashboard.grapeNote': 'A blend counts toward each of its grapes.',
+  'dashboard.noStock': 'No bottles in stock.',
 
   'dashboard.flows': 'Bottles in and out',
   'dashboard.months': '12 months',
@@ -38,6 +39,7 @@ export const en = {
   'dashboard.flowAdded': 'Added',
   'dashboard.flowDrunk': 'Drunk',
   'dashboard.flowGifted': 'Gifted',
+  'dashboard.noFlows': 'No bottles added or removed in this period.',
 
   'dashboard.valueOverTime': 'Cellar value over time',
   'dashboard.valueLine': 'Estimated value',
@@ -55,7 +57,7 @@ export const en = {
 
 export const fr: Messages<typeof en> = {
   'dashboard.title': 'Vue d’ensemble',
-  'dashboard.empty': 'Ajoutez des bouteilles à une cave pour voir les statistiques ici.',
+  'dashboard.empty': 'Ajoutez des bouteilles ou des dégustations pour voir les statistiques ici.',
   'dashboard.bottles': 'Bouteilles',
   'dashboard.wines': 'Vins en stock',
   'dashboard.cellars': 'Caves',
@@ -84,6 +86,7 @@ export const fr: Messages<typeof en> = {
   'dashboard.others': '{n} de plus',
   'dashboard.fewer': 'Afficher moins',
   'dashboard.grapeNote': 'Un assemblage compte pour chacun de ses cépages.',
+  'dashboard.noStock': 'Aucune bouteille en stock.',
 
   'dashboard.flows': 'Entrées et sorties',
   'dashboard.months': '12 mois',
@@ -91,6 +94,7 @@ export const fr: Messages<typeof en> = {
   'dashboard.flowAdded': 'Ajoutées',
   'dashboard.flowDrunk': 'Bues',
   'dashboard.flowGifted': 'Offertes',
+  'dashboard.noFlows': 'Aucune bouteille ajoutée ni retirée sur cette période.',
 
   'dashboard.valueOverTime': 'Valeur de la cave dans le temps',
   'dashboard.valueLine': 'Valeur estimée',
@@ -109,7 +113,7 @@ export const fr: Messages<typeof en> = {
 
 export const de: Messages<typeof en> = {
   'dashboard.title': 'Übersicht',
-  'dashboard.empty': 'Flaschen in einen Keller legen, um hier Statistiken zu sehen.',
+  'dashboard.empty': 'Flaschen oder Verkostungen hinzufügen, um hier Statistiken zu sehen.',
   'dashboard.bottles': 'Flaschen',
   'dashboard.wines': 'Weine im Bestand',
   'dashboard.cellars': 'Keller',
@@ -138,6 +142,7 @@ export const de: Messages<typeof en> = {
   'dashboard.others': '{n} weitere',
   'dashboard.fewer': 'Weniger anzeigen',
   'dashboard.grapeNote': 'Eine Cuvée zählt für jede ihrer Rebsorten.',
+  'dashboard.noStock': 'Keine Flaschen auf Lager.',
 
   'dashboard.flows': 'Zu- und Abgänge',
   'dashboard.months': '12 Monate',
@@ -145,6 +150,7 @@ export const de: Messages<typeof en> = {
   'dashboard.flowAdded': 'Zugang',
   'dashboard.flowDrunk': 'Getrunken',
   'dashboard.flowGifted': 'Verschenkt',
+  'dashboard.noFlows': 'In diesem Zeitraum keine Flaschen hinzugefügt oder entnommen.',
 
   'dashboard.valueOverTime': 'Kellerwert im Zeitverlauf',
   'dashboard.valueLine': 'Geschätzter Wert',
