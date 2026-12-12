@@ -95,11 +95,29 @@
     return true
   }
 
-  /** Saves the wine's photos as `next` makes them from the current ones, with `added` among them. */
-  async function changePhotos(next: (ids: string[]) => string[], added: Photo[] = []) {
-    if (!wine) return
-    const replaces = $state.snapshot(wine.photoIds)
-    if ((await patchWine(wine.id, () => ({}), storeGeneration(), { photoIds: next(replaces), added, replaces })) === 'failed') alert(t('form.saveFailed'))
+  /**
+   * Saves the wine's photos as `next` makes them from the current ones, with `added` among them,
+   * and reports whether it did. A change queued behind another photo write applies to the list
+   * that write left.
+   */
+  async function changePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<boolean> {
+    if (!wine) return false
+    const id = wine.id
+    const since = storeGeneration()
+    for (;;) {
+      const replaces = $state.snapshot(store.wines.find((w) => w.id === id)?.photoIds)
+      const photoIds = replaces && next(replaces)
+      // Gone, restored, or the photo it changes was removed meanwhile.
+      if (!photoIds || since !== storeGeneration() || !added.every((p) => photoIds.includes(p.id))) break
+      const result = await patchWine(id, () => ({}), since, { photoIds, added, replaces })
+      if (result === 'saved') return true
+      if (result === 'failed') {
+        alert(t('form.saveFailed'))
+        return false
+      }
+    }
+    alert(t('form.stale'))
+    return false
   }
 
   function removePhoto(id: string) {

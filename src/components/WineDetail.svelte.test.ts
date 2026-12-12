@@ -5,6 +5,7 @@ import * as db from '../lib/db'
 import { cropPhoto, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
+import { emptySheet } from '../lib/tasting'
 import { makeTasting, makeWine } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
@@ -450,6 +451,40 @@ it('removes a photo from the wine page viewer once confirmed', async () => {
   expect(screen.getByRole('dialog')).toBeTruthy()
 })
 
+it('applies a photo change queued behind another to the list that one left', async () => {
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  store.wines = [makeWine({ photoIds: ['a', 'b', 'c'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 3' }))
+  await fireEvent.click(button('Make cover'))
+  await fireEvent.click(button('Remove'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+  await vi.waitFor(() => expect(pending).toHaveLength(2))
+  pending[1]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toEqual(['a', 'b']))
+  expect(vi.mocked(db.putWine).mock.calls.map((call) => call[3])).toEqual([[], ['c']])
+})
+
+it('tells when a photo change no longer applies', async () => {
+  const alert = vi.fn()
+  vi.stubGlobal('alert', alert)
+  vi.stubGlobal('confirm', vi.fn(() => true))
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
+  await fireEvent.click(button('Make cover'))
+  await fireEvent.click(button('Remove'))
+  const wines = [makeWine({ photoIds: ['restored'] })]
+  vi.mocked(db.loadAll).mockResolvedValue({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] })
+  void restore({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] }, [])
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(alert).toHaveBeenCalledWith('Something changed in the meantime. Check and try again.'))
+})
+
 it('lets an unexpected save error through', async () => {
   const listeners = process.listeners('unhandledRejection')
   process.removeAllListeners('unhandledRejection')
@@ -680,4 +715,22 @@ it('keeps adding and editing a tasting mutually exclusive', async () => {
   await fireEvent.click(button('Edit tasting'))
   expect(screen.getAllByRole('button', { name: 'Save tasting' })).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Add a tasting' })).toBeTruthy()
+})
+
+it('crops a photo of a stored tasting from its summary', async () => {
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([id]) }))
+  const cropped = { id: 'c1', blob: new Blob(['crop']) }
+  vi.mocked(cropPhoto).mockResolvedValue(cropped)
+  store.tastings = [makeTasting({ sheet: { ...emptySheet(), photoIds: ['p1', 'p2'] } })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+
+  await vi.waitFor(() => expect(store.tastings[0].sheet?.photoIds).toEqual(['p1', 'c1']))
+  expect(vi.mocked(db.putTasting).mock.calls[0].slice(1)).toEqual([[cropped], ['p2']])
 })
