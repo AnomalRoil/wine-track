@@ -1,6 +1,9 @@
-import type { Movement } from './types'
+import type { Movement, Tasting } from './types'
 
-/** Bottles per cellar, per wine. Cellars with no bottles left are omitted. */
+/**
+ * Bottles per cellar, per wine. Cellars with no bottles left are omitted, but a wine
+ * keeps its entry once it has any movement, so `stock.has(id)` means "ever stocked".
+ */
 export type Stock = Map<string, Map<string, number>>
 
 export function computeStock(movements: Movement[]): Stock {
@@ -26,6 +29,13 @@ export function computeStock(movements: Movement[]): Stock {
     }
   }
   return stock
+}
+
+/** Ids of wines with a tasting and no movement. Ids of deleted wines may appear. */
+export function tastedOnly(stock: Stock, tastings: Tasting[]): Set<string> {
+  const ids = new Set<string>()
+  for (const t of tastings) if (!stock.has(t.wineId)) ids.add(t.wineId)
+  return ids
 }
 
 export function bottlesOf(stock: Stock, wineId: string, cellarId?: string): number {

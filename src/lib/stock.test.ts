@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { averageBuyPrice, averageBuyPrices, bottlesOf, canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
-import { makeMovement as mv } from './testing'
+import { averageBuyPrice, averageBuyPrices, bottlesOf, canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, tastedOnly, withinStock } from './stock'
+import { makeMovement as mv, makeTasting } from './testing'
 
 const movements = [
   mv({ id: 'a', quantity: 6, cellarId: 'home', unitPrice: 10 }),
@@ -136,6 +136,31 @@ describe('canRemoveCellar', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect(canRemoveCellar(c.cellars, c.id, c.target)).toBe(c.want)
+    })
+  }
+})
+
+describe('tastedOnly', () => {
+  const tasted = (wineId: string, id = `t-${wineId}`) => makeTasting({ id, wineId })
+  const cases: { name: string; movements: ReturnType<typeof mv>[]; tastings: ReturnType<typeof makeTasting>[]; want: string[] }[] = [
+    { name: 'nothing', movements: [], tastings: [], want: [] },
+    { name: 'tasted only', movements: [], tastings: [tasted('w1')], want: ['w1'] },
+    { name: 'tasted twice', movements: [], tastings: [tasted('w1', 'a'), tasted('w1', 'b')], want: ['w1'] },
+    { name: 'tasted then bought', movements: [mv()], tastings: [tasted('w1')], want: [] },
+    {
+      name: 'bought, drunk to zero, tasted',
+      movements: [mv({ id: 'a' }), mv({ id: 'b', kind: 'consume' })],
+      tastings: [tasted('w1')],
+      want: [],
+    },
+    { name: 'stocked without tasting', movements: [mv()], tastings: [], want: [] },
+    { name: 'other wine stocked', movements: [mv({ wineId: 'w2' })], tastings: [tasted('w1')], want: ['w1'] },
+    { name: 'unbalanced backup', movements: [mv({ kind: 'consume' })], tastings: [tasted('w1')], want: [] },
+    { name: 'tasting of a deleted wine', movements: [], tastings: [tasted('gone')], want: ['gone'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect([...tastedOnly(computeStock(c.movements), c.tastings)]).toEqual(c.want)
     })
   }
 })
