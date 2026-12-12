@@ -1,4 +1,4 @@
-import type { Tasting, TastingSheet, WineColor } from './types'
+import type { Photo, Tasting, TastingSheet, WineColor } from './types'
 
 /** Ordered answers of each graded attribute of the sheet, weakest first. */
 export const SCALES = {
@@ -135,6 +135,34 @@ export function isEmptySheet(sheet: TastingSheet): boolean {
     if (typeof v === 'string') return v.trim() === ''
     return v === empty[k]
   })
+}
+
+export interface TastingFields {
+  id: string
+  wineId: string
+  date: string
+  rating: number
+  notes: string
+}
+
+/**
+ * The tasting a form saves: an empty sheet is dropped, `added` holds the pending photos the
+ * sheet still shows, `removedPhotoIds` the stored ones it no longer shows.
+ */
+export function tastingSave(
+  fields: TastingFields,
+  sheet: TastingSheet,
+  pending: Record<string, Photo>,
+  storedPhotoIds: string[] = [],
+): { tasting: Tasting; added: Photo[]; removedPhotoIds: string[] } {
+  const tasting: Tasting = { ...fields }
+  if (!isEmptySheet(sheet)) tasting.sheet = sheet
+  const kept = new Set(tasting.sheet?.photoIds)
+  return {
+    tasting,
+    added: Object.values(pending).filter((p) => kept.has(p.id)),
+    removedPhotoIds: storedPhotoIds.filter((id) => !kept.has(id)),
+  }
 }
 
 /** Fills fields missing from a sheet saved by an older version; drops an empty sheet. */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { en } from './messages/tasting'
-import { AROMA_FAMILIES, AROMA_GROUPS, answered, emptySheet, isEmptySheet, keyAromas, normalizeTasting, SCALES, shadeChoices, shadesFor, SHADES } from './tasting'
+import { AROMA_FAMILIES, AROMA_GROUPS, answered, emptySheet, isEmptySheet, keyAromas, normalizeTasting, SCALES, shadeChoices, shadesFor, SHADES, tastingSave } from './tasting'
 import { makeTasting } from './testing'
-import { WINE_COLORS, type TastingSheet } from './types'
+import { WINE_COLORS, type Photo, type TastingSheet } from './types'
 
 function sheet(overrides: Partial<TastingSheet>): TastingSheet {
   return { ...emptySheet(), ...overrides }
@@ -63,6 +63,38 @@ describe('isEmptySheet', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect(isEmptySheet(c.sheet)).toBe(c.want)
+    })
+  }
+})
+
+describe('tastingSave', () => {
+  const fields = { id: 't1', wineId: 'w1', date: '2026-12-01', rating: 4, notes: 'Fresh' }
+  const photo = (id: string): Photo => ({ id, blob: new Blob([id]) })
+  const a = photo('a')
+  const cases: {
+    name: string
+    sheet: Partial<TastingSheet>
+    pending?: Record<string, Photo>
+    stored?: string[]
+    keepsSheet: boolean
+    added?: Photo[]
+    removed?: string[]
+  }[] = [
+    { name: 'quick tasting', sheet: {}, keepsSheet: false },
+    { name: 'blank text only', sheet: { place: '  ' }, keepsSheet: false },
+    { name: 'place only', sheet: { place: 'Chez Paul' }, keepsSheet: true },
+    { name: 'new photo', sheet: { photoIds: ['a'] }, pending: { a }, keepsSheet: true, added: [a] },
+    { name: 'photo removed before saving', sheet: { meal: 'x' }, pending: { a }, keepsSheet: true },
+    { name: 'stored photo kept', sheet: { photoIds: ['s'] }, stored: ['s'], keepsSheet: true },
+    { name: 'stored photo dropped', sheet: { photoIds: ['a'] }, pending: { a }, stored: ['s'], keepsSheet: true, added: [a], removed: ['s'] },
+    { name: 'sheet emptied on edit', sheet: {}, stored: ['s'], keepsSheet: false, removed: ['s'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      const got = tastingSave(fields, sheet(c.sheet), c.pending ?? {}, c.stored)
+      expect(got.tasting).toEqual(c.keepsSheet ? { ...fields, sheet: sheet(c.sheet) } : fields)
+      expect(got.added).toEqual(c.added ?? [])
+      expect(got.removedPhotoIds).toEqual(c.removed ?? [])
     })
   }
 })

@@ -3,7 +3,7 @@
   import { today } from '../lib/due'
   import { t } from '../lib/i18n.svelte'
   import { saveTasting, store, storeGeneration } from '../lib/store.svelte'
-  import { emptySheet, isEmptySheet } from '../lib/tasting'
+  import { emptySheet, tastingSave } from '../lib/tasting'
   import type { Photo, Tasting, WineColor } from '../lib/types'
   import RatingDial from './RatingDial.svelte'
   import TastingSheetForm from './TastingSheetForm.svelte'
@@ -41,15 +41,15 @@
     const current = session
     saving = true
     sheetForm?.commit()
-    const filled = $state.snapshot(sheet)
-    const saved: Tasting = { id: initial?.id ?? crypto.randomUUID(), wineId, date, rating, notes }
-    if (!isEmptySheet(filled)) saved.sheet = filled
-    const kept = new Set(saved.sheet?.photoIds)
-    const added = Object.values($state.snapshot(pending)).filter((p) => kept.has(p.id))
-    const removed = (initial?.sheet?.photoIds ?? []).filter((id) => !kept.has(id))
+    const { tasting: saved, added, removedPhotoIds } = tastingSave(
+      { id: initial?.id ?? crypto.randomUUID(), wineId, date, rating, notes },
+      $state.snapshot(sheet),
+      $state.snapshot(pending),
+      initial?.sheet?.photoIds,
+    )
     let ok: boolean
     try {
-      ok = await saveTasting(saved, { since, edit: initial !== undefined, added, removedPhotoIds: removed })
+      ok = await saveTasting(saved, { since, edit: initial !== undefined, added, removedPhotoIds })
     } finally {
       saving = false
     }
