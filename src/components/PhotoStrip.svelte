@@ -53,6 +53,11 @@
     }
   })
 
+  // Removing the last photo unmounts the viewer before it can close itself.
+  $effect(() => {
+    if (ids.length === 0) viewing = null
+  })
+
   /** Opens the viewer on the photo at `index`. */
   export function open(index: number) {
     viewing = index

@@ -26,7 +26,7 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     onclose: () => void
     onremove?: (id: string) => void
     oncover?: (id: string) => void
-    /** Saves `photo`, the recropped `id`; the viewer shows it once `ids` holds it. */
+    /** Saves `photo`, the recropped `id`; the viewer shows it once `ids` holds it, and keeps the crop open on false. */
     oncrop?: (id: string, photo: Photo) => unknown
   } = $props()
 
@@ -38,11 +38,24 @@ between photos, and, when the caller allows them, make cover, crop and remove.
   let url = $state<string | null>(null)
   let natural = { width: 0, height: 0 }
   let view = $state<View>(UNZOOMED)
-  let cropping = $state(false)
+  /** The photo the crop editor opened on. */
+  let cropping = $state<string | null>(null)
   let stage = $state<HTMLElement>()
   /** The stage size and the image shown whole in it, read when a gesture starts. */
   let box = { width: 0, height: 0 }
   let fitted = { width: 0, height: 0 }
+  let innerWidth = $state(0)
+  let innerHeight = $state(0)
+
+  // A turned phone resizes the stage: a pan made for the old size could leave the image off screen.
+  $effect(() => {
+    void [innerWidth, innerHeight]
+    untrack(() => {
+      if (!stage || view.scale === 1) return
+      measure()
+      view = clampView(view, fitted, box)
+    })
+  })
 
   // A removed photo gives way to the one now at its place; no photo left closes the viewer.
   let lastIndex = untrack(() => index)
@@ -61,7 +74,9 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     let created: string | null = null
     untrack(() => {
       view = UNZOOMED
-      cropping = false
+      cropping = null
+      photo = null
+      url = null
     })
     load(id)
       .then((p) => {
@@ -100,10 +115,14 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     return { point: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, distance: Math.hypot(a.x - b.x, a.y - b.y) }
   }
 
-  function begin(pinched: boolean) {
+  function measure() {
     const rect = stage!.getBoundingClientRect()
     box = { width: rect.width, height: rect.height }
     fitted = fitSize(natural, box)
+  }
+
+  function begin(pinched: boolean) {
+    measure()
     const { point, distance } = centroid()
     gesture = { view, from: point, distance, at: Date.now(), moved: false, pinched }
   }
@@ -162,14 +181,14 @@ between photos, and, when the caller allows them, make cover, crop and remove.
   }
 
   async function cropped(next: Photo) {
-    const id = currentId
-    await oncrop?.(id, next)
+    const id = cropping
+    if (!id || (await oncrop?.(id, next)) === false) return
     if (ids.includes(next.id)) currentId = next.id
-    cropping = false
+    cropping = null
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} bind:innerWidth bind:innerHeight />
 
 <ModalDialog
   labelledBy={titleId}
@@ -177,7 +196,7 @@ between photos, and, when the caller allows them, make cover, crop and remove.
   {onclose}
   onEscape={() => {
     if (!cropping) return false
-    cropping = false
+    cropping = null
     return true
   }}
 >
@@ -185,7 +204,7 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     {t('photos.viewer')}{#if ids.length > 1}<span class="position">{t('photos.position', { n: index + 1, total: ids.length })}</span>{/if}
   </h2>
   {#if cropping && photo}
-    <PhotoCrop {photo} ondone={cropped} oncancel={() => (cropping = false)} />
+    <PhotoCrop {photo} ondone={cropped} oncancel={() => (cropping = null)} />
   {:else}
     <div
       bind:this={stage}
@@ -218,7 +237,7 @@ between photos, and, when the caller allows them, make cover, crop and remove.
         <button type="button" class="tonal" onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
       {/if}
       {#if oncrop}
-        <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = true)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
+        <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
       {/if}
       {#if onremove}
         <button type="button" class="icon" aria-label={t('photos.remove')} onclick={remove}><Icon name="trash" /></button>
@@ -284,14 +303,31 @@ between photos, and, when the caller allows them, make cover, crop and remove.
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.5rem 0.25rem;
+    container-type: inline-size;
   }
 
   .actions .tonal {
     padding: 0 0.9rem;
     white-space: nowrap;
+  }
+
+  /* On a phone the labels go under their icons, so "Mettre en couverture" leaves room for Next. */
+  @container (max-width: 30rem) {
+    .actions .tonal {
+      flex-direction: column;
+      gap: 0.1rem;
+      width: 4.5rem;
+      padding: 0.25rem;
+      font-size: 0.7rem;
+      line-height: 1.1;
+      white-space: normal;
+      text-align: center;
+    }
   }
 
   .actions button.icon,

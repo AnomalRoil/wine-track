@@ -1,0 +1,219 @@
+import { fireEvent, render, screen } from '@testing-library/svelte'
+import { flushSync } from 'svelte'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cropPhoto, renderCrop } from '../lib/photo'
+import type { Photo } from '../lib/types'
+import PhotoStrip from './PhotoStrip.svelte'
+import PhotoViewer from './PhotoViewer.svelte'
+
+vi.mock('../lib/db')
+vi.mock('../lib/photo', async (original) => ({
+  ...(await original<typeof import('../lib/photo')>()),
+  renderCrop: vi.fn(async (blob: Blob) => blob),
+  cropPhoto: vi.fn(),
+}))
+
+// jsdom has neither PointerEvent nor layout.
+class FakePointerEvent extends MouseEvent {
+  pointerId: number
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init)
+    this.pointerId = init.pointerId ?? 0
+  }
+}
+
+let rect = { width: 400, height: 800 }
+let urls = 0
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(renderCrop).mockImplementation(async (blob: Blob) => blob)
+  vi.stubGlobal('PointerEvent', FakePointerEvent)
+  rect = { width: 400, height: 800 }
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({ left: 0, top: 0, x: 0, y: 0, right: rect.width, bottom: rect.height, ...rect, toJSON: () => {} }) as DOMRect,
+  )
+  urls = 0
+  URL.createObjectURL = () => `blob:${++urls}`
+  URL.revokeObjectURL = () => {}
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const photo = (id: string): Photo => ({ id, blob: new Blob([id]) })
+const loadAll = async (id: string) => photo(id)
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
+const stage = () => document.querySelector<HTMLElement>('.stage')!
+const image = () => document.querySelector<HTMLImageElement>('.stage img')
+const transform = () => image()!.style.transform
+
+/** Center-relative points of the 400 × 800 stage, as client coordinates. */
+const at = (x: number, y: number) => ({ clientX: 200 + x, clientY: 400 + y })
+
+async function drag(from: { x: number; y: number }, to: { x: number; y: number }, pointerId = 1) {
+  await fireEvent.pointerDown(stage(), { pointerId, ...at(from.x, from.y) })
+  await fireEvent.pointerMove(stage(), { pointerId, ...at(to.x, to.y) })
+  await fireEvent.pointerUp(stage(), { pointerId, ...at(to.x, to.y) })
+}
+
+async function tap(x: number, y: number) {
+  await drag({ x, y }, { x, y })
+}
+
+it('zooms in and out on a double tap and pans only while zoomed', async () => {
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {} })
+  await vi.waitFor(() => expect(image()).not.toBeNull())
+
+  await tap(0, 0)
+  await tap(0, 0)
+  expect(transform()).toBe('translate(0px, 0px) scale(2.5)')
+
+  await drag({ x: 0, y: 0 }, { x: -100, y: 50 })
+  expect(transform()).toBe('translate(-100px, 50px) scale(2.5)')
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+
+  await tap(0, 0)
+  await tap(0, 0)
+  expect(transform()).toBe('translate(0px, 0px) scale(1)')
+})
+
+it('swipes between photos while unzoomed', async () => {
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {} })
+  await vi.waitFor(() => expect(image()).not.toBeNull())
+
+  await drag({ x: 100, y: 0 }, { x: -100, y: 10 })
+  expect(screen.getByText('2 of 2')).toBeTruthy()
+  await drag({ x: -100, y: 0 }, { x: 100, y: 0 })
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+})
+
+it('pinches to zoom and keeps panning when one finger lifts', async () => {
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {} })
+  await vi.waitFor(() => expect(image()).not.toBeNull())
+
+  await fireEvent.pointerDown(stage(), { pointerId: 1, ...at(-50, 0) })
+  await fireEvent.pointerDown(stage(), { pointerId: 2, ...at(50, 0) })
+  await fireEvent.pointerMove(stage(), { pointerId: 2, ...at(150, 0) })
+  expect(transform()).toBe('translate(50px, 0px) scale(2)')
+
+  await fireEvent.pointerUp(stage(), { pointerId: 1, ...at(-50, 0) })
+  await fireEvent.pointerMove(stage(), { pointerId: 2, ...at(-50, 0) })
+  await fireEvent.pointerUp(stage(), { pointerId: 2, ...at(-50, 0) })
+  expect(transform()).toBe('translate(-150px, 0px) scale(2)')
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+})
+
+it('moves a pan back on screen when the window turns', async () => {
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {} })
+  await vi.waitFor(() => expect(image()).not.toBeNull())
+  await tap(0, 300)
+  await tap(0, 300)
+  await drag({ x: 0, y: 0 }, { x: 0, y: -2000 })
+  expect(transform()).toBe('translate(0px, -600px) scale(2.5)')
+
+  rect = { width: 800, height: 300 }
+  window.innerWidth = 800
+  window.innerHeight = 300
+  await fireEvent(window, new Event('resize'))
+  flushSync()
+
+  // A 400 × 800 image fitted in 800 × 300 is 150 wide and 300 tall; at 2.5 it overflows by 225 above and below.
+  expect(transform()).toBe('translate(0px, -225px) scale(2.5)')
+})
+
+it('offers no crop until the photo shown is loaded, and none of the previous photo', async () => {
+  const loads: Record<string, (p: Photo | undefined) => void> = {}
+  const load = (id: string) => new Promise<Photo | undefined>((resolve) => (loads[id] = resolve))
+  render(PhotoViewer, { ids: ['a', 'b'], load, onclose: () => {}, oncrop: vi.fn() })
+  loads.a(photo('a'))
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+
+  await fireEvent.click(button('Next photo'))
+  expect(button('Crop').disabled).toBe(true)
+  expect(image()).toBeNull()
+  loads.b(undefined)
+  await Promise.resolve()
+  expect(button('Crop').disabled).toBe(true)
+})
+
+it('saves a crop under the photo it was made from', async () => {
+  const oncrop = vi.fn()
+  const cropped = { id: 'a2', blob: new Blob(['crop']) }
+  vi.mocked(cropPhoto).mockResolvedValue(cropped)
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {}, oncrop })
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+
+  await vi.waitFor(() => expect(oncrop).toHaveBeenCalledWith('a', cropped))
+})
+
+it('drops a crop still encoding when Escape closes the editor', async () => {
+  const oncrop = vi.fn()
+  let encoded!: (p: Photo) => void
+  vi.mocked(cropPhoto).mockReturnValue(new Promise((resolve) => (encoded = resolve)))
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {}, oncrop })
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+  await fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull())
+  await fireEvent.click(button('Next photo'))
+
+  encoded({ id: 'a2', blob: new Blob(['crop']) })
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(oncrop).not.toHaveBeenCalled()
+})
+
+it('keeps the crop open when saving it fails', async () => {
+  vi.mocked(cropPhoto).mockResolvedValue({ id: 'a2', blob: new Blob(['crop']) })
+  const oncrop = vi.fn(async () => false)
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, oncrop })
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+
+  await vi.waitFor(() => expect(oncrop).toHaveBeenCalled())
+  expect(button('Apply')).toBeTruthy()
+})
+
+it('drags a corner of the crop without redrawing the image', async () => {
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, oncrop: vi.fn() })
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  const drawn = urls
+  const handle = document.querySelector<HTMLElement>('.handle.se')!
+  const hole = document.querySelector<HTMLElement>('.rect')!
+
+  await fireEvent.pointerDown(handle, { pointerId: 1, clientX: 400, clientY: 800 })
+  await fireEvent.pointerMove(hole, { pointerId: 1, clientX: 300, clientY: 600 })
+  await fireEvent.pointerMove(hole, { pointerId: 1, clientX: 200, clientY: 400 })
+  await fireEvent.pointerUp(hole, { pointerId: 1 })
+  expect([hole.style.width, hole.style.height]).toEqual(['50%', '50%'])
+
+  await fireEvent.pointerDown(hole, { pointerId: 1, clientX: 100, clientY: 100 })
+  await fireEvent.pointerMove(hole, { pointerId: 1, clientX: 200, clientY: 300 })
+  await fireEvent.pointerUp(hole, { pointerId: 1 })
+  expect([hole.style.left, hole.style.top]).toEqual(['25%', '25%'])
+  expect(urls).toBe(drawn)
+})
+
+it('opens no viewer by itself after the last photo was removed from it', async () => {
+  const { rerender } = render(PhotoStrip, { ids: ['a'], onremove: () => {} })
+  await fireEvent.click(button('Open photo 1'))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+
+  await rerender({ ids: [] })
+  await rerender({ ids: ['b'] })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

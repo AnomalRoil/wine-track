@@ -17,9 +17,13 @@
   let failed = $state(false)
   let frame = $state<HTMLElement>()
 
+  // A drag reassigns `crop`; only a turn redraws the image under it.
+  const rotation = $derived(crop.rotation)
+  let closed = false
+  $effect(() => () => (closed = true))
+
   // The original turned as the crop says; the rectangle is drawn over it.
   $effect(() => {
-    const rotation = crop.rotation
     const original = untrack(() => photo.original ?? photo.blob)
     let cancelled = false
     let created: string | null = null
@@ -64,7 +68,9 @@
     failed = false
     try {
       // IndexedDB cannot store the state proxy.
-      await ondone(await cropPhoto(photo, $state.snapshot(crop)))
+      const next = await cropPhoto(photo, $state.snapshot(crop))
+      // Closed with Escape or Cancel while encoding: the crop is dropped.
+      if (!closed) await ondone(next)
     } catch {
       failed = true
     } finally {
