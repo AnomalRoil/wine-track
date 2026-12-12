@@ -44,6 +44,17 @@
       : [...filter.phases, phase]
   }
 
+  // A tasted-only wine has no bottle, so the two chips together would always match nothing.
+  function toggleOwned() {
+    filter.ownedOnly = !filter.ownedOnly
+    if (filter.ownedOnly) filter.tastedOnly = false
+  }
+
+  function toggleTasted() {
+    filter.tastedOnly = !filter.tastedOnly
+    if (filter.tastedOnly) filter.ownedOnly = false
+  }
+
   function sortLabel(key: SortKey): string {
     return key === 'urgency' ? t('aging.sort') : t(`sort.${key}`)
   }
@@ -67,8 +78,11 @@
 </div>
 
 <div class="chips">
-  <button class="chip" class:active={filter.ownedOnly} aria-pressed={filter.ownedOnly} onclick={() => (filter.ownedOnly = !filter.ownedOnly)}>
+  <button class="chip" class:active={filter.ownedOnly} aria-pressed={filter.ownedOnly} onclick={toggleOwned}>
     {t('list.owned')}
+  </button>
+  <button class="chip" class:active={filter.tastedOnly} aria-pressed={filter.tastedOnly} onclick={toggleTasted}>
+    {t('list.tastedOnly')}
   </button>
   <button class="chip" class:active={drinkNow} aria-pressed={drinkNow} onclick={() => (filter.phases = drinkNow ? [] : [...DRINK_NOW])}>
     {t('list.drinkNow')}

@@ -106,6 +106,20 @@ describe('FilterBar', () => {
     await fireEvent.input(container.querySelector('#minrating') as HTMLInputElement, { target: { value: '0' } })
     expect(screen.getByText('Min rating: —')).toBeTruthy()
   })
+
+  it('turns off In cellar when Tasted only turns on, and back', async () => {
+    const filter = $state(emptyFilter())
+    render(FilterBar, { filter, grapes: [], regions: [], tags: [] })
+    const owned = screen.getByRole('button', { name: 'In cellar' })
+    const tasted = screen.getByRole('button', { name: 'Tasted only' })
+
+    await fireEvent.click(owned)
+    await fireEvent.click(tasted)
+    expect([owned.getAttribute('aria-pressed'), tasted.getAttribute('aria-pressed')]).toEqual(['false', 'true'])
+
+    await fireEvent.click(owned)
+    expect([owned.getAttribute('aria-pressed'), tasted.getAttribute('aria-pressed')]).toEqual(['true', 'false'])
+  })
 })
 
 describe('CellarView', () => {
