@@ -1,16 +1,19 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeBackup, parseBackup } from './backup'
 import { parseImport } from './csvImport'
 import * as db from './db'
 import { place } from './racks'
 import { recent } from './recent.svelte'
+import { tastedOnly } from './stock'
 import { emptySheet } from './tasting'
 import {
   addMovements,
+  addTastedWine,
   addToWine,
   addWine,
   applyImport,
   backupSnapshot,
+  currentStock,
   drink,
   initStore,
   moveBottle,
@@ -47,6 +50,7 @@ vi.mock('./db', () => ({
   putRacks: vi.fn(),
   putTasting: vi.fn(),
   putWine: vi.fn(),
+  putWineTasting: vi.fn(),
   replaceAll: vi.fn(),
   snapshot: vi.fn(),
   updatePlacements: vi.fn(),
@@ -73,7 +77,7 @@ const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, d
 
 beforeEach(() => {
   pending = []
-  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.replaceAll, db.updatePlacements])
+  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.putWineTasting, db.replaceAll, db.updatePlacements])
     vi.mocked(write).mockReset().mockImplementation(deferred)
   vi.mocked(db.loadAll).mockReset()
   Object.assign(store, {
@@ -755,4 +759,76 @@ it('drops writes called with a stale since after a restore', async () => {
   await removeWine('w1', stale)
   expect(store.wines.map((w) => w.id)).toEqual(['w1'])
   expect(db.deleteWine).not.toHaveBeenCalled()
+})
+
+describe('tasted-only wines', () => {
+  const isTastedOnly = (id: string) => tastedOnly(currentStock(), store.tastings).has(id)
+
+  it('adds a wine with its tasting and no stock', async () => {
+    const wine = makeWine({ id: 'new' })
+    const tasting = makeTasting({ id: 't', wineId: 'new' })
+    const photo = { id: 'p', blob: new Blob() }
+    const added = addTastedWine(wine, tasting, [photo], storeGeneration())
+    await release(added)
+
+    expect(await added).toBe(true)
+    expect(vi.mocked(db.putWineTasting).mock.calls[0]).toEqual([wine, tasting, [photo]])
+    expect(store.wines.map((w) => w.id)).toEqual(['w1', 'new'])
+    expect(store.tastings).toEqual([tasting])
+    expect(currentStock().has('new')).toBe(false)
+    expect(isTastedOnly('new')).toBe(true)
+  })
+
+  it('writes nothing after a restore', async () => {
+    const backup: db.Data = { wines: [makeWine()], tastings: [], cellars: [cellar('home')], movements: [], racks: [], placements: [] }
+    vi.mocked(db.loadAll).mockResolvedValue(structuredClone(backup))
+    const stale = storeGeneration()
+    await release(restore(backup, []))
+
+    expect(await addTastedWine(makeWine({ id: 'new' }), makeTasting({ wineId: 'new' }), [], stale)).toBe(false)
+    expect(db.putWineTasting).not.toHaveBeenCalled()
+    expect(store.wines.map((w) => w.id)).toEqual(['w1'])
+    expect(store.tastings).toEqual([])
+  })
+
+  it('keeps nothing when the write fails', async () => {
+    vi.mocked(db.putWineTasting).mockRejectedValueOnce(new Error('quota'))
+    expect(await addTastedWine(makeWine({ id: 'new' }), makeTasting({ wineId: 'new' }), [], storeGeneration())).toBe(false)
+    expect(store.wines.map((w) => w.id)).toEqual(['w1'])
+    expect(store.tastings).toEqual([])
+  })
+
+  it('adds a tasting to a stocked wine without touching its stock', async () => {
+    store.movements = [mv({ id: 'a', quantity: 2, cellarId: 'home' })]
+    const since = storeGeneration()
+    const wine = addToWine('w1', null, null, [], since)
+    await release(wine)
+    expect(await wine).toEqual(store.wines[0])
+    const saved = saveTasting(makeTasting(), { since })
+    await release(saved)
+
+    expect(await saved).toBe(true)
+    expect(db.putWine).not.toHaveBeenCalled()
+    expect(store.tastings).toHaveLength(1)
+    expect(store.movements.map((m) => m.id)).toEqual(['a'])
+    expect(isTastedOnly('w1')).toBe(false)
+  })
+
+  it('turns a tasted-only wine into a listed one when its only tasting goes', async () => {
+    store.tastings = [makeTasting()]
+    expect(isTastedOnly('w1')).toBe(true)
+    await release(removeTasting(store.tastings[0]))
+
+    expect(store.wines.map((w) => w.id)).toEqual(['w1'])
+    expect(isTastedOnly('w1')).toBe(false)
+  })
+
+  it('deletes a tasted-only wine with its tasting', async () => {
+    store.tastings = [makeTasting({ sheet: { ...emptySheet(), photoIds: ['p'] } })]
+    await release(removeWine('w1'))
+
+    expect(vi.mocked(db.deleteWine).mock.calls[0][0].id).toBe('w1')
+    expect(store.wines).toEqual([])
+    expect(store.tastings).toEqual([])
+  })
 })

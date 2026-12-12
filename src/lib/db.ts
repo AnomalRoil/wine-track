@@ -168,6 +168,15 @@ export function putWine(wine: Wine, photo: Photo | null = null, movements: Movem
   })
 }
 
+/** Saves a new wine with its first tasting and the photos either references, atomically. */
+export function putWineTasting(wine: Wine, tasting: Tasting, photos: Photo[]): Promise<void> {
+  return write(['wines', 'tastings', 'photos'], (tx) => {
+    for (const p of photos) tx.objectStore('photos').put(p)
+    tx.objectStore('wines').put(wine)
+    tx.objectStore('tastings').put(tasting)
+  })
+}
+
 /** Deletes the wine plus its tastings, movements, placements and photos in one transaction. */
 export function deleteWine(wine: Wine): Promise<void> {
   return write(['wines', 'tastings', 'movements', 'placements', 'photos'], async (tx) => {

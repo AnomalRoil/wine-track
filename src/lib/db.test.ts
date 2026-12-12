@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeBackup, parseBackup } from './backup'
-import { putCellars, putWine, replaceAll, snapshot, upgrade } from './db'
+import { deleteWine, putCellars, putWine, putWineTasting, replaceAll, snapshot, upgrade } from './db'
 import { defaultCellar, type RackV2 } from './migrate'
 import { place } from './racks'
-import { makeWine } from './testing'
+import { emptySheet } from './tasting'
+import { makeTasting, makeWine } from './testing'
 import type { Photo, Placement } from './types'
 
 /** Records the stores and indexes an upgrade creates. */
@@ -212,6 +213,39 @@ describe('photo changes', () => {
     const after = await snapshot()
     expect(after.data.wines.map((w) => w.photoId)).toEqual(['old'])
     expect(after.photos.map((p) => p.id)).toEqual(['old'])
+  })
+
+  describe('tasted-only wine', () => {
+    const tasted = makeWine({ id: 'w2', photoId: 'label' })
+    const tasting = makeTasting({ id: 't2', wineId: 'w2', sheet: { ...emptySheet(), photoIds: ['glass'] } })
+
+    it('stores the wine, its tasting and both photos', async () => {
+      await putWineTasting(tasted, tasting, [photo('label'), photo('glass')])
+      const { data, photos } = await snapshot()
+      expect(data.wines.map((w) => w.id)).toEqual(['w1', 'w2'])
+      expect(data.tastings).toEqual([tasting])
+      expect(data.movements).toEqual([])
+      expect(photos.map((p) => p.id)).toEqual(['old', 'label', 'glass'])
+    })
+
+    it('writes nothing when the tasting put throws', async () => {
+      const unclonable = { ...tasting, notes: (() => 'x') as unknown as string }
+      await expect(putWineTasting(tasted, unclonable, [photo('label'), photo('glass')])).rejects.toThrow()
+      await new Promise((resolve) => setTimeout(resolve))
+      const { data, photos } = await snapshot()
+      expect(data.wines.map((w) => w.id)).toEqual(['w1'])
+      expect(data.tastings).toEqual([])
+      expect(photos.map((p) => p.id)).toEqual(['old'])
+    })
+
+    it('deletes the wine with its tasting and every photo', async () => {
+      await putWineTasting(tasted, tasting, [photo('label'), photo('glass')])
+      await deleteWine(tasted)
+      const { data, photos } = await snapshot()
+      expect(data.wines.map((w) => w.id)).toEqual(['w1'])
+      expect(data.tastings).toEqual([])
+      expect(photos.map((p) => p.id)).toEqual(['old'])
+    })
   })
 
   it('deletes a cellar along with its racks and placements atomically', async () => {
