@@ -34,6 +34,8 @@ export interface Ask<S extends z.ZodType> {
   timeoutMs: number
   tools?: Anthropic.Messages.ToolUnion[]
   effort?: 'low' | 'medium' | 'high'
+  /** Stops the call, e.g. when its answer is no longer wanted. */
+  signal?: AbortSignal
 }
 
 export interface SearchOptions {
@@ -135,7 +137,8 @@ export async function streamTurn(
 export async function converse<S extends z.ZodType>(q: Ask<S>, log: CallLog): Promise<Result<z.infer<S>>> {
   const api = client(q.auth, q.timeoutMs, log)
   // The SDK retries a timed-out request twice; one deadline across attempts keeps the wait to timeoutMs.
-  const signal = AbortSignal.timeout(q.timeoutMs)
+  const deadline = AbortSignal.timeout(q.timeoutMs)
+  const signal = q.signal ? AbortSignal.any([deadline, q.signal]) : deadline
   const format = zodOutputFormat(q.schema)
   // Without `parse`, the stream leaves the answer as text: the first text block may narrate a search.
   const wire = { type: format.type, schema: format.schema }

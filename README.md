@@ -6,7 +6,8 @@ Live at [cave-man.wouaib.ch](https://cave-man.wouaib.ch/).
 
 ## Features
 
-- Snap a bottle photo; the Claude API extracts name, producer, vintage, grapes, appellation, region, and color for you to confirm.
+- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, region, and color for you to confirm.
+- Up to six photos per wine, one of them the cover shown in lists. Open any wine or tasting photo full screen to pinch, double-tap or drag to zoom and swipe between photos; crop and turn a photo at any time, as the original is kept.
 - Optional percentage per grape, with a warning when the blend doesn't total 100%; an optional online lookup finds the varieties and, when a source states them, their percentages, with a link to that source.
 - Optional offline wine names database (LWIN, about 185,000 wines): name suggestions while typing, a proposed match after reading a label, region and appellation completion in CSV imports (reviewed field by field), and a hint when a new wine is already in the collection.
 - Tasting notes with half-star ratings; filter the collection by vintage, grape, region or appellation, color, rating, or free text (accents and case ignored).

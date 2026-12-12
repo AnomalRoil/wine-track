@@ -158,11 +158,11 @@ async function readData(tx: IDBTransaction): Promise<Data> {
   return { wines, tastings, cellars, movements, racks, placements }
 }
 
-/** Saves a wine with its new label photo and stock additions, deleting the photo it replaced, atomically. */
-export function putWine(wine: Wine, photo: Photo | null = null, movements: Movement[] = [], replacedPhotoId: string | null = null): Promise<void> {
+/** Saves a wine with its new photos and stock additions, deleting the photos it dropped, atomically. */
+export function putWine(wine: Wine, photos: Photo[] = [], movements: Movement[] = [], droppedPhotoIds: string[] = []): Promise<void> {
   return write(['wines', 'photos', 'movements'], (tx) => {
-    if (photo) tx.objectStore('photos').put(photo)
-    if (replacedPhotoId) tx.objectStore('photos').delete(replacedPhotoId)
+    for (const p of photos) tx.objectStore('photos').put(p)
+    for (const id of droppedPhotoIds) tx.objectStore('photos').delete(id)
     tx.objectStore('wines').put(wine)
     for (const m of movements) tx.objectStore('movements').put(m)
   })
@@ -172,7 +172,7 @@ export function putWine(wine: Wine, photo: Photo | null = null, movements: Movem
 export function deleteWine(wine: Wine): Promise<void> {
   return write(['wines', 'tastings', 'movements', 'placements', 'photos'], async (tx) => {
     tx.objectStore('wines').delete(wine.id)
-    if (wine.photoId) tx.objectStore('photos').delete(wine.photoId)
+    for (const id of wine.photoIds) tx.objectStore('photos').delete(id)
     const tastings = await req(tx.objectStore('tastings').index('wineId').getAll(wine.id) as IDBRequest<Tasting[]>)
     for (const tasting of tastings) {
       tx.objectStore('tastings').delete(tasting.id)

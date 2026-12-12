@@ -413,7 +413,7 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
         wished: false,
         value: null,
         valueHistory: [],
-        photoId: null,
+        photoIds: [],
         drinkBy: null,
         tasteAgainOn: null,
         createdAt: ctx.now,

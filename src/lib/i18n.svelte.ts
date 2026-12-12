@@ -5,13 +5,14 @@ import * as diagnostics from './messages/diagnostics'
 import * as io from './messages/io'
 import * as lwin from './messages/lwin'
 import * as nav from './messages/nav'
+import * as photos from './messages/photos'
 import * as rack from './messages/rack'
 import * as storage from './messages/storage'
 import * as tasting from './messages/tasting'
 import { LOCALES, settings, type Locale } from './settings.svelte'
 
 // Each feature keeps its messages in its own module under ./messages; list them here.
-const modules = [core, nav, aging, tasting, dashboard, rack, storage, io, lwin, diagnostics] as const
+const modules = [core, nav, aging, tasting, dashboard, rack, storage, io, lwin, diagnostics, photos] as const
 
 type KeysOf<T> = T extends unknown ? keyof T : never
 export type MessageKey = KeysOf<(typeof modules)[number]['en']>

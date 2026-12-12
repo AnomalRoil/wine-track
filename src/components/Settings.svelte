@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { encodeBackup, parseBackup } from '../lib/backup'
+  import { decodePhotos, encodeBackup, parseBackup } from '../lib/backup'
   import { downloadFile } from '../lib/download'
   import { t } from '../lib/i18n.svelte'
   import { base64ToBlob, blobToBase64 } from '../lib/photo'
   import { CURRENCIES, MODELS, settings } from '../lib/settings.svelte'
   import type { ScreenProps } from '../lib/screens'
+  import type { Photo } from '../lib/types'
   import { backupSnapshot, restore, store } from '../lib/store.svelte'
   import CellarSettings from './CellarSettings.svelte'
   import Diagnostics from './Diagnostics.svelte'
@@ -53,14 +54,14 @@
     backupError = null
     try {
       let backup: ReturnType<typeof parseBackup>
-      let photos: { id: string; blob: Blob }[]
+      let photos: Photo[]
       try {
         backup = parseBackup(await file.text())
         if (!backup) {
           backupError = t('settings.importInvalid')
           return
         }
-        photos = backup.photos.map((p) => ({ id: p.id, blob: base64ToBlob(p.data, p.mediaType) }))
+        photos = decodePhotos(backup.photos, base64ToBlob)
       } catch {
         backupError = t('settings.importInvalid')
         return

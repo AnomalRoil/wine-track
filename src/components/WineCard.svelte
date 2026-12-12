@@ -16,7 +16,7 @@
     onopen,
   }: { wine: Wine; rating: number | null; bottles: number; onopen: (wine: Wine) => void } = $props()
 
-  const photo = usePhotoUrl(() => wine.photoId, { thumb: true })
+  const photo = usePhotoUrl(() => wine.photoIds[0], { thumb: true })
   const phase = $derived(phaseOf(wine, thisYear()))
   const sub = $derived([wine.name ? wine.producer : '', wine.vintage].filter(Boolean).join(' · '))
 </script>

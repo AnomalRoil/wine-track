@@ -2,11 +2,11 @@
   import { t } from '../lib/i18n.svelte'
   import { answerLabel, aromaLabel } from '../lib/labels'
   import { answered, aromaFamily, APPEARANCE_SCALES, NOSE_SCALES, PALATE_SCALES, SHADES, sortedAromas, type ScaleName } from '../lib/tasting'
-  import type { TastingSheet } from '../lib/types'
+  import type { Photo, TastingSheet } from '../lib/types'
   import Icon from './Icon.svelte'
-  import TastingPhotos from './TastingPhotos.svelte'
+  import PhotoStrip from './PhotoStrip.svelte'
 
-  let { sheet }: { sheet: TastingSheet } = $props()
+  let { sheet, oncrop }: { sheet: TastingSheet; oncrop?: (id: string, photo: Photo) => unknown } = $props()
 
   const context = $derived(
     [
@@ -66,7 +66,7 @@
     <dd class="conclusion">{sheet.conclusion}</dd>
   {/if}
 </dl>
-<TastingPhotos ids={sheet.photoIds} />
+<PhotoStrip ids={sheet.photoIds} {oncrop} />
 
 <style>
   .summary {

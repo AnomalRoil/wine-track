@@ -1,4 +1,4 @@
-<!-- @component Wine header card with photo (or bottle-end glyph), titles, and metadata chips. -->
+<!-- @component Wine header card with its cover photo (or bottle-end glyph), titles, and metadata chips. -->
 <script module lang="ts">
   /** A 9-lobed "cookie" outline filling a 132 px square. */
   const COOKIE = (() => {
@@ -20,24 +20,14 @@
   import { settings } from '../lib/settings.svelte'
   import type { Wine } from '../lib/types'
 
-  let { wine, photoUrl }: { wine: Wine; photoUrl: string | null } = $props()
+  let { wine, photoUrl, onopen }: { wine: Wine; photoUrl: string | null; onopen: () => void } = $props()
 
-  let fullscreen = $state(false)
   const shares = $derived(effectiveShares(wine.grapes, wine.grapeShares))
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (fullscreen = false)} />
-
 <section class="hero">
   {#if photoUrl}
-    <button
-      type="button"
-      class="photo"
-      class:fullscreen
-      style:--cookie="path('{COOKIE}')"
-      aria-label={fullscreen ? t('rack.close') : undefined}
-      onclick={() => (fullscreen = !fullscreen)}
-    >
+    <button type="button" class="photo" style:--cookie="path('{COOKIE}')" aria-label={t('photos.open', { n: 1 })} onclick={onopen}>
       <img src={photoUrl} alt={wineLabel(wine)} />
     </button>
   {:else}
@@ -85,7 +75,7 @@
     text-align: center;
   }
 
-  .photo:not(.fullscreen) {
+  .photo {
     display: block;
     width: 132px;
     height: 132px;
@@ -96,7 +86,7 @@
     background: none;
   }
 
-  .photo:not(.fullscreen) img {
+  .photo img {
     width: 100%;
     height: 100%;
     object-fit: cover;

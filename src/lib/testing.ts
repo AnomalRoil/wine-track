@@ -20,7 +20,7 @@ export function makeWine(overrides: Partial<Wine> = {}): Wine {
     wished: false,
     value: null,
     valueHistory: [],
-    photoId: null,
+    photoIds: [],
     drinkBy: null,
     tasteAgainOn: null,
     createdAt: 0,

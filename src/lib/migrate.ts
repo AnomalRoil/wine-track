@@ -11,14 +11,17 @@ export function defaultCellar(): Cellar {
   return { id: DEFAULT_CELLAR_ID, name: '', position: 0, storage: {} }
 }
 
+/** A wine as stored before it had several photos. */
+type WineV3 = Omit<Wine, 'photoIds'> & { photoId: string | null }
+
 /** A wine as stored before cellars existed: stock was a plain counter. */
-export type WineV1 = Omit<Wine, 'sizeCl' | 'tags' | 'appellation' | 'lwin' | 'grapeShares' | 'wished' | 'value' | 'valueHistory' | keyof Aging> & {
+export type WineV1 = Omit<WineV3, 'sizeCl' | 'tags' | 'appellation' | 'lwin' | 'grapeShares' | 'wished' | 'value' | 'valueHistory' | keyof Aging> & {
   bottlesOwned: number
 }
 
 /** Converts v1 wines, turning each stock counter into one addition to the default cellar. */
-export function migrateWinesV1(old: WineV1[]): { wines: Wine[]; movements: Movement[] } {
-  const wines: Wine[] = []
+export function migrateWinesV1(old: WineV1[]): { wines: WineV3[]; movements: Movement[] } {
+  const wines: WineV3[] = []
   const movements: Movement[] = []
   for (const { bottlesOwned, ...rest } of old) {
     wines.push({ ...rest, ...NO_AGING, appellation: '', grapeShares: {}, sizeCl: STANDARD_SIZE_CL, tags: [], lwin: null, wished: false, value: null, valueHistory: [] })
@@ -74,15 +77,24 @@ export function normalizeMovement(movement: Omit<Movement, 'place'> & Partial<Mo
   return { place: '', ...movement }
 }
 
-/** Fills fields added to wines after they were first stored. */
-export function normalizeWine(wine: Omit<Wine, 'lwin' | 'appellation' | 'grapeShares' | keyof Aging> & Partial<Wine>): Wine {
-  return { lwin: null, appellation: '', ...withAging(wine), grapeShares: cleanShares(wine.grapes, wine.grapeShares ?? {}) }
+/** A wine as stored by any version: fields added later may be missing, and the single photo may still be there. */
+export type StoredWine = Omit<Wine, 'lwin' | 'appellation' | 'grapeShares' | 'photoIds' | keyof Aging> & Partial<Wine> & { photoId?: string | null }
+
+/** Fills fields added to wines after they were first stored, and turns a single photo into a list. */
+export function normalizeWine({ photoId, ...wine }: StoredWine): Wine {
+  return {
+    lwin: null,
+    appellation: '',
+    ...withAging(wine),
+    photoIds: wine.photoIds ?? (photoId ? [photoId] : []),
+    grapeShares: cleanShares(wine.grapes, wine.grapeShares ?? {}),
+  }
 }
 
 /** Normalizes every collection record consistently across load, backup export, and backup import. */
 export function normalizeData<
   D extends {
-    wines: Parameters<typeof normalizeWine>[0][]
+    wines: StoredWine[]
     tastings: Tasting[]
     cellars: Parameters<typeof normalizeCellar>[0][]
     movements: Parameters<typeof normalizeMovement>[0][]

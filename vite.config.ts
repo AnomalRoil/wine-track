@@ -10,6 +10,10 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(computeVersion()),
   },
   plugins: [svelte()],
+  build: {
+    // Dependencies change less often than the app, so a separate chunk stays cached across releases.
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } } },
+  },
   test: {
     projects: [
       { extends: true, test: { name: 'unit', include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'], exclude: ['src/**/*.svelte.test.ts'] } },

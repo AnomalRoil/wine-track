@@ -56,7 +56,7 @@ describe('WineCard', () => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test-photo')
     const revokeUrl = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
 
-    const wine = makeWine({ photoId: 'p1' })
+    const wine = makeWine({ photoIds: ['p1'] })
     const { unmount } = render(WineCard, { wine, rating: null, bottles: 1, onopen: () => {} })
     unmount()
 

@@ -1,8 +1,8 @@
 <!-- @component Wine tastings list with mutually exclusive add/edit tasting forms. -->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
-  import { removeTasting, store } from '../lib/store.svelte'
-  import type { Tasting, WineColor } from '../lib/types'
+  import { removeTasting, replaceTastingPhoto, store } from '../lib/store.svelte'
+  import type { Photo, Tasting, WineColor } from '../lib/types'
   import Icon from './Icon.svelte'
   import Stars from './Stars.svelte'
   import TastingForm from './TastingForm.svelte'
@@ -29,6 +29,12 @@
   function openEdit(id: string) {
     addingTasting = false
     editingTastingId = id
+  }
+
+  async function cropPhoto(tasting: Tasting, id: string, photo: Photo): Promise<boolean> {
+    const saved = await replaceTastingPhoto(tasting.id, id, photo)
+    if (!saved) alert(t('form.saveFailed'))
+    return saved
   }
 
   async function delTasting(tasting: Tasting) {
@@ -66,7 +72,7 @@
           </button>
         </div>
         {#if tasting.notes}<p class="notes">{tasting.notes}</p>{/if}
-        {#if tasting.sheet}<TastingSummary sheet={tasting.sheet} />{/if}
+        {#if tasting.sheet}<TastingSummary sheet={tasting.sheet} oncrop={(id, photo) => cropPhoto(tasting, id, photo)} />{/if}
       </div>
     {/if}
   {/each}
