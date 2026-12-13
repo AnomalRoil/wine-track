@@ -11,6 +11,8 @@ const wine = makeWine({
   name: 'Chablis',
   region: 'Burgundy',
   appellation: 'Chablis Premier Cru',
+  site: 'Montmains',
+  designation: 'AOC',
   photoIds: ['p1'],
   grapes: ['Chardonnay', 'Aligoté'],
   grapeShares: { Chardonnay: 87.5, 'Aligoté': 12.5 },
@@ -90,6 +92,13 @@ describe('backup', () => {
     const { place, ...older } = makeMovement({ unitPrice: 12.5 })
     const json = JSON.stringify({ app: 'wine-track', version: 2, exportedAt: '', wines: [], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [older], photos: [] })
     expect(parseBackup(json)?.movements).toEqual([makeMovement({ unitPrice: 12.5 })])
+  })
+
+  it('gives wines from a backup made before sites and designations none', () => {
+    const { site, designation, ...older } = wine
+    const json = JSON.stringify({ app: 'wine-track', version: 4, exportedAt: '', wines: [older], tastings: [], cellars: [{ id: 'main', name: '', position: 0 }], movements: [], photos: [] })
+    expect([site, designation]).not.toContain('')
+    expect(parseBackup(json)?.wines).toEqual([{ ...wine, site: '', designation: '' }])
   })
 
   it('gives wines from a backup made before appellations no appellation', () => {

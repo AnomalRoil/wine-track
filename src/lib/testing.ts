@@ -12,6 +12,8 @@ export function makeWine(overrides: Partial<Wine> = {}): Wine {
     grapeShares: {},
     region: '',
     appellation: '',
+    site: '',
+    designation: '',
     country: '',
     color: 'red',
     sizeCl: 75,

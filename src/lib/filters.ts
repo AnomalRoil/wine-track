@@ -113,7 +113,7 @@ export function filterWines(wines: Wine[], ctx: FilterContext, f: WineFilter): W
       const r = ratings.get(w.id)
       if (r === undefined || r < f.minRating!) return false
     }
-    if (!matchesSearch([w.name, w.producer, w.appellation, w.region, w.country, ...w.grapes, ...w.tags, w.vintage], f.search)) return false
+    if (!matchesSearch([w.name, w.producer, w.appellation, w.site, w.designation, w.region, w.country, ...w.grapes, ...w.tags, w.vintage], f.search)) return false
     return true
   })
 }

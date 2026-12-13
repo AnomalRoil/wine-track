@@ -13,6 +13,8 @@ export interface WineDraft {
   grapeShares: GrapeShares
   region: string
   appellation: string
+  site: string
+  designation: string
   country: string
   color: WineColor
   sizeCl: number
@@ -30,6 +32,8 @@ export function emptyDraft(): WineDraft {
     grapeShares: {},
     region: '',
     appellation: '',
+    site: '',
+    designation: '',
     country: '',
     color: 'red',
     sizeCl: STANDARD_SIZE_CL,
