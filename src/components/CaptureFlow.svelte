@@ -7,10 +7,12 @@
   import { cleanAging, NO_AGING } from '../lib/aging'
   import { untrack } from 'svelte'
   import { wineKey } from '../lib/csvImport'
+  import { changedFields } from '../lib/draft'
   import { emptyDraft, extractFromLabel, mergeExtraction, type FailureKind, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
   import { labelBase64 } from '../lib/photo'
   import { PhotoDraft } from '../lib/photoDraft.svelte'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { alignTexts } from '../lib/photoText'
   import { hasApiKey, settings } from '../lib/settings.svelte'
   import { today } from '../lib/due'
@@ -107,6 +109,23 @@
     void identity
     untrack(() => (duplicate = null))
   })
+
+  const started = $derived(
+    step === 'extracting' ||
+      photos.ids.length > 0 ||
+      Object.keys(changedFields(draft, emptyDraft())).length > 0 ||
+      unitPrice !== null ||
+      place.trim() !== '' ||
+      notes.trim() !== '',
+  )
+  // Back leaves the photo or form step as Cancel does, asking first when that loses a draft.
+  useOverlay(
+    () => step !== 'idle',
+    (canStay) => {
+      if (canStay && started && !confirm(t('capture.discardConfirm'))) return false
+      ;(oncancel ?? reset)()
+    },
+  )
 
   /** A restore ran while saving, so the wine was dropped. */
   let stale = $state(false)
