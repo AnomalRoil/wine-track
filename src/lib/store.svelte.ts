@@ -1,12 +1,12 @@
 import * as db from './db'
 import { defaultCellar, normalizeData } from './migrate'
-import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
+import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, latestAddition, withinStock } from './stock'
 import { today } from './due'
 import { cleanShares } from './grapes'
 import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { touchWines } from './recent.svelte'
-import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
+import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planCopy, planMove, stalePlacements, type Slot } from './racks'
 import { appendPhotos, replacePhoto, sameIds } from './photos'
 import { serial } from './serial'
 import { matchCandidate, matchRow, matchWine, type Matchable } from './draft'
@@ -481,6 +481,15 @@ export function moveBottle(from: Placement, to: Slot, since = generation): Promi
     await commitPlacements(move.put, move.freed)
     touchWines(from.wineId)
     return true
+  })
+}
+
+/** Adds a bottle of `wineId` in each of the `slots`, bought like its latest addition. False when a slot is filled or gone, or the wine is gone. */
+export function copyBottle(wineId: string, slots: Slot[], since = generation): Promise<boolean> {
+  return writes(async () => {
+    if (since !== generation) return false
+    const copy = planCopy(wineId, slots, store.racks, store.placements, latestAddition(store.movements, wineId), today(), () => crypto.randomUUID())
+    return copy !== null && recordMovements(copy.movements, [], copy.placed)
   })
 }
 
