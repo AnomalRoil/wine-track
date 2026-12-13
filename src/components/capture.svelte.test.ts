@@ -37,6 +37,8 @@ const label: WineExtraction = {
   vintage: 2020,
   grapes: ['Chardonnay'],
   appellation: null,
+  site: null,
+  designation: null,
   region: 'Chablis',
   country: 'France',
   color: 'white',
@@ -126,7 +128,7 @@ it('Reading the label leaves a grape being typed whole', async () => {
 
 it('Reading the label fills the fields a picked LWIN wine left empty', async () => {
   const { answer } = await formWithPhoto()
-  const wine = { lwin: '1066553', producer: '', label: 'Chablis', country: '', region: '', subRegion: '', colour: '', subType: '', firstVintage: null, finalVintage: null }
+  const wine = { lwin: '1066553', producer: '', label: 'Chablis', country: '', region: '', subRegion: '', colour: '', subType: '', firstVintage: null, finalVintage: null, site: '', designation: '' }
   vi.mocked(searchLwin).mockResolvedValue([{ wine, score: 1 }])
   await fireEvent.input(name(), { target: { value: 'Chab' } })
   await fireEvent.click(await screen.findByRole('button', { name: /^Chablis/ }))
@@ -226,7 +228,7 @@ it('Saving waits for the label read', async () => {
 
 it('Reading the label offers no match once an LWIN wine is linked', async () => {
   const { answer } = await formWithPhoto()
-  const wine = { lwin: '1066553', producer: 'Dauvissat', label: 'Chablis', country: 'France', region: '', subRegion: '', colour: 'white', subType: '', firstVintage: null, finalVintage: null }
+  const wine = { lwin: '1066553', producer: 'Dauvissat', label: 'Chablis', country: 'France', region: '', subRegion: '', colour: 'white', subType: '', firstVintage: null, finalVintage: null, site: '', designation: '' }
   vi.mocked(searchLwin).mockResolvedValue([{ wine, score: 1 }])
   vi.mocked(matchLwin).mockResolvedValue([[{ wine, score: 1 }]])
   await fireEvent.input(name(), { target: { value: 'Chab' } })
