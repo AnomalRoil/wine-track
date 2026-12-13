@@ -227,7 +227,9 @@ function sameColor(a: WineColor, b: WineColor): boolean {
 export function match(index: LwinIndex, draft: WineDraft, limit: number): Scored[] {
   const meaningful = (ws: string[]) => ws.filter((w) => !index.generic.has(w))
   const named = meaningful(words(`${draft.producer} ${draft.name}`))
-  const mentioned = new Set([...named, ...words(`${draft.appellation} ${draft.site} ${draft.region}`)])
+  // A site typed on its own still has to be explained: "Les Clos" is not the village Chablis.
+  const explain = [...named, ...meaningful(words(draft.site))]
+  const mentioned = new Set([...explain, ...words(`${draft.appellation} ${draft.region}`)])
   const producerKey = meaningful(words(draft.producer)).join(' ')
   const name = words(draft.name).join(' ')
   // Only the name classifies the wine: "Gran" in a producer's name is no Gran Reserva.
@@ -244,7 +246,7 @@ export function match(index: LwinIndex, draft: WineDraft, limit: number): Scored
     let score =
       0.45 * share(producer, mentioned) +
       0.3 * share(meaningful(label).filter((w) => !RANKS.has(w)), mentioned) +
-      0.25 * share(named, known) +
+      0.25 * share(explain, known) +
       (producerKey && producerKey === index.producerKeys[i] ? 0.1 : 0) +
       (name && `${label.join(' ')} `.startsWith(`${name} `) ? 0.05 : 0)
     score /= 1.15

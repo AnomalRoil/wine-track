@@ -124,6 +124,12 @@ describe('match', () => {
       confident: true,
     },
     {
+      name: 'climat typed as the site',
+      draft: draft({ producer: 'Vincent Dauvissat', name: 'Chablis', site: 'Les Clos', color: 'white' }),
+      want: '1066553',
+      confident: true,
+    },
+    {
       name: 'accents and title',
       draft: draft({ producer: 'Château d’Yquem', name: 'Sauternes', vintage: 2015, color: 'sweet' }),
       want: '1012361',
