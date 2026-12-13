@@ -6,7 +6,7 @@ Live at [cave-man.wouaib.ch](https://cave-man.wouaib.ch/).
 
 ## Features
 
-- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, site (climat or lieu-dit), designation (AOP, DOCG, AVA…), region, and color for you to confirm.
+- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, site (climat, lieu-dit or named village, such as Plan de Dieu in Côtes du Rhône Villages, also shown in the name), designation (AOP, DOCG, AVA…), region, and color for you to confirm.
 - The designation shows as a tag in the wine list and on the wine page, and the site under the wine's place.
 - Up to six photos per wine, one of them the cover shown in lists. Open any wine or tasting photo full screen to pinch, double-tap or drag to zoom and swipe between photos; crop and turn a photo at any time, as the original is kept.
 - The text on each wine photo is transcribed as written, in the same request as the label reading, or in the background for photos added later. Read and correct it under the photo in the viewer; every lookup sends it along, so back-label facts such as alcohol, grapes, vineyard, parcel or bottling date guide the answers.
