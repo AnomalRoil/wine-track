@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { alignCompletions, changedFields, completeWines, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, transcribePhotos, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { alignCompletions, changedFields, completeWines, detailsPrompt, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, transcribePhotos, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
 import { MAX_PHOTO_TEXT } from './photoText'
 import { MAX_PHOTOS } from './photos'
 import { makeWine, sse, type FakeMessage } from './testing'
@@ -280,6 +280,16 @@ describe('grapePrompt', () => {
   })
 })
 
+describe('detailsPrompt', () => {
+  it('names the site and asks for the site and designation beside the photo texts', () => {
+    const prompt = detailsPrompt({ ...emptyDraft(), producer: 'Roulot', name: 'Meursault', site: 'Les Perrières', vintage: 2020 }, 'EUR', ['MEURSAULT 1ER CRU'])
+    expect(prompt).toContain('<wine>Roulot Meursault 2020 Les Perrières (red)</wine>')
+    expect(prompt).toContain('<label-text>\n[photo 1]\nMEURSAULT 1ER CRU\n</label-text>')
+    expect(prompt).toContain('- site: the climat')
+    expect(prompt).toContain('- designation: the kind of appellation')
+  })
+})
+
 describe('extractFromLabel', () => {
   afterEach(() => vi.unstubAllGlobals())
 
@@ -288,18 +298,20 @@ describe('extractFromLabel', () => {
     vi.stubGlobal('navigator', { onLine: true })
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(init.body as string))
-      const label = { name: 'Chablis', producer: null, vintage: null, grapes: [], appellation: null, region: null, country: null, color: 'white', volumeCl: null, texts: ['CHABLIS', ''] }
+      const label = { name: 'Chablis', producer: null, vintage: null, grapes: [], appellation: null, site: 'Montmains', designation: 'AOC', region: null, country: null, color: 'white', volumeCl: null, texts: ['CHABLIS', ''] }
       return sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(label) }] })
     })
 
     const result = await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front', 'back'])
 
-    expect(result).toMatchObject({ ok: true, data: { name: 'Chablis', texts: ['CHABLIS', ''] } })
+    expect(result).toMatchObject({ ok: true, data: { name: 'Chablis', site: 'Montmains', designation: 'AOC', texts: ['CHABLIS', ''] } })
     expect(bodies).toHaveLength(1)
     const content = bodies[0].messages[0].content as { type: string; source?: { data: string }; text?: string }[]
     expect(content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
     expect(content.slice(0, 2).map((b) => b.source?.data)).toEqual(['front', 'back'])
     expect(content[2].text).toContain('- texts: one entry per photo, in the order sent')
+    expect(content[2].text).toContain('- site: the climat')
+    expect(content[2].text).toContain('- designation: the kind of appellation')
     expect(content[2].text).not.toContain('label-text')
     // The longest texts of the most photos fit, so a full transcription cannot cut the wine fields.
     expect(content[2].text).toContain(`at most ${MAX_PHOTO_TEXT} characters`)
