@@ -88,9 +88,11 @@ export async function cropPhoto(photo: Photo, asked: Crop): Promise<Photo> {
   const crop = fitCrop(asked)
   const original = photo.original ?? photo.blob
   const id = crypto.randomUUID()
-  if (isFullCrop(crop)) return { id, blob: original, thumb: await makeThumb(original) }
+  // The crop shows the same label: its text is kept, not read again.
+  const text = photo.text === undefined ? {} : { text: photo.text }
+  if (isFullCrop(crop)) return { id, blob: original, thumb: await makeThumb(original), ...text }
   const blob = await renderCrop(original, crop)
-  return { id, blob, thumb: await makeThumb(blob), original, crop }
+  return { id, blob, thumb: await makeThumb(blob), original, crop, ...text }
 }
 
 /** A JPEG of `photo` small enough for label extraction, as raw base64. */

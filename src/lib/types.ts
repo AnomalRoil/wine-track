@@ -242,4 +242,6 @@ export interface Photo {
   /** The uncropped image, kept with `crop` so the crop can change or be reset. */
   original?: Blob
   crop?: Crop
+  /** The text visible on the photo, one line per label line; '' when none was found, absent until read. */
+  text?: string
 }
