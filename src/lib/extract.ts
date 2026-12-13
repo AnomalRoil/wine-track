@@ -5,7 +5,7 @@ import { changedFields, emptyDraft, type WineDraft } from './draft'
 import { toShare, type GrapeShares } from './grapes'
 import { labelTextSection, MAX_PHOTO_TEXT, type PhotoTexts } from './photoText'
 import { MAX_PHOTOS } from './photos'
-import { shownAppellation } from './place'
+import { nameWithSite, shownAppellation, splitSite } from './place'
 import type { Model } from './settings.svelte'
 import { STANDARD_SIZE_CL, type Aging } from './types'
 import { z } from 'zod'
@@ -70,20 +70,21 @@ export function foundAging(lookup: AgingLookup): Aging | null {
 export function toWineDraft(e: WineExtraction | null): WineDraft {
   if (!e) return emptyDraft()
   const region = e.region?.trim() ?? ''
+  const place = splitSite({ appellation: e.appellation ?? '', site: e.site ?? '' })
   const vintage = e.vintage !== null && Number.isInteger(e.vintage) && e.vintage >= MIN_YEAR && e.vintage <= MAX_YEAR ? e.vintage : null
   const sizeCl =
     e.volumeCl !== null && Number.isFinite(e.volumeCl) && e.volumeCl >= 1 && e.volumeCl <= 3000
       ? Math.round(e.volumeCl * 10) / 10
       : STANDARD_SIZE_CL
   return {
-    name: e.name?.trim() ?? '',
+    name: nameWithSite(e.name?.trim() ?? '', place.site),
     producer: e.producer?.trim() ?? '',
     vintage,
     grapes: [...new Set(e.grapes.map((g) => g.trim()).filter(Boolean))],
     grapeShares: {},
     region,
-    appellation: shownAppellation({ appellation: e.appellation ?? '', region }),
-    site: e.site?.trim() ?? '',
+    appellation: shownAppellation({ appellation: place.appellation, region }),
+    site: place.site,
     designation: e.designation?.trim() ?? '',
     country: e.country?.trim() ?? '',
     color: e.color === 'unknown' ? 'other' : e.color,
@@ -112,18 +113,30 @@ const TRANSCRIBE_RULE = `- texts: one entry per photo, in the order sent: all th
 /** Room for the longest texts of the most photos, at a pessimistic two characters a token: a cut answer fails whole. */
 const TEXTS_TOKENS = (MAX_PHOTOS * MAX_PHOTO_TEXT) / 2
 
+/** Where a named village or vineyard goes, for every prompt that fills the appellation or site. */
+const SITE_RULE = `- A named village, cru, lieu-dit, climat or vineyard that follows the base appellation goes in
+  site, never in appellation: "Côtes du Rhône Villages Plan de Dieu" → appellation "Côtes du Rhône
+  Villages", site "Plan de Dieu"; "Mâcon-Lugny" → "Mâcon", "Lugny"; "Alsace Grand Cru Schlossberg"
+  → "Alsace Grand Cru", "Schlossberg"; "Meursault 1er Cru Les Perrières" → "Meursault Premier Cru",
+  "Les Perrières". A cru that is itself the appellation stays the appellation: Morgon, Pauillac,
+  Chablis Premier Cru (its climat goes in site).`
+
 const EXTRACT_PROMPT = `These photos show the labels of one wine bottle: front, back, or both.
 Extract the wine's details, combining what every photo shows. Use null for any field that
 is not legible or not present.
+- name: the wine's name or cuvée, without the producer. When the label shows the site as part of
+  the wine's identity, include it, first when it is the most prominent text: "PLAN de DIEU /
+  Côtes du Rhône Villages / Grande Réserve" → "Plan de Dieu Grande Réserve".
 - vintage: the year printed on the label (millésime); null for non-vintage wines.
 - grapes: varieties if printed, or if the appellation implies them with certainty
   (e.g. Chablis implies Chardonnay); otherwise an empty list.
-- appellation: the appellation (AOC, AOP, DOC, AVA…) or sub-region as printed, e.g.
+- appellation: the base appellation (AOC, AOP, DOC, AVA…) or sub-region as printed, e.g.
   "Pauillac" or "Chablis Premier Cru"; null when none is printed, or when it names
   the whole region (Champagne): then it is the region. Leave out the designation:
   "Barolo DOCG" → "Barolo".
-- site: the climat, lieu-dit or named vineyard within the appellation as printed, e.g.
-  "Les Perrières" for "Meursault 1er Cru Les Perrières"; null when none is printed.
+- site: the named village, cru, climat, lieu-dit or vineyard within the appellation as printed,
+  e.g. "Les Perrières" for "Meursault 1er Cru Les Perrières"; null when none is printed.
+${SITE_RULE}
 - designation: the kind of appellation as printed: AOP, AOC, DOCG, DOC, DO, DOCa, AVA, IGP,
   IGT, GI, Prädikatswein…; null when none is printed.
 - region: the wider wine region, e.g. "Bordeaux" or "Burgundy": as printed, or the
@@ -302,8 +315,8 @@ export function alignCompletions(count: number, answers: z.infer<typeof WineComp
 export function completionPrompt(drafts: WineDraft[]): string {
   const list = drafts.map((d, i) => `${i + 1}. ${wineTag(d)}`).join('\n')
   return `For each numbered wine below, give its grape varieties, its wider region (e.g.
-"Bordeaux"), its appellation or sub-region (e.g. "Pauillac"; null when it would only
-repeat the region) and its country. Search the web when you are not sure. Use an empty list or null for
+"Bordeaux"), its base appellation or sub-region (e.g. "Pauillac" or "Côtes du Rhône Villages",
+without a named village or vineyard after it; null when it would only repeat the region) and its country. Search the web when you are not sure. Use an empty list or null for
 anything you cannot establish; never guess. Answer with the wine's number as index.
 ${DATA_ONLY}
 
@@ -361,10 +374,11 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
   a percentage. grapes.confidence: "printed-source" only when a source states this wine's
   varieties, "typical-blend" when inferred from the appellation (every percent null), "unknown"
   when nothing reliable was found (empty list). grapes.sourceUrl: the page that states them.
-- region: the wider wine region, e.g. "Bordeaux"; appellation: the appellation or sub-region,
+- region: the wider wine region, e.g. "Bordeaux"; appellation: the base appellation or sub-region,
   e.g. "Pauillac", null when it would only repeat the region; country: the country.
-- site: the climat, lieu-dit or named vineyard within the appellation, e.g. "Les Perrières", when
-  the wine comes from one and a source states it; null otherwise.
+- site: the named village, cru, climat, lieu-dit or vineyard within the appellation, e.g.
+  "Les Perrières", when the wine comes from one and a source states it; null otherwise.
+${SITE_RULE}
 - designation: the kind of appellation, e.g. AOP, DOCG, DOC, DO, AVA, IGP; null when no source states it.
 - color: "sweet" means dessert wine; "unknown" if you cannot tell. Keep the color given with the wine
   unless a source shows it is wrong.

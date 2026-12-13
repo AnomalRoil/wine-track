@@ -197,6 +197,14 @@ describe('readDetails', () => {
     expect(found.value).toEqual({ amount: 145.46, confidence: 'listed-price', sourceUrl: 'https://shop.example/montrose-2016' })
   })
 
+  it('moves a village joined to the appellation into the site', () => {
+    const plan = { ...answer, region: 'Rhône', appellation: 'Côtes-du-Rhône Villages Plan de Dieu' }
+    const proposed = (d: WineDraft) => Object.fromEntries(readDetails(d, plan, 'EUR').suggestions.map((s) => [s.field, s.value]))
+    expect(proposed(draft)).toMatchObject({ appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu' })
+    expect(proposed({ ...draft, site: 'Plan de Dieu' })).toMatchObject({ appellation: 'Côtes du Rhône Villages' })
+    expect(proposed({ ...draft, site: 'Plan de Dieu' })).not.toHaveProperty('site')
+  })
+
   it('proposes the shares a source states for the grapes already listed', () => {
     const listed = { ...draft, grapes: ['Cabernet Sauvignon', 'Merlot'] }
     const found = readDetails(listed, answer, 'EUR')
