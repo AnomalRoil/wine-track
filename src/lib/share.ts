@@ -5,9 +5,10 @@ import { processPhoto } from './photo'
 
 /** A stored photo as a JPEG to embed, re-encoded when it is in another format; null when it cannot be read. */
 export async function photoJpeg(id: string | undefined): Promise<Jpeg | null> {
-  const photo = id ? await getPhoto(id) : undefined
-  if (!photo) return null
+  if (!id) return null
   try {
+    const photo = await getPhoto(id)
+    if (!photo) return null
     const stored = readJpeg(new Uint8Array(await photo.blob.arrayBuffer()))
     if (stored) return stored
     const encoded = await processPhoto(new File([photo.blob], 'photo'))

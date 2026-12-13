@@ -61,6 +61,11 @@ describe('photoJpeg', () => {
     { name: 'a photo gone from the store', id: 'gone', decode: false },
     { name: 'a photo that cannot be decoded', id: 'p', decode: true },
   ]
+  it('gives null when the store cannot be read', async () => {
+    vi.mocked(db.getPhoto).mockRejectedValue(new DOMException('', 'AbortError'))
+    expect(await photoJpeg('p')).toBeNull()
+  })
+
   it.each(missing)('gives null for $name', async ({ id, decode }) => {
     vi.mocked(db.getPhoto).mockResolvedValue(id === 'p' ? { id: 'p', blob: new Blob(['bad']) } : undefined)
     if (decode) vi.mocked(processPhoto).mockRejectedValue(new Error('decode'))
