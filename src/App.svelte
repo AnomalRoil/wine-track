@@ -7,7 +7,7 @@
   import TabBar, { type Tab } from './components/TabBar.svelte'
   import WineDetail from './components/WineDetail.svelte'
   import WineList from './components/WineList.svelte'
-  import { go, pushEntry, startEntry } from './lib/navigation'
+  import { go, leaveView, pushEntry, startEntry } from './lib/navigation'
   import { useOverlay } from './lib/overlay.svelte'
   import { MORE_SCREENS, type Screen } from './lib/screens'
   import { t } from './lib/i18n.svelte'
@@ -58,7 +58,7 @@
   }
 
   function closeWine() {
-    if (history.state?.wine) go(-1)
+    if (history.state?.wine) leaveView()
     else selectedWineId = null
   }
 

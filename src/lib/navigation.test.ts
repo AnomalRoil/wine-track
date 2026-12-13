@@ -243,4 +243,25 @@ describe('openOverlay', () => {
     await vi.waitFor(() => expect(fake.index()).toBe(2))
     expect(seen.some((state) => state.overlay)).toBe(false)
   })
+
+  it('leaves the view under open overlays in one move', async () => {
+    const { fake, nav, seen } = await setup()
+    nav.pushEntry({ depth: 1, wine: 'w1' })
+    const form = vi.fn()
+    nav.openOverlay(form)
+    nav.openOverlay(() => {})
+    nav.leaveView()
+    await settle()
+    expect(fake.index()).toBe(0)
+    expect(form).toHaveBeenCalledWith(false)
+    expect(seen).toEqual([{ depth: 0, next: true }])
+  })
+
+  it('leaves the view one entry back when no overlay is open', async () => {
+    const { fake, nav } = await setup()
+    nav.pushEntry({ depth: 1, wine: 'w1' })
+    nav.leaveView()
+    await settle()
+    expect(fake.index()).toBe(0)
+  })
 })

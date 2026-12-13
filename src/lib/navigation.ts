@@ -113,6 +113,12 @@ export function go(delta: number): void {
   history.go(delta)
 }
 
+/** Goes back to the entry under the view the open overlays cover, closing them on the way. */
+export function leaveView(): void {
+  const bottom = stack.find((o) => o.depth !== null)?.depth ?? position.depth + 1
+  go(bottom - 2 - position.depth)
+}
+
 /** The entry a page load starts on: the entry's depth and mark, without the views it pointed at. */
 export function startEntry(state: unknown): Entry {
   const entry = state as Entry | null
