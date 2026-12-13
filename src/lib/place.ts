@@ -88,11 +88,3 @@ export function nameWithSite(name: string, site: string): string {
   if (namesSite(name, site)) return name
   return [site.trim(), name.trim()].filter(Boolean).join(' ')
 }
-
-/** `name` without a leading `site`: "Plan de Dieu Grande Réserve", "Plan de Dieu" → "Grande Réserve". */
-export function nameWithoutSite(name: string, site: string): string {
-  const siteWords = tokens(site).map((t) => t.word)
-  const words = tokens(name)
-  if (siteWords.length === 0 || words.length <= siteWords.length || siteWords.some((w, i) => words[i].word !== w)) return name
-  return name.slice(words[siteWords.length].start)
-}

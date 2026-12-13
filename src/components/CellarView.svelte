@@ -34,7 +34,7 @@
   import RackGrid from './RackGrid.svelte'
   import SlotSheet from './SlotSheet.svelte'
 
-  /** `focus` is a wine whose slots to highlight on opening; `onoverlay` reports a sheet, rack form or capture opening or closing. */
+  /** `focus` is a wine whose slots to highlight on opening; `onoverlay` reports a sheet, rack form, capture, move or copy opening or closing. */
   let {
     onopen,
     focus = null,
@@ -85,7 +85,7 @@
     lastCellarId = cellarId
   })
 
-  const overlay = $derived(selected !== null || capture !== null || editing !== null)
+  const overlay = $derived(selected !== null || capture !== null || editing !== null || moving !== null || copying !== null)
   $effect(() => {
     onoverlay?.(overlay)
     return () => onoverlay?.(false)

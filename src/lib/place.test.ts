@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameWithoutSite, nameWithSite, placeLine, shownAppellation, splitSite } from './place'
+import { nameWithSite, placeLine, shownAppellation, splitSite } from './place'
 
 describe('placeLine', () => {
   const cases = [
@@ -78,20 +78,6 @@ describe('nameWithSite', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect(nameWithSite(c.wine, c.site)).toBe(c.want)
-    })
-  }
-})
-
-describe('nameWithoutSite', () => {
-  const cases = [
-    { name: 'drops a leading site', wine: 'Plan de Dieu Grande Réserve', site: 'plan-de-dieu', want: 'Grande Réserve' },
-    { name: 'site elsewhere kept', wine: 'Grande Réserve Plan de Dieu', site: 'Plan de Dieu', want: 'Grande Réserve Plan de Dieu' },
-    { name: 'name that is only the site', wine: 'Plan de Dieu', site: 'Plan de Dieu', want: 'Plan de Dieu' },
-    { name: 'no site', wine: 'Grande Réserve', site: '', want: 'Grande Réserve' },
-  ]
-  for (const c of cases) {
-    it(c.name, () => {
-      expect(nameWithoutSite(c.wine, c.site)).toBe(c.want)
     })
   }
 })

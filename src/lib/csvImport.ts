@@ -414,10 +414,10 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     let wineId: string
     if (same) {
       wineId = same.wineId
-      if (!same.names.includes(wanted.name)) same.names.push(wanted.name)
+      for (const n of wanted.names) if (!same.names.includes(n)) same.names.push(n)
       if (!same.site && wanted.site) {
         same.site = wanted.site
-        fill(same, { site: row.draft.site })
+        if (row.draft.site.trim()) fill(same, { site: row.draft.site })
       }
       if (same.lwin === null && wanted.lwin !== null) {
         same.lwin = wanted.lwin

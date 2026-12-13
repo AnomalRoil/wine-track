@@ -331,12 +331,13 @@ export function lwinFields(wine: LwinWine, replaced: LwinWine | null = null): (k
 export function applyLwin(draft: WineDraft, wine: LwinWine, replaced: LwinWine | null = null): WineDraft {
   const color = lwinColor(wine)
   const keep = color === 'other' || (draft.color !== 'other' && sameColor(draft.color, color))
+  const before = replaced && { site: placeOf(replaced).site, designation: replaced.designation }
+  const kept = (field: 'site' | 'designation') => (before?.[field] && draft[field] === before[field] ? '' : draft[field])
   // A village joined to the sub-region stays there when the draft names another site.
   const own = placeOf(wine)
-  const place = placeOf({ ...wine, site: wine.site || draft.site })
-  const before = replaced && { site: placeOf(replaced).site, designation: replaced.designation }
+  const place = placeOf({ ...wine, site: wine.site || kept('site') })
   const found = { site: own.site && place.appellation === own.appellation ? place.site : '', designation: wine.designation }
-  const taken = (field: 'site' | 'designation') => found[field] || (before?.[field] && draft[field] === before[field] ? '' : draft[field])
+  const taken = (field: 'site' | 'designation') => found[field] || kept(field)
   const site = taken('site')
   const named = found.site || (namesSite(draft.name, site) ? site : '')
   return {

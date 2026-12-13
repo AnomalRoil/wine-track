@@ -1,5 +1,5 @@
 import { sameShares, type GrapeShares } from './grapes'
-import { nameWithoutSite, splitSite } from './place'
+import { nameWithSite, splitSite } from './place'
 import { identity, nameKey } from './text'
 import { STANDARD_SIZE_CL, type Wine, type WineColor } from './types'
 
@@ -61,10 +61,10 @@ export function wineKey(w: Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'si
   return JSON.stringify([identity(w.name), identity(w.producer), w.vintage ?? 'nv', w.sizeCl])
 }
 
-/** A wine as matchWine sees it; `name` is its matchName and `site` its site's identity. */
+/** A wine as matchWine sees it; `names` are its matchNames and `site` its site's identity. */
 export interface MatchRow {
   lwin: string | null
-  name: string
+  names: string[]
   site: string
   vintage: number | null
   sizeCl: number
@@ -85,23 +85,30 @@ export interface MatchCandidate {
 /** What matchWine compares of a wine or draft. */
 export type Matchable = Pick<WineDraft, 'name' | 'producer' | 'appellation' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
 
+/** The site of `w`, or the village its appellation names. */
+function siteOf(w: Matchable): string {
+  return w.site.trim() || splitSite({ appellation: w.appellation, site: '' }).site
+}
+
 /**
- * The nameKey of `w` without a leading site, so "Plan de Dieu Grande Réserve" matches the
- * "Grande Réserve" saved before the site led the name, its village then in the appellation.
+ * The nameKeys `w` is known by: its own and, when its site is known, its name led by that site,
+ * so "Grande Réserve" from Plan de Dieu matches "Plan de Dieu Grande Réserve" but not a
+ * "Grande Réserve" of unknown village.
  */
-function matchName(w: Matchable): string {
-  const site = w.site.trim() || splitSite({ appellation: w.appellation, site: '' }).site
-  return nameKey({ name: nameWithoutSite(w.name, site), producer: w.producer })
+function matchNames(w: Matchable): string[] {
+  const own = nameKey(w)
+  const led = nameKey({ name: nameWithSite(w.name, siteOf(w)), producer: w.producer })
+  return led === own ? [own] : [own, led]
 }
 
 /** The MatchRow of a wine or draft. */
 export function matchRow(w: Matchable): MatchRow {
-  return { lwin: w.lwin, name: matchName(w), site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, names: matchNames(w), site: identity(siteOf(w)), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
-/** The MatchCandidate of a wine or draft, known by its own name only. */
+/** The MatchCandidate of a wine or draft, known by its own names only. */
 export function matchCandidate(w: Matchable): MatchCandidate {
-  return { lwin: w.lwin, names: [matchName(w)], site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, names: matchNames(w), site: identity(siteOf(w)), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
 /**
@@ -119,14 +126,14 @@ export function matchCandidate(w: Matchable): MatchCandidate {
  *   none     | any code, same name        | earliest such candidate
  *   any      | other code or other name   | new wine
  *
- * "Same name" also needs a site that does not differ: an empty site is unknown, so it fits any.
- * After a match, the caller sets a claimed code and site on the candidate and adds
- * `row.name` to its names, so later rows see them.
+ * "Same name" means a shared matchName and a site that does not differ: an empty site is
+ * unknown, so it fits any. After a match, the caller sets a claimed code and site on the
+ * candidate and adds `row.names` to its names, so later rows see them.
  */
 export function matchWine<C extends MatchCandidate>(row: MatchRow, candidates: readonly C[]): C | undefined {
   if (row.unsure) return undefined
   const fits = candidates.filter((c) => !c.unsure && c.vintage === row.vintage && c.sizeCl === row.sizeCl)
-  const named = fits.filter((c) => c.names.includes(row.name) && (!c.site || !row.site || c.site === row.site))
+  const named = fits.filter((c) => row.names.some((n) => c.names.includes(n)) && (!c.site || !row.site || c.site === row.site))
   if (row.lwin !== null) return fits.find((c) => c.lwin === row.lwin) ?? named.find((c) => c.lwin === null)
   return named.find((c) => c.lwin === null) ?? named[0]
 }

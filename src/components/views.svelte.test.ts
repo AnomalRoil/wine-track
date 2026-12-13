@@ -169,7 +169,7 @@ describe('CellarView copy', () => {
   const rack: Rack = { id: 'r1', cellarId: 'home', name: 'Wall', columns: 3, rows: 1, depth: 2, layout: 'lying', position: 0 }
   const second: Rack = { ...rack, id: 'r2', name: 'Door', position: 1, depth: 1 }
 
-  function setup() {
+  function setup(onoverlay?: (open: boolean) => void) {
     store.wines = [makeWine({ id: 'w1', name: 'Margaux', vintage: 2015 }), makeWine({ id: 'w2' })]
     store.racks = [rack, second]
     store.movements = [
@@ -181,7 +181,7 @@ describe('CellarView copy', () => {
       { id: 'r1/0/0/1', rackId: 'r1', layer: 0, row: 0, column: 1, wineId: 'w2' },
     ]
     vi.mocked(db.putMovements).mockResolvedValue()
-    const view = render(CellarView, { onopen: () => {} })
+    const view = render(CellarView, { onopen: () => {}, onoverlay })
     const slot = (id: string) => view.container.querySelector(`[data-slot="${id}"]`) as HTMLElement
     return { ...view, slot }
   }
@@ -211,6 +211,20 @@ describe('CellarView copy', () => {
     await fireEvent.click(slot('r2/0/0/0'))
     expect(screen.getByRole('button', { name: 'Add 2 bottles' })).toBeTruthy()
     expect(slot('r2/0/0/0').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('reports a copy or move as an overlay, so the Add bottle button hides', async () => {
+    let overlay = false
+    const { slot } = setup((open) => (overlay = open))
+    await startCopy(slot)
+    expect(overlay).toBe(true)
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(overlay).toBe(false)
+
+    await fireEvent.click(slot('r1/0/0/0'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    expect(screen.getByText(/Tap the new slot/)).toBeTruthy()
+    expect(overlay).toBe(true)
   })
 
   it('writes nothing on Cancel or Escape', async () => {

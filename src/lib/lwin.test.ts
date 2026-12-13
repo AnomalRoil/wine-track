@@ -352,6 +352,12 @@ describe('named village from LWIN', () => {
     expect(completeFromLwin(file, joined)).toMatchObject({ appellation: 'Cotes du Rhone Villages Plan de Dieu', site: 'Les Garrigues' })
   })
 
+  it('moves the village of a reselected wine to the site the replaced wine gave', () => {
+    const fourchaume = byCode('1181812')
+    const wine = { ...joined, region: 'Alsace', subRegion: 'Alsace Grand Cru Schlossberg', label: 'Riesling' }
+    expect(applyLwin(applyLwin(emptyDraft(), fourchaume), wine, fourchaume)).toMatchObject({ appellation: 'Alsace Grand Cru', site: 'Schlossberg' })
+  })
+
   it('leaves a name that already holds the site', () => {
     expect(applyLwin(emptyDraft(), byCode('1181812')).name).toBe('Chablis Premier Cru, Fourchaume')
   })

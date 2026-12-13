@@ -475,7 +475,7 @@ describe('planImport', () => {
 })
 
 describe('matchWine', () => {
-  const row: MatchRow = { lwin: null, name: 'clos', site: '', vintage: 2019, sizeCl: 75 }
+  const row: MatchRow = { lwin: null, names: ['clos'], site: '', vintage: 2019, sizeCl: 75 }
   const wine = (id: string, c: Partial<MatchCandidate> = {}) => ({ id, lwin: null, names: ['clos'], site: '', vintage: 2019, sizeCl: 75, ...c })
 
   // Each case also runs with the candidate's vintage or size changed, which must give a new wine.
@@ -605,6 +605,21 @@ describe('planImport by site', () => {
     expect(plan.wines.map((w) => w.site)).toEqual(sites)
     expect(plan.filled).toEqual(new Map(filled.map(([id, site]) => [id, { site }])))
   })
+})
+
+it('keeps rows apart whose villages lead their names and stay in their appellations', () => {
+  const p = parseImport(
+    [
+      'name,producer,vintage,appellation',
+      'Plan de Dieu Grande Réserve,Dom,2022,Côtes du Rhône Villages Plan de Dieu',
+      'Sablet Grande Réserve,Dom,2022,Côtes du Rhône Villages Sablet',
+    ].join('\n'),
+    2026,
+  )
+  if (!p.ok) throw new Error(p.error)
+  let n = 0
+  const plan = planImport(p.rows, [], { cellars: [], defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
+  expect(plan.matches).toEqual([{ kind: 'new' }, { kind: 'new' }])
 })
 
 it('keeps wines with the same name apart when their codes differ', () => {
