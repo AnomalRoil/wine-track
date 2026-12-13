@@ -36,9 +36,7 @@ function notesBlock(wine: Wine, tastings: Tasting[]): SheetBlock {
   const text = (x: Tasting) => [x.notes.trim(), x.sheet?.conclusion.trim() ?? ''].filter(Boolean).join('\n')
   const latest = tastings.filter((x) => text(x)).reduce<Tasting | null>((a, b) => (a && a.date > b.date ? a : b), null)
   if (latest) return { kind: 'text', label: t('share.tasted', { date: longDate(latest.date) }), text: text(latest) }
-  const kind = t(`share.kind.${wine.color}`)
-  const place = placeLine(wine)
-  return { kind: 'text', label: '', text: place ? t('share.about', { kind, place }) : `${kind}.` }
+  return { kind: 'text', label: '', text: t(`share.kind.${wine.color}`) }
 }
 
 /** The sheet of `wine` in the UI language, as made on `now`. */
@@ -86,7 +84,6 @@ export function wineSheet(wine: Wine, tastings: Tasting[], unit: TempUnit, now: 
           ]
         : []),
       ...field(t('share.rating'), rating === null ? null : `${decimal.format(rating)}/5 · ${t('dashboard.tastings', { n: tastings.length })}`),
-      ...field(t('form.tags'), wine.tags.join(', ')),
     ],
     date: longDate(now),
   }
@@ -126,11 +123,9 @@ const FOOTER = 60
 
 interface Row {
   height: number
-  /** A gap between blocks, dropped at the top of a column. */
-  gap?: boolean
   /** Moves to the next column with the row after it. */
   keep?: boolean
-  draw?: (page: PdfPage, x: number, y: number) => void
+  draw: (page: PdfPage, x: number, y: number) => void
 }
 
 /** At most `max` lines of `text`, the last one ending with "…" when some were cut. */
@@ -177,7 +172,8 @@ function blockRows(block: SheetBlock, width: number, maxLines: number): Row[] {
 
 /**
  * Lays `sheet` out on one A4 page: titles, `photo` in a rounded frame, the blocks flowing
- * through three columns, and a footer. Blocks that do not fit are left out.
+ * through three columns, and a footer. The text block that runs out of room ends with "…";
+ * the blocks after it are left out.
  */
 export function sheetPdf(sheet: Sheet, photo: Jpeg | null): Uint8Array<ArrayBuffer> {
   const page = new PdfPage()
@@ -215,22 +211,35 @@ export function sheetPdf(sheet: Sheet, photo: Jpeg | null): Uint8Array<ArrayBuff
   const column = (width - GUTTER * (COLUMNS - 1)) / COLUMNS
   // Notes fill at most one column.
   const notesLines = Math.max(Math.floor((bottom - top) / LEADING) - 2, 1)
-  const rows = sheet.blocks.flatMap((block, i): Row[] => [
-    ...(i > 0 ? [{ height: 12, gap: true }] : []),
-    ...blockRows(block, column, i === 0 ? notesLines : Infinity),
-  ])
+  const placed: { row: Row; x: number; y: number }[] = []
   let col = 0
-  for (const [i, row] of rows.entries()) {
-    if (row.gap && y === top) continue
-    const needed = row.height + (row.keep ? (rows[i + 1]?.height ?? 0) : 0)
-    if (y + needed > bottom) {
-      if (++col === COLUMNS) break
-      y = top
-      if (row.gap) continue
+  for (const [i, block] of sheet.blocks.entries()) {
+    const maxLines = i === 0 ? notesLines : Infinity
+    const rows = blockRows(block, column, maxLines)
+    const start = placed.length
+    if (i > 0 && y !== top) y += 12
+    let fitted = 0
+    for (const [j, row] of rows.entries()) {
+      const needed = row.height + (row.keep ? (rows[j + 1]?.height ?? 0) : 0)
+      if (y + needed > bottom) {
+        if (col + 1 === COLUMNS) break
+        col++
+        y = top
+      }
+      placed.push({ row, x: MARGIN + col * (column + GUTTER), y })
+      y += row.height
+      fitted++
     }
-    row.draw?.(page, MARGIN + col * (column + GUTTER), y)
-    y += row.height
+    if (fitted === rows.length) continue
+    // Out of room: cut a text block with an ellipsis, drop anything else whole.
+    const lines = fitted - (block.label ? 1 : 0)
+    placed.length = block.kind === 'text' && lines > 0 ? start + fitted : start
+    if (placed.length > start) {
+      blockRows(block, column, lines).forEach((row, j) => (placed[start + j].row = row))
+    }
+    break
   }
+  for (const { row, x, y } of placed) row.draw(page, x, y)
 
   const footer = page.height - FOOTER + 10
   page.line(MARGIN, footer, MARGIN + width, footer, 0.75, RULE)

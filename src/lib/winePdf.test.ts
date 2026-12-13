@@ -3,7 +3,7 @@ import { readJpeg } from './pdf'
 import { settings } from './settings.svelte'
 import { checkStructure, fakeJpeg, makeTasting, makeWine } from './testing'
 import { emptySheet } from './tasting'
-import { pdfName, sheetPdf, wineSheet, type Sheet } from './winePdf'
+import { pdfName, sheetPdf, wineSheet, type Sheet, type SheetBlock } from './winePdf'
 
 beforeEach(() => {
   settings.locale = 'en'
@@ -53,7 +53,6 @@ describe('wineSheet', () => {
       'Decanting',
       'Taste profile',
       'Rating',
-      'Tags',
     ])
     expect(texts(sheet)).toMatchObject({
       'Tasted on May 10, 2026': 'Black cherry, roses.\nKeep five years.',
@@ -65,7 +64,6 @@ describe('wineSheet', () => {
       'Serve at': '16 °C',
       Decanting: 'Decant 120 min',
       Rating: '4.5/5 · 3 tastings',
-      Tags: 'gift, cellar',
     })
     expect(sheet.blocks.find((b) => b.kind === 'profile')).toMatchObject({
       axes: [
@@ -77,11 +75,11 @@ describe('wineSheet', () => {
     })
   })
 
-  it('describes a wine without tasting notes and omits unknown fields', () => {
-    const sheet = wineSheet(makeWine({ name: 'Red', producer: 'Château Musar', vintage: null, country: 'Lebanon', color: 'red' }), [], 'C', NOW)
+  it('describes a wine without tasting notes and omits unknown fields and tags', () => {
+    const sheet = wineSheet(makeWine({ name: 'Red', producer: 'Château Musar', vintage: null, country: 'Lebanon', color: 'red', tags: ['to sell'] }), [], 'C', NOW)
     expect(sheet).toMatchObject({ title: 'Château Musar', subtitle: 'Red', heading: 'Red' })
     expect(sheet.blocks).toEqual([
-      { kind: 'text', label: '', text: 'A red wine from Lebanon.' },
+      { kind: 'text', label: '', text: 'A red wine.' },
       { kind: 'text', label: 'Origin', text: 'Lebanon' },
       { kind: 'text', label: 'Type', text: 'Red' },
       { kind: 'text', label: 'Bottle size', text: 'Standard · 75 cl' },
@@ -102,7 +100,7 @@ describe('wineSheet', () => {
     expect(fields['Servir à']).toBe('61 °F')
     expect(fields['Cépages']).toMatch(/^Merlot 60\s%, Cabernet Franc 40\s%$/)
     expect(fields['Note']).toBe('3,5/5 · 1 dégustation')
-    expect(sheet.blocks[0]).toMatchObject({ label: '', text: 'Un vin rouge de Barolo · Piedmont, Italy.' })
+    expect(sheet.blocks[0]).toMatchObject({ label: '', text: 'Un vin rouge.' })
   })
 })
 
@@ -137,6 +135,41 @@ describe('sheetPdf', () => {
     expect(Math.min(...baselines)).toBeGreaterThan(0)
     // The notes end with an ellipsis, and the fields still follow.
     expect(text).toMatch(/\x85\) Tj/)
-    expect(text).toContain('(Tags) Tj')
+    expect(text).toContain('(Rating) Tj')
+  })
+
+  const profile: SheetBlock = {
+    kind: 'profile',
+    label: 'Taste profile',
+    axes: ['Light', 'Smooth', 'Dry', 'Soft'].map((low) => ({ low, high: 'High', value: 5 })),
+  }
+  const words = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`).join(' ')
+
+  it.each(Array.from({ length: 30 }, (_, i) => i * 12))('ends the block that runs out of room after %i grapes cleanly', (n) => {
+    const sheet: Sheet = {
+      title: 'A long producer name that wraps onto a second line 2022',
+      subtitle: 'And a long wine name that also wraps onto a second line',
+      place: 'Somewhere',
+      heading: 'Heading',
+      blocks: [
+        { kind: 'text', label: '', text: words('note', 400) },
+        { kind: 'text', label: 'Grapes', text: words('grape', n) },
+        profile,
+        { kind: 'text', label: 'Rating', text: '4/5' },
+      ],
+      date: 'today',
+    }
+    const { text } = checkStructure(sheetPdf(sheet, readJpeg(fakeJpeg(600, 800))))
+    const shown = [...text.matchAll(/\((.*?)\) Tj/g)].map((m) => m[1])
+    const grapeLines = shown.filter((line) => line.startsWith('grape'))
+    const grapes = grapeLines.join(' ').split(' ').filter(Boolean).length
+    const axes = ['Light', 'Smooth', 'Dry', 'Soft'].filter((low) => shown.includes(low))
+    expect(axes).toHaveLength(shown.includes('Taste profile') ? 4 : 0)
+    expect(shown.includes('Grapes')).toBe(n === 0 || grapes > 0)
+    if (grapes > 0 && grapes < n) {
+      expect(grapeLines.at(-1)).toMatch(/\x85$/)
+      expect(shown).not.toContain('Taste profile')
+    }
+    if (shown.includes('Rating')) expect(axes).toHaveLength(4)
   })
 })
