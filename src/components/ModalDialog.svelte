@@ -4,12 +4,11 @@ it unmounts, and owns one history entry so Back closes it instead of leaving the
 -->
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte'
-  import { pushEntry, type Entry } from '../lib/navigation'
+  import { openOverlay } from '../lib/navigation'
 
   let {
     labelledBy,
     closeOnScrim = false,
-    popOnClose = false,
     dialogClass = '',
     onclose,
     onEscape,
@@ -19,8 +18,6 @@ it unmounts, and owns one history entry so Back closes it instead of leaving the
   }: {
     labelledBy: string
     closeOnScrim?: boolean
-    /** When true, close() navigates back so the history entry is already popped when onclose runs. */
-    popOnClose?: boolean
     dialogClass?: string
     onclose: () => void
     /** Return true to consume Escape without closing the dialog. */
@@ -34,17 +31,10 @@ it unmounts, and owns one history entry so Back closes it instead of leaving the
 
   let root: HTMLElement
   let dialogEl: HTMLElement
-  let closing = false
 
-  /** Closes the dialog (via history.back() when popOnClose is set, else directly via onclose). */
+  /** Closes the dialog as its Escape key does. */
   export function close() {
-    if (!popOnClose) {
-      onclose()
-      return
-    }
-    if (closing) return
-    closing = true
-    history.back()
+    onclose()
   }
 
   onMount(() => {
@@ -53,17 +43,11 @@ it unmounts, and owns one history entry so Back closes it instead of leaving the
     // jsdom has no showModal(), so the page under the dialog is made inert by hand.
     const page = [...document.body.children].filter((el) => el !== root && !el.hasAttribute('inert'))
     for (const el of page) el.setAttribute('inert', '')
-    const state = history.state as Entry | null
-    const depth = (state?.depth ?? 0) + 1
-    pushEntry({ ...state, depth, dialog: true })
+    const closeEntry = openOverlay(() => onclose())
     ;(focusOnOpen?.() ?? dialogEl)?.focus()
 
-    const onpop = () => onclose()
-    window.addEventListener('popstate', onpop, { once: true })
-
     return () => {
-      window.removeEventListener('popstate', onpop)
-      if ((history.state as Entry | null)?.depth === depth) history.back()
+      closeEntry()
       // Svelte only removes nodes under the original mount parent, which no longer holds a portaled root.
       root.remove()
       for (const el of page) el.removeAttribute('inert')

@@ -9,7 +9,7 @@
   import { distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree } from '../lib/filters'
   import { t } from '../lib/i18n.svelte'
   import { cellarName, placementLabel, wineLabel } from '../lib/labels'
-  import { pushEntry, skipStale } from '../lib/navigation'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { matchesPerLayer, place, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
   import { byRecency } from '../lib/recent'
   import { recent } from '../lib/recent.svelte'
@@ -76,32 +76,16 @@
     lastCellarId = cellarId
   })
 
-  // An open sheet, rack form or capture owns a history entry, so the back button closes it
-  // instead of leaving the app. Entries left behind by an unmounted view are popped on return.
   const overlay = $derived(selected !== null || capture !== null || editing !== null)
   $effect(() => {
     onoverlay?.(overlay)
     return () => onoverlay?.(false)
   })
-  $effect(() => {
-    const state = history.state as { depth?: number; overlay?: boolean } | null
-    if (overlay && !state?.overlay) pushEntry({ ...state, depth: (state?.depth ?? 0) + 1, overlay: true })
-    // Arrived on the entry of an overlay this view no longer shows, e.g. after a remount.
-    else if (!overlay && state?.overlay) skipStale()
-  })
-  $effect(() => {
-    const onpop = () => {
-      if (history.state?.overlay) {
-        if (!overlay) skipStale()
-        return
-      }
-      selected = null
-      capture = null
-      editing = null
-    }
-    window.addEventListener('popstate', onpop)
-    return () => window.removeEventListener('popstate', onpop)
-  })
+  // Sheets and the capture own their history entries.
+  useOverlay(
+    () => editing !== null,
+    () => (editing = null),
+  )
 
   const racks = $derived(racksOf(store.racks, cellarId))
   const placements = $derived(new Map(store.placements.map((p) => [p.id, p])))
