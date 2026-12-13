@@ -228,6 +228,22 @@ describe('CellarView copy', () => {
     expect(store.movements).toHaveLength(2)
   })
 
+  it('ends on Back without writing and stays in the cellar', async () => {
+    // Earlier tests leave copies open on unmount, whose entries drop asynchronously.
+    await vi.waitFor(() => expect(history.state?.overlay).toBeFalsy())
+    const depth = history.state?.depth ?? 0
+    const { slot } = setup()
+    await startCopy(slot)
+    await fireEvent.click(slot('r1/0/0/2'))
+    await vi.waitFor(() => expect(history.state?.overlay).toBeTruthy())
+
+    history.back()
+    await vi.waitFor(() => expect(screen.queryByText(/Tap empty slots/)).toBeNull())
+    await vi.waitFor(() => expect(history.state?.depth ?? 0).toBe(depth))
+    expect(slot('r1/0/0/2').hasAttribute('aria-pressed')).toBe(false)
+    expect(db.putMovements).not.toHaveBeenCalled()
+  })
+
   it('adds the picked bottles to the stock in one write', async () => {
     const { slot } = setup()
     await startCopy(slot)
@@ -256,6 +272,29 @@ describe('CellarView copy', () => {
     expect(slot('r1/0/0/2').getAttribute('aria-pressed')).toBe('true')
     await fireEvent.click(slot('r1/0/0/2'))
     expect(screen.getByRole('button', { name: 'Add 0 bottles' })).toBeTruthy()
+  })
+})
+
+describe('CellarView move', () => {
+  it('ends on Back without moving and stays in the cellar', async () => {
+    // Earlier tests leave copies open on unmount, whose entries drop asynchronously.
+    await vi.waitFor(() => expect(history.state?.overlay).toBeFalsy())
+    const depth = history.state?.depth ?? 0
+    store.wines = [makeWine({ id: 'w1', name: 'Margaux', vintage: 2015 })]
+    store.racks = [{ id: 'r1', cellarId: 'home', name: 'Wall', columns: 2, rows: 1, depth: 1, layout: 'lying', position: 0 }]
+    store.placements = [{ id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' }]
+    const { container } = render(CellarView, { onopen: () => {} })
+    const slot = (id: string) => container.querySelector(`[data-slot="${id}"]`) as HTMLElement
+    await fireEvent.click(slot('r1/0/0/0'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    expect(screen.getByText(/Tap the new slot/)).toBeTruthy()
+    await vi.waitFor(() => expect(history.state?.overlay).toBeTruthy())
+    history.back()
+    await vi.waitFor(() => expect(screen.queryByText(/Tap the new slot/)).toBeNull())
+    await vi.waitFor(() => expect(history.state?.depth ?? 0).toBe(depth))
+    await fireEvent.click(slot('r1/0/0/1'))
+    expect(db.updatePlacements).not.toHaveBeenCalled()
+    expect(store.placements.map((p) => p.id)).toEqual(['r1/0/0/0'])
   })
 })
 

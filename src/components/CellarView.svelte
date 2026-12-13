@@ -95,6 +95,14 @@
     () => editing !== null,
     () => (editing = null),
   )
+  useOverlay(
+    () => moving !== null,
+    () => (moving = null),
+  )
+  useOverlay(
+    () => copying !== null,
+    () => stopCopy(),
+  )
 
   const racks = $derived(racksOf(store.racks, cellarId))
   const placements = $derived(new Map(store.placements.map((p) => [p.id, p])))
