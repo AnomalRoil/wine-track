@@ -5,7 +5,7 @@ import { byLabel, exportCsv, templateCsv } from './csvExport'
 import { parseImport, planImport } from './csvImport'
 import { makeMovement as mv, makeWine } from './testing'
 
-const HEADER = ['cellar', 'name', 'producer', 'vintage', 'quantity', 'size (cl)', 'color', 'region', 'appellation', 'site', 'designation', 'country', 'grapes', 'purchase price', 'purchase place', 'notes', 'tags', 'drink from', 'peak from', 'peak until', 'drink until', 'lwin']
+const HEADER = ['cellar', 'name', 'producer', 'vintage', 'quantity', 'size (cl)', 'color', 'region', 'appellation', 'site', 'appellation type', 'country', 'grapes', 'purchase price', 'purchase place', 'notes', 'tags', 'drink from', 'peak from', 'peak until', 'drink until', 'lwin']
 const cellsOf = (text: string) => parseCsv(text).map((r) => r.cells)
 
 const cellars = [

@@ -49,7 +49,7 @@ export const HEADERS: Record<Column, string> = {
   region: 'region',
   appellation: 'appellation',
   site: 'site',
-  designation: 'designation',
+  designation: 'appellation type',
   country: 'country',
   grapes: 'grapes',
   purchase_price: 'purchase price',
@@ -75,7 +75,8 @@ const HEADER_ALIASES: Record<Column, string[]> = {
   region: ['region', 'regionappellation', 'anbaugebiet', 'weinregion'],
   appellation: ['appellation', 'aoc', 'aop', 'ava', 'doc', 'docg', 'subregion', 'sousregion', 'denomination', 'unterregion', 'bereich'],
   site: ['site', 'climat', 'lieudit', 'climatlieudit', 'vineyard', 'lage', 'einzellage'],
-  designation: ['designation', 'appellationtype', 'typedappellation', 'mention'],
+  // Not "designation" or "mention": other apps use them for the cuvée (Reserva, Vieilles Vignes).
+  designation: ['appellationtype', 'typedappellation', 'appellationsart'],
   country: ['country', 'pays', 'land'],
   grapes: ['grapes', 'grape', 'varieties', 'cepages', 'cepage', 'rebsorten', 'rebsorte'],
   purchase_price: ['purchaseprice', 'price', 'unitprice', 'prix', 'prixdachat', 'kaufpreis', 'preis'],
