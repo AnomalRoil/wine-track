@@ -297,6 +297,7 @@ const WineCompletions = z.object({
       grapes: z.array(z.string()),
       region: z.string().nullable(),
       appellation: z.string().nullable(),
+      site: z.string().nullable(),
       country: z.string().nullable(),
     }),
   ),
@@ -307,7 +308,7 @@ export const COMPLETION_BATCH = 8
 
 /** Answers in input order; a wine the model skipped gets an empty completion. */
 export function alignCompletions(count: number, answers: z.infer<typeof WineCompletions>['wines']): Completion[] {
-  const out: Completion[] = Array.from({ length: count }, () => ({ grapes: [], region: null, appellation: null, country: null }))
+  const out: Completion[] = Array.from({ length: count }, () => ({ grapes: [], region: null, appellation: null, site: null, country: null }))
   for (const { index, ...c } of answers) if (index >= 1 && index <= count) out[index - 1] = c
   return out
 }
@@ -315,9 +316,11 @@ export function alignCompletions(count: number, answers: z.infer<typeof WineComp
 export function completionPrompt(drafts: WineDraft[]): string {
   const list = drafts.map((d, i) => `${i + 1}. ${wineTag(d)}`).join('\n')
   return `For each numbered wine below, give its grape varieties, its wider region (e.g.
-"Bordeaux"), its base appellation or sub-region (e.g. "Pauillac" or "Côtes du Rhône Villages",
-without a named village or vineyard after it; null when it would only repeat the region) and its country. Search the web when you are not sure. Use an empty list or null for
+"Bordeaux"), its base appellation or sub-region (e.g. "Pauillac"; null when it would only
+repeat the region), its site (the named village, cru, climat, lieu-dit or vineyard it comes from;
+null when none) and its country. Search the web when you are not sure. Use an empty list or null for
 anything you cannot establish; never guess. Answer with the wine's number as index.
+${SITE_RULE}
 ${DATA_ONLY}
 
 <wines>
@@ -325,7 +328,7 @@ ${list}
 </wines>`
 }
 
-/** Looks up grapes, region, appellation and country for up to COMPLETION_BATCH wines in one request. */
+/** Looks up grapes, region, appellation, site and country for up to COMPLETION_BATCH wines in one request. */
 export async function completeWines(auth: Auth, model: Model, drafts: WineDraft[]): Promise<Result<Completion[]>> {
   const result = await searchAndParse('completion', auth, model, completionPrompt(drafts), WineCompletions, {
     maxUses: Math.min(10, drafts.length * 2),

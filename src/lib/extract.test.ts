@@ -239,8 +239,8 @@ describe('wineQuery', () => {
 
 describe('alignCompletions', () => {
   it('orders answers by index and fills the gaps', () => {
-    const syrah = { grapes: ['Syrah'], region: 'Rhône', appellation: 'Cornas', country: 'France' }
-    const empty = { grapes: [], region: null, appellation: null, country: null }
+    const syrah = { grapes: ['Syrah'], region: 'Rhône', appellation: 'Cornas', site: null, country: 'France' }
+    const empty = { grapes: [], region: null, appellation: null, site: null, country: null }
     expect(alignCompletions(3, [{ index: 3, ...syrah }, { index: 9, ...syrah }])).toEqual([empty, empty, syrah])
   })
 })
@@ -416,7 +416,8 @@ describe('completionPrompt and completeWines', () => {
     ])
     expect(prompt).toContain('1. Dom Clos 2019 (white)\n2. Krug Brut')
     expect(prompt).not.toContain('(other)')
-    expect(prompt).toContain('without a named village or vineyard after it')
+    expect(prompt).toContain('its site (the named village')
+    for (const line of SITE_RULE) expect(prompt).toContain(line)
   })
 
   it('routes through searchAndParse and aligns returned completions', async () => {
@@ -426,14 +427,14 @@ describe('completionPrompt and completeWines', () => {
     ]
     reply.mockReturnValue({
       stop_reason: 'end_turn',
-      content: [{ type: 'text', text: JSON.stringify({ wines: [{ index: 2, grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' }] }) }],
+      content: [{ type: 'text', text: JSON.stringify({ wines: [{ index: 2, grapes: ['Chardonnay'], region: 'Champagne', appellation: null, site: null, country: 'France' }] }) }],
     })
     const res = await completeWines({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', drafts)
     expect(res).toEqual({
       ok: true,
       data: [
-        { grapes: [], region: null, appellation: null, country: null },
-        { grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' },
+        { grapes: [], region: null, appellation: null, site: null, country: null },
+        { grapes: ['Chardonnay'], region: 'Champagne', appellation: null, site: null, country: 'France' },
       ],
     })
     const [request] = reply.mock.calls[0] as [{ messages: unknown[]; tools: unknown[]; output_config: { effort: string } }]
