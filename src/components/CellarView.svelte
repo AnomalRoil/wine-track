@@ -10,7 +10,7 @@
   import { t } from '../lib/i18n.svelte'
   import { cellarName, placementLabel, wineLabel } from '../lib/labels'
   import { pushEntry, skipStale } from '../lib/navigation'
-  import { matchesPerLayer, place, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
+  import { fits, matchesPerLayer, place, racksOf, slotId, unplaced, type Slot } from '../lib/racks'
   import { byRecency } from '../lib/recent'
   import { recent } from '../lib/recent.svelte'
   import { averageBuyPrices, bottlesOf } from '../lib/stock'
@@ -50,12 +50,16 @@
   let copying = $state<Placement | null>(null)
   let picked = $state<Record<string, Slot>>({})
   let copySaving = $state(false)
+  /** Bumped on each start and end of a copy, so a write finishing late leaves a newer copy alone. */
+  let copySession = 0
   let editing = $state<{ rack: Rack | null } | null>(null)
   let capture = $state<{ slot: Slot; photo: File | null } | null>(null)
   /** Slot that just received a bottle. */
   let landed = $state<string | null>(null)
   /** Shown when a bottle action could not apply because the store changed in the meantime. */
   let stale = $state(false)
+  /** Shown when the database refused a copy. */
+  let failed = $state(false)
   /** Depth layer shown per rack id; missing means the front. */
   let layers = $state<Record<string, number>>({})
 
@@ -121,6 +125,13 @@
 
   $effect(() => {
     if (copying && !copiedWine) stopCopy()
+  })
+  // A slot cut by a rack resize or deletion is no longer drawn, so it could not be unpicked.
+  $effect(() => {
+    for (const [id, slot] of Object.entries(picked)) {
+      const rack = racks.find((r) => r.id === slot.rackId)
+      if (!rack || !fits(rack, slot)) delete picked[id]
+    }
   })
   $effect(() => {
     if (!copying) return
@@ -192,6 +203,7 @@
   function onslot(slot: Slot) {
     landed = null
     stale = false
+    failed = false
     if (moving) moveTo(slot)
     else if (copying) toggle(slot)
     else selected = slot
@@ -251,11 +263,14 @@
   function startCopy() {
     copying = selectedPlacement!
     selected = null
+    copySession++
   }
 
   function stopCopy() {
     copying = null
     picked = {}
+    copySaving = false
+    copySession++
   }
 
   // A chosen slot filled meanwhile can still be dropped, so a refused copy can be retried.
@@ -266,12 +281,21 @@
   }
 
   async function confirmCopy() {
+    const session = copySession
     copySaving = true
     stale = false
-    const ok = await copyBottle(copying!.wineId, Object.values($state.snapshot(picked)))
+    failed = false
+    let ok = false
+    try {
+      ok = await copyBottle(copying!.wineId, Object.values($state.snapshot(picked)))
+    } catch {
+      // Reported even after Cancel, so nobody believes the bottles were added.
+      failed = true
+    }
+    if (session !== copySession) return
     copySaving = false
     if (ok) stopCopy()
-    else stale = true
+    else if (!failed) stale = true
   }
 
   async function moveUp(i: number) {
@@ -281,6 +305,7 @@
   function selectCellar(id: string) {
     cellarId = id
     stale = false
+    failed = false
     stopCopy()
   }
 </script>
@@ -317,6 +342,8 @@
 
   {#if stale}
     <p class="error status" role="alert">{t('form.stale')}</p>
+  {:else if failed}
+    <p class="error status" role="alert">{t('form.saveFailed')}</p>
   {/if}
 
   {#if moving}
@@ -329,7 +356,8 @@
   {#if copying && copiedWine}
     <div class="card hint">
       <p>{t('rack.copyHint', { name: wineLabel(copiedWine) })}</p>
-      <div class="row end">
+      <div class="row">
+        <span class="grow">{t('rack.copyCount', { n: pickedCount })}</span>
         <button class="tonal" onclick={stopCopy}>{t('rack.cancel')}</button>
         <button class="primary" disabled={pickedCount === 0 || copySaving} onclick={confirmCopy}>
           {t('rack.copyConfirm', { n: pickedCount })}
@@ -401,11 +429,6 @@
 
   .hint p {
     margin: 0 0 0.5rem;
-  }
-
-  .end {
-    justify-content: flex-end;
-    gap: 0.5rem;
   }
 
   .grow {

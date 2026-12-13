@@ -93,7 +93,7 @@
               class:picked={c.picked}
               aria-pressed={picked ? c.picked : undefined}
               class:match={highlight !== null && c.wine !== undefined && highlight.has(c.wine.id)}
-              class:dim={highlight !== null && !(c.wine && highlight.has(c.wine.id))}
+              class:dim={highlight !== null && !c.picked && !(c.wine && highlight.has(c.wine.id))}
               data-slot={c.id}
               aria-label={c.wine ? `${slotLabel(c.slot)}: ${wineLabel(c.wine)}` : t('rack.emptySlot', { slot: slotLabel(c.slot) })}
               onclick={() => onslot(c.slot)}
