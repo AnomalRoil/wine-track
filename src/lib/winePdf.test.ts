@@ -3,7 +3,7 @@ import { readJpeg } from './pdf'
 import { settings } from './settings.svelte'
 import { checkStructure, fakeJpeg, makeTasting, makeWine } from './testing'
 import { emptySheet } from './tasting'
-import { pdfName, sheetPdf, wineSheet, type Sheet, type SheetBlock } from './winePdf'
+import { appellationText, pdfName, sheetPdf, wineSheet, type Sheet, type SheetBlock } from './winePdf'
 
 beforeEach(() => {
   settings.locale = 'en'
@@ -16,6 +16,8 @@ const conterno = makeWine({
   name: 'Ginestra',
   vintage: 2022,
   appellation: 'Barolo',
+  designation: 'DOCG',
+  site: 'Ginestra',
   region: 'Piedmont',
   country: 'Italy',
   grapes: ['Nebbiolo'],
@@ -44,6 +46,7 @@ describe('wineSheet', () => {
     expect(sheet.blocks.map((b) => b.label)).toEqual([
       'Tasted on May 10, 2026',
       'Appellation',
+      'Site',
       'Origin',
       'Grapes',
       'Type',
@@ -56,6 +59,8 @@ describe('wineSheet', () => {
     ])
     expect(texts(sheet)).toMatchObject({
       'Tasted on May 10, 2026': 'Black cherry, roses.\nKeep five years.',
+      Appellation: 'Barolo DOCG',
+      Site: 'Ginestra',
       Origin: 'Piedmont, Italy',
       Grapes: 'Nebbiolo 100%',
       Type: 'Red',
@@ -86,6 +91,11 @@ describe('wineSheet', () => {
     ])
   })
 
+  it('titles a name holding the producer once', () => {
+    const sheet = wineSheet(makeWine({ name: 'Château Musar Rouge', producer: 'Château Musar', vintage: 2017 }), [], 'C', NOW)
+    expect(sheet).toMatchObject({ title: 'Château Musar Rouge 2017', subtitle: '', heading: 'Château Musar Rouge 2017' })
+  })
+
   it('uses the name alone as the title when it repeats the producer', () => {
     const sheet = wineSheet(makeWine({ name: 'Domaine X', producer: 'Domaine X', vintage: 2019, color: 'other' }), [], 'C', NOW)
     expect(sheet).toMatchObject({ title: 'Domaine X 2019', subtitle: '' })
@@ -101,6 +111,19 @@ describe('wineSheet', () => {
     expect(fields['Cépages']).toMatch(/^Merlot 60\s%, Cabernet Franc 40\s%$/)
     expect(fields['Note']).toBe('3,5/5 · 1 dégustation')
     expect(sheet.blocks[0]).toMatchObject({ label: '', text: 'Un vin rouge.' })
+  })
+})
+
+describe('appellationText', () => {
+  const cases = [
+    { name: 'appellation and designation', wine: { appellation: 'Barolo', designation: 'DOCG' }, want: 'Barolo DOCG' },
+    { name: 'designation already in the appellation', wine: { appellation: 'Barolo docg', designation: 'DOCG' }, want: 'Barolo docg' },
+    { name: 'designation as a word only', wine: { appellation: 'Rioja', designation: 'DOCa' }, want: 'Rioja DOCa' },
+    { name: 'appellation alone', wine: { appellation: ' Pauillac ', designation: '' }, want: 'Pauillac' },
+    { name: 'designation alone', wine: { appellation: '', designation: 'AVA' }, want: 'AVA' },
+  ]
+  it.each(cases)('$name', ({ wine, want }) => {
+    expect(appellationText(wine)).toBe(want)
   })
 })
 
@@ -122,7 +145,7 @@ describe('sheetPdf', () => {
     const { text } = checkStructure(sheetPdf(sheet, readJpeg(fakeJpeg(600, 800))))
     expect(text).toContain('/Count 1')
     expect(text).toContain('/Filter /DCTDecode')
-    for (const shown of ['Paolo Conterno 2022', 'Ginestra', 'Ginestra 2022', 'Black cherry, roses.', 'Barolo', 'Nebbiolo 100%', 'Cave Man', 'December 13, 2026', '1/1']) {
+    for (const shown of ['Paolo Conterno 2022', 'Ginestra', 'Ginestra 2022', 'Black cherry, roses.', 'Barolo DOCG', 'Site', 'Nebbiolo 100%', 'Cave Man', 'December 13, 2026', '1/1']) {
       expect(text).toContain(`(${shown}) Tj`)
     }
   })

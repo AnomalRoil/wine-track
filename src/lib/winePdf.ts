@@ -2,10 +2,11 @@ import { formatServing, NO_AGING, profileAxes, type TempUnit } from './aging'
 import { avgRating } from './filters'
 import { effectiveShares, shareLabel } from './grapes'
 import { t } from './i18n.svelte'
-import { sizeLabel, windowText, wineLabel } from './labels'
+import { shownProducer, sizeLabel, windowText, wineLines } from './labels'
 import { PdfPage, renderPdf, textWidth, wrap, type Font, type Jpeg, type Rgb } from './pdf'
 import { placeLine } from './place'
 import { settings } from './settings.svelte'
+import { identity } from './text'
 import type { Tasting, Wine } from './types'
 
 const APP_NAME = 'Cave Man'
@@ -39,9 +40,19 @@ function notesBlock(wine: Wine, tastings: Tasting[]): SheetBlock {
   return { kind: 'text', label: '', text: t(`share.kind.${wine.color}`) }
 }
 
+/** "Barolo DOCG": the appellation followed by its designation, unless it already ends with it. */
+export function appellationText(w: Pick<Wine, 'appellation' | 'designation'>): string {
+  const appellation = w.appellation.trim()
+  const designation = w.designation.trim()
+  const [a, d] = [identity(appellation), identity(designation)]
+  if (d && (a === d || a.endsWith(` ${d}`))) return appellation
+  return [appellation, designation].filter(Boolean).join(' ')
+}
+
 /** The sheet of `wine` in the UI language, as made on `now`. */
 export function wineSheet(wine: Wine, tastings: Tasting[], unit: TempUnit, now: Date): Sheet {
-  const named = wine.name.trim() && wine.producer.trim() && wine.producer !== wine.name
+  const producer = shownProducer(wine)
+  const name = wineLines(wine).name
   const vintage = wine.vintage ? ` ${wine.vintage}` : ''
   const field = (label: string, text: string | null): SheetBlock[] => (text ? [{ kind: 'text', label, text }] : [])
   const { drinkFrom, peakFrom, peakUntil, drinkUntil } = wine
@@ -50,13 +61,14 @@ export function wineSheet(wine: Wine, tastings: Tasting[], unit: TempUnit, now: 
   const decimal = new Intl.NumberFormat(settings.locale, { maximumFractionDigits: 1 })
   const profile = wine.profile
   return {
-    title: (named ? wine.producer : wine.name || wine.producer) + vintage,
-    subtitle: named ? wine.name : '',
+    title: (producer || name) + vintage,
+    subtitle: producer ? name : '',
     place: placeLine(wine),
-    heading: wineLabel(wine),
+    heading: name + vintage,
     blocks: [
       notesBlock(wine, tastings),
-      ...field(t('form.appellation'), wine.appellation.trim()),
+      ...field(t('form.appellation'), appellationText(wine)),
+      ...field(t('form.site'), wine.site.trim()),
       ...field(t('share.origin'), [wine.region.trim(), wine.country.trim()].filter(Boolean).join(', ')),
       ...field(
         t('form.grapes'),
