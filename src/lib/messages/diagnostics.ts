@@ -12,6 +12,7 @@ export const en = {
   'diag.task.aging': 'Drinking window',
   'diag.task.completion': 'Import completion',
   'diag.task.details': 'Details lookup',
+  'diag.task.transcribe': 'Photo text reading',
 } as const
 
 export const fr: Messages<typeof en> = {
@@ -26,6 +27,7 @@ export const fr: Messages<typeof en> = {
   'diag.task.aging': 'Fenêtre de dégustation',
   'diag.task.completion': 'Complément d’import',
   'diag.task.details': 'Recherche des détails',
+  'diag.task.transcribe': 'Lecture du texte des photos',
 }
 
 export const de: Messages<typeof en> = {
@@ -40,4 +42,5 @@ export const de: Messages<typeof en> = {
   'diag.task.aging': 'Trinkfenster',
   'diag.task.completion': 'Import-Ergänzung',
   'diag.task.details': 'Detailsuche',
+  'diag.task.transcribe': 'Fototext lesen',
 }
