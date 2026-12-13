@@ -260,9 +260,15 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   async function cropped(next: Photo) {
     const id = cropping
     if (!id) return
-    // The crop editor got the photo as it was when opened; a text read or saved since is newer.
-    if (photo?.id === id && photo.text !== undefined) next = { ...next, text: photo.text }
+    // The crop editor got the photo as it was when opened; the text shown, saved or not, is newer.
+    // The crop replaces the photo, so it carries the text, which retries on the old id would lose.
+    if (photo?.id === id) {
+      const shown = text === (photo.text ?? '') ? photo.text : text
+      if (shown !== undefined) next = { ...next, text: shown }
+    }
     if ((await oncrop?.(id, next)) === false) return
+    delete unsaved[id]
+    if (photo?.id === id) photo = { ...photo, text: next.text }
     if (ids.includes(next.id)) currentId = next.id
     cropping = null
   }
