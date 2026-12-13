@@ -359,10 +359,15 @@ it('keeps a text being typed when another is saved for the photo', async () => {
 
 it('crops with a text whose save failed, and retries it no more on the photo replaced', async () => {
   const ontext = vi.fn(async (_id: string, _text: string) => false)
-  const oncrop = vi.fn()
+  const onclose = vi.fn()
+  // As the callers do, the ids change before the crop is saved.
+  const oncrop = vi.fn(async () => {
+    rerender({ ids: ['a2'] })
+    await new Promise((resolve) => setTimeout(resolve))
+  })
   vi.mocked(cropPhoto).mockResolvedValue({ id: 'a2', blob: new Blob(['crop']) })
   const load = async (id: string): Promise<Photo> => ({ ...photo(id), text: 'MUSAR' })
-  const { rerender } = render(PhotoViewer, { ids: ['a'], load, onclose: () => {}, oncrop, ontext })
+  const { rerender } = render(PhotoViewer, { ids: ['a'], load, onclose, oncrop, ontext })
   const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
   await vi.waitFor(() => expect(field().value).toBe('MUSAR'))
   await fireEvent.input(field(), { target: { value: 'MUSAR Bekaa' } })
@@ -374,7 +379,25 @@ it('crops with a text whose save failed, and retries it no more on the photo rep
   await fireEvent.click(button('Rotate'))
   await fireEvent.click(button('Apply'))
   await vi.waitFor(() => expect(oncrop).toHaveBeenCalledWith('a', { id: 'a2', blob: expect.any(Blob), text: 'MUSAR Bekaa' }))
-  await rerender({ ids: ['a2'] })
+  await vi.waitFor(() => expect(field().value).toBe('MUSAR'))
   await fireEvent.click(button('Close'))
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1))
   expect(ontext.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1)
+})
+
+it('closes once a photo whose text failed to save is removed', async () => {
+  const ontext = vi.fn(async (_id: string, _text: string) => false)
+  const onclose = vi.fn()
+  const { rerender } = render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose, ontext })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+  await fireEvent.input(field(), { target: { value: 'typed' } })
+  await fireEvent.change(field())
+  expect(await screen.findByText('The text could not be saved. Try again.')).toBeTruthy()
+
+  rerender({ ids: ['b'] })
+  await vi.waitFor(() => expect(field().value).toBe(''))
+  await fireEvent.click(button('Close'))
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1))
+  expect(ontext.mock.calls.every(([id]) => id === 'a')).toBe(true)
 })

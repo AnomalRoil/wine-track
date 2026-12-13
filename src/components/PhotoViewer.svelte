@@ -57,6 +57,8 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   /** Texts whose save failed, by photo id: shown again, with the error, on their photo. */
   const unsaved: Record<string, string> = {}
   let saving: { id: string; text: string; done: Promise<boolean> } | null = null
+  /** The photo whose crop is being saved: the crop carries its text. */
+  let replacing: string | null = null
 
   // A turned phone resizes the stage: a pan made for the old size could leave the image off screen.
   $effect(() => {
@@ -206,7 +208,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   // Closed by Back or by the caller: the text is saved, though a failure can no longer show.
   $effect(() => () => void saveAll())
 
-  /** Saves `typed` for photo `id`, once however many times it is asked while the save runs. */
+  /** Saves `typed` for photo `id`, once however many times it is asked while the save runs; true once `id` left `ids`. */
   function saveFor(id: string, typed: string): Promise<boolean> {
     if (saving?.id === id && saving.text === typed) return saving.done
     const done: Promise<boolean> = Promise.resolve()
@@ -214,6 +216,11 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       .catch(() => false)
       .then((ok) => {
         if (saving?.done === done) saving = null
+        // Removed or cropped meanwhile: retrying could only keep the viewer from closing.
+        if (!ids.includes(id)) {
+          delete unsaved[id]
+          return true
+        }
         if (ok) delete unsaved[id]
         else unsaved[id] = typed
         if (photo?.id !== id) return ok
@@ -227,13 +234,14 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
 
   /** Saves the text typed on the photo shown; true when nothing is left to save. */
   function saveText(): Promise<boolean> {
-    if (!ontext || !photo || text === (photo.text ?? '')) return Promise.resolve(true)
+    if (!ontext || !photo || text === (photo.text ?? '') || photo.id === replacing) return Promise.resolve(true)
     return saveFor(photo.id, text)
   }
 
   /** Saves the text shown and retries those that failed; the id of one still failing, else null. */
   async function saveAll(): Promise<string | null> {
     await saveText()
+    for (const id of Object.keys(unsaved)) if (!ids.includes(id)) delete unsaved[id]
     const results = await Promise.all(Object.entries(unsaved).map(async ([id, typed]) => ((await saveFor(id, typed)) ? null : id)))
     return results.find((id) => id !== null) ?? null
   }
@@ -266,7 +274,12 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       const shown = text === (photo.text ?? '') ? photo.text : text
       if (shown !== undefined) next = { ...next, text: shown }
     }
-    if ((await oncrop?.(id, next)) === false) return
+    replacing = id
+    try {
+      if ((await oncrop?.(id, next)) === false) return
+    } finally {
+      replacing = null
+    }
     delete unsaved[id]
     if (photo?.id === id) photo = { ...photo, text: next.text }
     if (ids.includes(next.id)) currentId = next.id
