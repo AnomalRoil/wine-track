@@ -1,8 +1,12 @@
-<!-- @component The photos of a wine form: add, remove, make cover and crop, kept in a PhotoDraft until the form saves. -->
+<!--
+@component The photos of a wine form: add, remove, make cover and crop, kept in a PhotoDraft until the form saves.
+The text of a stored photo is the exception: it belongs to the photo, so an edit saves at once.
+-->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
   import type { PhotoDraft } from '../lib/photoDraft.svelte'
   import { MAX_PHOTOS } from '../lib/photos'
+  import { savePhotoTexts } from '../lib/store.svelte'
   import PhotoPicker from './PhotoPicker.svelte'
   import PhotoStrip from './PhotoStrip.svelte'
 
@@ -17,6 +21,7 @@
     onremove={(id) => photos.remove(id)}
     oncover={(id) => photos.cover(id)}
     oncrop={(id, photo) => photos.crop(id, photo)}
+    ontext={(id, text) => photos.setText(id, text) || savePhotoTexts({ [id]: text })}
   />
 </div>
 {#if photos.full}

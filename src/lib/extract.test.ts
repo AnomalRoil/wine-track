@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { alignCompletions, changedFields, completeWines, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { alignCompletions, changedFields, completeWines, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, transcribePhotos, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { MAX_PHOTO_TEXT } from './photoText'
+import { MAX_PHOTOS } from './photos'
 import { makeWine, sse, type FakeMessage } from './testing'
 
 describe('toWineDraft', () => {
@@ -270,27 +272,79 @@ describe('grapePrompt', () => {
   it('omits color when other', () => {
     expect(grapePrompt({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'other' })).toContain('<wine>Dom Clos 2019</wine>')
   })
+
+  it('adds the text read on the photos, only when there is some', () => {
+    const draft = { ...emptyDraft(), producer: 'Dom', name: 'Clos' }
+    expect(grapePrompt(draft, ['Syrah 80%, Grenache 20%'])).toContain('<label-text>\n[photo 1]\nSyrah 80%, Grenache 20%\n</label-text>')
+    expect(grapePrompt(draft, [''])).not.toContain('label-text')
+  })
 })
 
 describe('extractFromLabel', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('sends every label photo in one request', async () => {
-    const bodies: { messages: { content: { type: string; source?: { data: string } }[] }[] }[] = []
+    const bodies: { max_tokens: number; messages: { content: { type: string; source?: { data: string } }[] }[] }[] = []
     vi.stubGlobal('navigator', { onLine: true })
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(init.body as string))
-      const label = { name: 'Chablis', producer: null, vintage: null, grapes: [], appellation: null, region: null, country: null, color: 'white', volumeCl: null }
+      const label = { name: 'Chablis', producer: null, vintage: null, grapes: [], appellation: null, region: null, country: null, color: 'white', volumeCl: null, texts: ['CHABLIS', ''] }
       return sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(label) }] })
     })
 
     const result = await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front', 'back'])
 
-    expect(result).toMatchObject({ ok: true, data: { name: 'Chablis' } })
+    expect(result).toMatchObject({ ok: true, data: { name: 'Chablis', texts: ['CHABLIS', ''] } })
     expect(bodies).toHaveLength(1)
-    const content = bodies[0].messages[0].content
+    const content = bodies[0].messages[0].content as { type: string; source?: { data: string }; text?: string }[]
     expect(content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
     expect(content.slice(0, 2).map((b) => b.source?.data)).toEqual(['front', 'back'])
+    expect(content[2].text).toContain('- texts: one entry per photo, in the order sent')
+    expect(content[2].text).not.toContain('label-text')
+    // The longest texts of the most photos fit, so a full transcription cannot cut the wine fields.
+    expect(content[2].text).toContain(`at most ${MAX_PHOTO_TEXT} characters`)
+    expect(bodies[0].max_tokens).toBeGreaterThanOrEqual(1000 + (MAX_PHOTOS * MAX_PHOTO_TEXT) / 2)
+  })
+
+  it('sends the text already known for the photos', async () => {
+    const bodies: { messages: { content: { text?: string }[] }[] }[] = []
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] })
+    })
+
+    await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front'], undefined, ['Clos des Lambrays'])
+
+    expect(bodies[0].messages[0].content[1].text).toContain('<label-text>\n[photo 1]\nClos des Lambrays\n</label-text>')
+  })
+})
+
+describe('transcribePhotos', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads the text of every photo in one request', async () => {
+    const bodies: { max_tokens: number; messages: { content: { type: string; text?: string }[] }[] }[] = []
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      return sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ texts: ['MUSAR', 'Bekaa'] }) }] })
+    })
+
+    const result = await transcribePhotos({ apiKey: 'test-key', workspaceId: '' }, 'claude-haiku-5-5', ['front', 'back'])
+
+    expect(result).toEqual({ ok: true, data: { texts: ['MUSAR', 'Bekaa'] } })
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].messages[0].content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
+    expect(bodies[0].messages[0].content[2].text).toContain('without translating or correcting it')
+    expect(bodies[0].max_tokens).toBeGreaterThanOrEqual((MAX_PHOTOS * MAX_PHOTO_TEXT) / 2)
+  })
+
+  it('makes no call without a key', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    expect(await transcribePhotos({ apiKey: '', workspaceId: '' }, 'claude-haiku-5-5', ['front'])).toEqual({ ok: false, kind: 'no-key' })
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
 

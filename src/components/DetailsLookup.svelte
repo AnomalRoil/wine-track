@@ -6,6 +6,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   import { applyRows, readDetails, reviewRows, type Extras, type ReviewRow } from '../lib/details'
   import { canLookupDetails, lookupDetails, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
+  import type { PhotoTexts } from '../lib/photoText'
   import { failureText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
   import { findLwin, matchLwin } from '../lib/lwinData.svelte'
@@ -21,6 +22,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     commitTyped = () => {},
     dropGrapeLookup = () => {},
     disabled = false,
+    photoTexts = async () => [],
   }: {
     draft: WineDraft
     extras: Extras
@@ -31,6 +33,8 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     /** Drops the form's pending grape lookup, whose answer would change the draft under the review. */
     dropGrapeLookup?: () => void
     disabled?: boolean
+    /** The text read on the wine's photos, sent with the lookup. */
+    photoTexts?: () => Promise<PhotoTexts>
   } = $props()
 
   let online = $state(navigator.onLine)
@@ -62,7 +66,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     const asking = ++lookups
     const sent = $state.snapshot(draft)
     const [result, match] = await Promise.all([
-      lookupDetails(settings, settings.model, sent, settings.currency),
+      photoTexts().then((texts) => lookupDetails(settings, settings.model, sent, settings.currency, texts)),
       sent.lwin ? findLwin([sent.lwin]).then(([wine]) => wine) : matchLwin([sent], 2).then(([results]) => confidentMatch(results ?? [])),
     ])
     if (asking !== lookups) return

@@ -230,3 +230,16 @@ it('re-syncs serving temperatures when the temperature unit changes and locks du
   await vi.waitFor(() => expect(tmin.matches(':disabled')).toBe(true))
   settings.tempUnit = 'C'
 })
+
+it('sends the text read on the wine photos with the lookup', async () => {
+  settings.apiKey = 'test-key'
+  store.wines = [makeWine({ photoIds: ['front', 'back', 'side'] })]
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob(), ...(id === 'side' ? {} : { text: id === 'back' ? 'Mis en bouteille en 2018' : 'MUSAR' }) }))
+  vi.mocked(lookupAging).mockResolvedValue({ ok: false, kind: 'offline' })
+  renderPanel()
+  await fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Look up online' }))
+
+  await vi.waitFor(() => expect(lookupAging).toHaveBeenCalledOnce())
+  expect(vi.mocked(lookupAging).mock.calls[0][3]).toEqual(['MUSAR', 'Mis en bouteille en 2018', undefined])
+})

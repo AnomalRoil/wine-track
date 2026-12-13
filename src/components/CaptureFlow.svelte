@@ -11,12 +11,14 @@
   import { t } from '../lib/i18n.svelte'
   import { labelBase64 } from '../lib/photo'
   import { PhotoDraft } from '../lib/photoDraft.svelte'
+  import { alignTexts } from '../lib/photoText'
   import { hasApiKey, settings } from '../lib/settings.svelte'
   import { today } from '../lib/due'
   import { failureText, wineLabel } from '../lib/labels'
   import { applyLwin, confidentMatch, displayName, duplicateOf, lwinFields, type LwinWine } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { addTastedWine, addToWine, addWine, saveTasting, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
+  import { transcribeWine } from '../lib/transcribe'
   import { emptySheet, tastingSave } from '../lib/tasting'
   import type { Aging, Photo, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
@@ -204,11 +206,13 @@
     const gen = ++generation
     let images: string[]
     let read: string
+    let sent: Photo[]
     try {
       await photos.settled()
       if (gen !== generation) return
       read = photos.ids.join(' ')
-      images = await Promise.all(photos.added().map((p) => labelBase64(p.blob)))
+      sent = photos.added()
+      images = await Promise.all(sent.map((p) => labelBase64(p.blob)))
     } catch (err) {
       if (gen !== generation) return
       reading = false
@@ -218,13 +222,15 @@
     }
     if (gen !== generation) return
     const controller = (reader = new AbortController())
-    const result = await extractFromLabel(settings, settings.model, images, controller.signal)
+    const known = sent.map((p) => p.text ?? '')
+    const result = await extractFromLabel(settings, settings.model, images, controller.signal, known)
     if (reader === controller) reader = null
     if (gen !== generation) return
     reading = false
     if (result.ok) {
       const kept = new Set([...touched, ...(form?.typedFields() ?? [])])
       draft = mergeExtraction($state.snapshot(draft), result.data, kept)
+      photos.fillTexts(alignTexts(sent.map((p) => p.id), result.data.texts) ?? {})
       readPhotos = read
     } else {
       extractError = result
@@ -293,6 +299,7 @@
     } finally {
       saving = false
     }
+    if (wine) void transcribeWine(wine.id)
     if (current !== session) return
     stale = !wine
     if (!wine) {
@@ -353,6 +360,8 @@
     const saved = tasted
       ? await addTastedWine(wine, tasted.tasting, [...taken, ...tasted.added], since)
       : await addWine(wine, taken, additions, since)
+    // Photos saved without a label read, e.g. skipped, are read in the background.
+    if (saved) void transcribeWine(id)
     // Left while writing: the wine is kept, the caller no longer expects it.
     if (current !== session) return
     stale = !saved
@@ -413,7 +422,7 @@
       </div>
     </div>
   {/if}
-  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} saveBlocked={processing > 0} onsave={save} oncancel={oncancel ?? reset}>
+  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} saveBlocked={processing > 0} photoTexts={() => photos.texts()} onsave={save} oncancel={oncancel ?? reset}>
     {#snippet photoNote()}
       <PhotoEdit {photos} />
       {@const readable = photos.ids.length > 0 && !labelRead && !extractError}
@@ -471,7 +480,7 @@
       {/if}
       <details class="aging">
         <summary>{t('aging.title')}</summary>
-        <AgingFields bind:aging wine={draft} busy={reading} />
+        <AgingFields bind:aging wine={draft} busy={reading} photoTexts={() => photos.texts()} />
       </details>
       {#if duplicate}
         <div class="card duplicate">

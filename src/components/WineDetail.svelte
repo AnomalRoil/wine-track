@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { formatServing } from '../lib/aging'
   import { addYears, today } from '../lib/date'
   import { downloadFile } from '../lib/download'
@@ -8,6 +9,7 @@
   import { money } from '../lib/money'
   import { makeThumb, processPhoto } from '../lib/photo'
   import { makeCover, MAX_PHOTOS, replacePhoto } from '../lib/photos'
+  import { transcribeWine } from '../lib/transcribe'
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
@@ -18,6 +20,7 @@
     movementsFor,
     patchWine,
     removeWine,
+    savePhotoTexts,
     sortedCellars,
     store,
     storeGeneration,
@@ -55,6 +58,12 @@
   let addingPhoto = $state(false)
   let addPhotoFailed = $state(false)
   let aging = $state<AgingPanel>()
+
+  // Reads the text of photos added since the last visit, or never read, in the background.
+  const photoKey = $derived(wine?.photoIds.join(' '))
+  $effect(() => {
+    if (photoKey !== undefined) untrack(() => void transcribeWine(wineId))
+  })
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -213,6 +222,7 @@
       onremove={removePhoto}
       oncover={(id) => changePhotos((ids) => makeCover(ids, id))}
       oncrop={(id, cropped) => changePhotos((ids) => replacePhoto(ids, id, cropped.id), [cropped])}
+      ontext={(id, text) => savePhotoTexts({ [id]: text })}
     />
     {#if wine.photoIds.length < MAX_PHOTOS}
       <PhotoPicker onpick={addPhoto} disabled={addingPhoto || store.restoring} />

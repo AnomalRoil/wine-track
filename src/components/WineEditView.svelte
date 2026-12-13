@@ -98,6 +98,7 @@
 <WineForm
   bind:draft
   title={t('form.editWine')}
+  photoTexts={() => photos.texts()}
   saving={saving || store.restoring}
   onsave={saveEdit}
   oncancel={cancelEdit}
@@ -106,7 +107,15 @@
     <PhotoEdit {photos} />
   {/snippet}
   {#snippet lookup(typed: () => WineDraft, commitTyped: () => void, dropGrapeLookup: () => void)}
-    <DetailsLookup bind:draft bind:extras {typed} {commitTyped} {dropGrapeLookup} disabled={saving || store.restoring} />
+    <DetailsLookup
+      bind:draft
+      bind:extras
+      {typed}
+      {commitTyped}
+      {dropGrapeLookup}
+      disabled={saving || store.restoring}
+      photoTexts={() => photos.texts()}
+    />
   {/snippet}
   {#snippet extra()}
     {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}

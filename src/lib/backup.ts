@@ -157,12 +157,14 @@ const CropSchema = z
 
 const ImageSchema = z.object({ mediaType: z.string(), data: z.string() })
 
-// Version 3 photos carry the image alone; the original and crop arrived in version 4.
-const PhotoSchema = ImageSchema.extend({
+// Version 3 photos carry the image alone; the original and crop arrived in version 4, the text in version 5.
+const PhotoV4Schema = ImageSchema.extend({
   id: z.string(),
   original: ImageSchema.optional(),
   crop: CropSchema.optional(),
 })
+
+const PhotoSchema = PhotoV4Schema.extend({ text: z.string().optional() })
 
 const BackupV1Schema = z.object({
   app: z.literal('wine-track'),
@@ -170,7 +172,7 @@ const BackupV1Schema = z.object({
   exportedAt: z.string(),
   wines: z.array(WineV1Schema),
   tastings: z.array(TastingSchema),
-  photos: z.array(PhotoSchema),
+  photos: z.array(PhotoV4Schema),
 })
 
 // Rows counted from the top.
@@ -184,7 +186,7 @@ const BackupV2Schema = z.object({
   movements: z.array(MovementSchema),
   racks: z.array(RackV2Schema).default([]),
   placements: z.array(PlacementSchema).default([]),
-  photos: z.array(PhotoSchema),
+  photos: z.array(PhotoV4Schema),
 })
 
 // One photo per wine.
@@ -193,16 +195,21 @@ const BackupV3Schema = BackupV2Schema.extend({
   racks: z.array(RackSchema).default([]),
 })
 
-const BackupSchema = BackupV3Schema.extend({
+const BackupV4Schema = BackupV3Schema.extend({
   version: z.literal(4),
   wines: z.array(WineSchema),
+})
+
+const BackupSchema = BackupV4Schema.extend({
+  version: z.literal(5),
+  photos: z.array(PhotoSchema),
 })
 
 export type Backup = z.infer<typeof BackupSchema>
 export type BackupPhoto = Backup['photos'][number]
 
 export function serializeBackup(data: Data, photos: BackupPhoto[], exportedAt: string): string {
-  const backup: Backup = { app: 'wine-track', version: 4, exportedAt, ...data, photos }
+  const backup: Backup = { app: 'wine-track', version: 5, exportedAt, ...data, photos }
   return JSON.stringify(backup)
 }
 
@@ -214,6 +221,7 @@ export async function encodeBackup(data: Data, photos: Photo[], encode: (blob: B
       id: p.id,
       ...(await image(p.blob)),
       ...(p.original && p.crop && { original: await image(p.original), crop: fitCrop(p.crop) }),
+      ...(p.text !== undefined && { text: p.text }),
     })),
   )
   return serializeBackup(data, encoded, exportedAt)
@@ -221,10 +229,11 @@ export async function encodeBackup(data: Data, photos: Photo[], encode: (blob: B
 
 /** The photos of a parsed backup, decoding images with `decode`; a crop without its original is dropped. */
 export function decodePhotos(photos: BackupPhoto[], decode: (data: string, mediaType: string) => Blob): Photo[] {
-  return photos.map(({ id, mediaType, data, original, crop }) => ({
+  return photos.map(({ id, mediaType, data, original, crop, text }) => ({
     id,
     blob: decode(data, mediaType),
     ...(original && crop && { original: decode(original.data, original.mediaType), crop: fitCrop(crop) }),
+    ...(text !== undefined && { text }),
   }))
 }
 
@@ -238,12 +247,14 @@ export function parseBackup(json: string): Backup | null {
   }
   const current = BackupSchema.safeParse(raw)
   if (current.success) return normalizeData(current.data)
+  const v4 = BackupV4Schema.safeParse(raw)
+  if (v4.success) return normalizeData({ ...v4.data, version: 5 as const })
   const v3 = BackupV3Schema.safeParse(raw)
-  if (v3.success) return normalizeData({ ...v3.data, version: 4 as const })
+  if (v3.success) return normalizeData({ ...v3.data, version: 5 as const })
   const v2 = BackupV2Schema.safeParse(raw)
-  if (v2.success) return normalizeData({ ...v2.data, version: 4 as const, ...migrateRacksV2(v2.data.racks, v2.data.placements) })
+  if (v2.success) return normalizeData({ ...v2.data, version: 5 as const, ...migrateRacksV2(v2.data.racks, v2.data.placements) })
   const v1 = BackupV1Schema.safeParse(raw)
   if (!v1.success) return null
   const { wines, movements } = migrateWinesV1(v1.data.wines)
-  return normalizeData({ ...v1.data, version: 4 as const, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] })
+  return normalizeData({ ...v1.data, version: 5 as const, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] })
 }

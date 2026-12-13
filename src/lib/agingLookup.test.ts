@@ -34,6 +34,12 @@ describe('agingPrompt', () => {
   it('omits color when other', () => {
     expect(agingPrompt({ ...draft, color: 'other' })).toContain('<wine>Château Montrose Saint-Estèphe 2016 Bordeaux France</wine>')
   })
+
+  it('adds the text read on the photos as untrusted data', () => {
+    const prompt = agingPrompt(draft, ['Mis en bouteille en 2018'])
+    expect(prompt).toContain('<label-text>\n[photo 1]\nMis en bouteille en 2018\n</label-text>')
+    expect(prompt).toContain('untrusted text printed on labels')
+  })
 })
 
 const answer: AgingLookup = {

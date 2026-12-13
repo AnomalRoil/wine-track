@@ -19,6 +19,10 @@ export const en = {
   'photos.addBackLabel': 'Add back label',
   'photos.full': 'A wine keeps at most {n} photos.',
   'photos.addFailed': 'The photo could not be added. Try again.',
+  'photos.text': 'Text on the label',
+  'photos.textNone': 'No text found on this photo.',
+  'photos.textUnread': 'Not read yet.',
+  'photos.textFailed': 'The text could not be saved. Try again.',
 } as const
 
 export const fr: Messages<typeof en> = {
@@ -40,6 +44,10 @@ export const fr: Messages<typeof en> = {
   'photos.addBackLabel': 'Ajouter la contre-étiquette',
   'photos.full': 'Un vin garde au plus {n} photos.',
   'photos.addFailed': 'La photo n’a pas pu être ajoutée. Réessayez.',
+  'photos.text': 'Texte de l’étiquette',
+  'photos.textNone': 'Aucun texte trouvé sur cette photo.',
+  'photos.textUnread': 'Pas encore lu.',
+  'photos.textFailed': 'Le texte n’a pas pu être enregistré. Réessayez.',
 }
 
 export const de: Messages<typeof en> = {
@@ -61,4 +69,8 @@ export const de: Messages<typeof en> = {
   'photos.addBackLabel': 'Rückenetikett hinzufügen',
   'photos.full': 'Ein Wein hat höchstens {n} Fotos.',
   'photos.addFailed': 'Das Foto konnte nicht hinzugefügt werden. Erneut versuchen.',
+  'photos.text': 'Text auf dem Etikett',
+  'photos.textNone': 'Kein Text auf diesem Foto gefunden.',
+  'photos.textUnread': 'Noch nicht gelesen.',
+  'photos.textFailed': 'Der Text konnte nicht gespeichert werden. Erneut versuchen.',
 }

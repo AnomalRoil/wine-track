@@ -1,9 +1,16 @@
+import { getPhoto } from './db'
 import { makeThumb, processPhoto } from './photo'
+import type { PhotoTexts } from './photoText'
 import { appendPhotos, makeCover, MAX_PHOTOS, replacePhoto, sameIds } from './photos'
 import type { Photo } from './types'
 
 function without(photos: Record<string, Photo>, id: string): Record<string, Photo> {
   return Object.fromEntries(Object.entries(photos).filter(([key]) => key !== id))
+}
+
+/** The text read on photos `ids`, taken from `pending` or else the stored photo; undefined for one not read or unreadable. */
+export function photoTexts(ids: readonly string[], pending: Record<string, Photo> = {}): Promise<PhotoTexts> {
+  return Promise.all(ids.map(async (id) => (pending[id] ?? (await getPhoto(id).catch(() => undefined)))?.text))
 }
 
 /** The photos an open form shows: stored ones by id, plus those taken or recropped in it. */
@@ -75,6 +82,25 @@ export class PhotoDraft {
   crop(id: string, photo: Photo): void {
     this.pending = { ...without(this.pending, id), [photo.id]: photo }
     this.ids = replacePhoto(this.ids, id, photo.id)
+  }
+
+  /** Gives the photos not stored yet the text read on them, by id, keeping any they already have. */
+  fillTexts(texts: Record<string, string>): void {
+    const read = Object.entries(texts).filter(([id]) => this.pending[id] && this.pending[id].text === undefined)
+    if (read.length === 0) return
+    this.pending = { ...this.pending, ...Object.fromEntries(read.map(([id, text]) => [id, { ...this.pending[id], text }])) }
+  }
+
+  /** Sets the text of `id` when it is not stored yet; false for a stored photo, which the caller saves. */
+  setText(id: string, text: string): boolean {
+    if (!this.pending[id]) return false
+    this.pending = { ...this.pending, [id]: { ...this.pending[id], text } }
+    return true
+  }
+
+  /** The text read on the photos, in display order. */
+  texts(): Promise<PhotoTexts> {
+    return photoTexts(this.ids, this.pending)
   }
 
   dismiss(): void {
