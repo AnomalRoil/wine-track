@@ -28,6 +28,7 @@
     photoNote,
     lookup,
     extra,
+    photoTexts = async () => [],
   }: {
     draft: WineDraft
     /** Fields the user or an applied LWIN match set; the form adds to it. */
@@ -51,6 +52,8 @@
     lookup?: Snippet<[() => WineDraft, () => void, () => void]>
     /** Extra fields rendered above the actions. */
     extra?: Snippet
+    /** The text read on the wine's photos, sent with the grape lookup. */
+    photoTexts?: () => Promise<string[]>
   } = $props()
 
   let lookingUp = $state(false)
@@ -117,7 +120,8 @@
     lookupNote = null
     lookupSource = null
     const current = lookups
-    const result = await lookupGrapes(settings, settings.model, $state.snapshot(draft))
+    const sent = $state.snapshot(draft)
+    const result = await lookupGrapes(settings, settings.model, sent, await photoTexts())
     if (current !== lookups) return
     lookingUp = false
     if (!result.ok) {

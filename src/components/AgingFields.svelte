@@ -13,11 +13,14 @@
     aging = $bindable(),
     wine,
     busy = false,
+    photoTexts = async () => [],
   }: {
     aging: Aging
     wine: WineDraft & { id?: string }
     /** Another request is filling the wine, so the lookup waits for it and drops a pending answer. */
     busy?: boolean
+    /** The text read on the wine's photos, sent with the lookup. */
+    photoTexts?: () => Promise<string[]>
   } = $props()
 
   let lookingUp = $state(false)
@@ -88,7 +91,8 @@
     lookingUp = true
     lookupNote = null
     const gen = generation
-    const result = await lookupAging(settings, settings.model, $state.snapshot(wine))
+    const sent = $state.snapshot(wine)
+    const result = await lookupAging(settings, settings.model, sent, await photoTexts())
     if (gen !== generation) return
     lookingUp = false
     if (!result.ok) {

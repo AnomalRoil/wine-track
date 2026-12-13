@@ -21,6 +21,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     commitTyped = () => {},
     dropGrapeLookup = () => {},
     disabled = false,
+    photoTexts = async () => [],
   }: {
     draft: WineDraft
     extras: Extras
@@ -31,6 +32,8 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     /** Drops the form's pending grape lookup, whose answer would change the draft under the review. */
     dropGrapeLookup?: () => void
     disabled?: boolean
+    /** The text read on the wine's photos, sent with the lookup. */
+    photoTexts?: () => Promise<string[]>
   } = $props()
 
   let online = $state(navigator.onLine)
@@ -62,7 +65,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     const asking = ++lookups
     const sent = $state.snapshot(draft)
     const [result, matches] = await Promise.all([
-      lookupDetails(settings, settings.model, sent, settings.currency),
+      photoTexts().then((texts) => lookupDetails(settings, settings.model, sent, settings.currency, texts)),
       sent.lwin ? Promise.resolve([]) : matchLwin([sent], 2),
     ])
     if (asking !== lookups) return

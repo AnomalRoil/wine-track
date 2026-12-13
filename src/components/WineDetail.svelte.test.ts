@@ -7,6 +7,7 @@ import { settings } from '../lib/settings.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
 import { makeMovement, makeTasting, makeWine } from '../lib/testing'
+import { transcribeWine } from '../lib/transcribe'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
@@ -14,6 +15,7 @@ vi.mock('../lib/store.svelte', async (original) => {
   const store = await original<typeof import('../lib/store.svelte')>()
   return { ...store, patchWine: vi.fn(store.patchWine) }
 })
+vi.mock('../lib/transcribe')
 vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
   processPhoto: vi.fn(async () => new Blob(['resized'], { type: 'image/jpeg' })),
@@ -748,4 +750,30 @@ it('crops a photo of a stored tasting from its summary', async () => {
 
   await vi.waitFor(() => expect(store.tastings[0].sheet?.photoIds).toEqual(['p1', 'c1']))
   expect(vi.mocked(db.putTasting).mock.calls[0].slice(1)).toEqual([[cropped], ['p2']])
+})
+
+it('reads the photo text in the background, again once the photos change', async () => {
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(transcribeWine).toHaveBeenCalledExactlyOnceWith('w1')
+
+  store.wines[0] = { ...store.wines[0], photoIds: ['added'] }
+  await vi.waitFor(() => expect(transcribeWine).toHaveBeenCalledTimes(2))
+  store.wines[0] = { ...store.wines[0], name: 'Renamed' }
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(transcribeWine).toHaveBeenCalledTimes(2)
+})
+
+it('saves a text edited in the viewer on the stored photo', async () => {
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([id]), text: 'MUSAR' }))
+  vi.mocked(db.putPhotos).mockResolvedValue()
+  store.wines = [makeWine({ photoIds: ['front', 'back'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  await fireEvent.click(thumbs()[1])
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(text.value).toBe('MUSAR'))
+  await fireEvent.input(text, { target: { value: 'Château Musar\nGaston Hochar' } })
+  await fireEvent.change(text)
+
+  await vi.waitFor(() => expect(db.putPhotos).toHaveBeenCalledWith([{ id: 'back', blob: expect.any(Blob), text: 'Château Musar\nGaston Hochar' }]))
 })

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { extractFromLabel, lookupAging, lookupGrapes, type AgingLookup, type GrapeLookup, type Result, type WineExtraction } from '../lib/extract'
+import { extractFromLabel, lookupAging, lookupGrapes, type AgingLookup, type GrapeLookup, type Result, type LabelRead } from '../lib/extract'
 import { matchLwin, searchLwin } from '../lib/lwinData.svelte'
 import * as db from '../lib/db'
 import { labelBase64, processPhoto } from '../lib/photo'
@@ -31,7 +31,7 @@ vi.mock('../lib/extract', async (original) => ({
   lookupAging: vi.fn(),
 }))
 
-const label: WineExtraction = {
+const label: LabelRead = {
   name: 'Chablis',
   producer: 'Dauvissat',
   vintage: 2020,
@@ -41,6 +41,7 @@ const label: WineExtraction = {
   country: 'France',
   color: 'white',
   volumeCl: 150,
+  texts: [],
 }
 
 beforeEach(() => {
@@ -58,9 +59,9 @@ async function formWithPhoto(onsaved: (wine: Wine) => void = () => {}) {
   render(CaptureFlow, { onsaved, photo: new File(['jpeg'], 'label.jpg') })
   await screen.findByRole('button', { name: 'Read the label' })
   settings.apiKey = 'key'
-  let answer: (result: Result<WineExtraction>) => void = () => {}
+  let answer: (result: Result<LabelRead>) => void = () => {}
   vi.mocked(extractFromLabel).mockReturnValue(new Promise((resolve) => (answer = resolve)))
-  return { answer: (result: Result<WineExtraction>) => answer(result) }
+  return { answer: (result: Result<LabelRead>) => answer(result) }
 }
 
 const name = () => document.querySelector<HTMLInputElement>('#name')!
@@ -305,7 +306,7 @@ async function readingFront() {
   settings.apiKey = 'key'
   vi.mocked(processPhoto).mockImplementation(async (file) => new Blob([await file.text()], { type: 'image/jpeg' }))
   vi.mocked(labelBase64).mockImplementation(async (blob) => blob.text())
-  const answers: ((result: Result<WineExtraction>) => void)[] = []
+  const answers: ((result: Result<LabelRead>) => void)[] = []
   vi.mocked(extractFromLabel).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
   render(CaptureFlow, { onsaved: () => {}, photo: new File(['front'], 'front.jpg') })
   await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(1))
@@ -332,7 +333,7 @@ it('Reads the front and back labels in one request once the back is taken', asyn
   await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
   expect(vi.mocked(extractFromLabel).mock.calls[1][2]).toEqual(['front', 'back'])
   expect(name()).toBeNull()
-  answers[1]({ ok: true, data: label })
+  answers[1]({ ok: true, data: { ...label, texts: ['CHABLIS\nDauvissat', ''] } })
   await waitFor(() => expect(name().value).toBe('Chablis'))
 
   await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -340,6 +341,24 @@ it('Reads the front and back labels in one request once the back is taken', asyn
   const [wine, photos] = vi.mocked(db.putWine).mock.calls[0]
   expect(wine.photoIds).toEqual(photos!.map((p) => p.id))
   expect(await Promise.all(photos!.map((p) => p.blob.text()))).toEqual(['front', 'back'])
+  expect(photos!.map((p) => p.text)).toEqual(['CHABLIS\nDauvissat', ''])
+})
+
+it('Sends the text already read with a new read, and keeps it', async () => {
+  const answers = await readingFront()
+  answers[0]({ ok: true, data: { ...label, texts: ['FRONT'] } })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  const add = screen.getByText('Add picture').querySelector<HTMLInputElement>('input[type=file]')!
+  await fireEvent.change(add, { target: { files: [new File(['back'], 'back.jpg')] } })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Read the label' }))
+
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(extractFromLabel).mock.calls[1][4]).toEqual(['FRONT', ''])
+  answers[1]({ ok: true, data: { ...label, texts: ['other', 'BACK'] } })
+  await waitFor(() => expect(document.querySelector('.read-label')).toBeNull())
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(db.putWine).toHaveBeenCalled())
+  expect(vi.mocked(db.putWine).mock.calls[0][1]!.map((p) => p.text)).toEqual(['FRONT', 'BACK'])
 })
 
 it('Reads the front alone when no back label is taken', async () => {
@@ -474,4 +493,20 @@ it('Adding the tasting to a duplicate appends the label photos to it', async () 
   expect(wine.photoIds).toEqual(['old', added![0].id])
   expect(movements).toEqual([])
   expect(vi.mocked(db.putTasting).mock.calls[0][0].wineId).toBe('w1')
+})
+
+it('Sends the text read on the labels with the grape and window lookups', async () => {
+  const { answer } = await formWithPhoto()
+  await fireEvent.click(screen.getByRole('button', { name: 'Read the label' }))
+  answer({ ok: true, data: { ...label, texts: ['Chablis 1er Cru\nVaillons'] } })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  vi.mocked(lookupGrapes).mockResolvedValue({ ok: false, kind: 'offline' })
+  vi.mocked(lookupAging).mockResolvedValue({ ok: false, kind: 'offline' })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Look up grapes online' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Look up online' }))
+
+  await waitFor(() => expect(lookupAging).toHaveBeenCalledOnce())
+  expect(vi.mocked(lookupGrapes).mock.calls[0][3]).toEqual(['Chablis 1er Cru\nVaillons'])
+  expect(vi.mocked(lookupAging).mock.calls[0][3]).toEqual(['Chablis 1er Cru\nVaillons'])
 })

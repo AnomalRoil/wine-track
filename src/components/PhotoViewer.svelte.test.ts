@@ -217,3 +217,37 @@ it('opens no viewer by itself after the last photo was removed from it', async (
   await rerender({ ids: ['b'] })
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+it('shows the text read on the photo, and saves an edit as typed', async () => {
+  const ontext = vi.fn(async () => true)
+  const load = async (id: string): Promise<Photo> => ({ ...photo(id), ...(id === 'a' ? { text: 'MUSAR\nBekaa' } : {}) })
+  render(PhotoViewer, { ids: ['a', 'b'], load, onclose: () => {}, ontext })
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(text.value).toBe('MUSAR\nBekaa'))
+
+  await fireEvent.input(text, { target: { value: 'MUSAR\nBekaa Valley ' } })
+  await fireEvent.keyDown(text, { key: 'ArrowRight' })
+  expect(screen.getByText('1 of 2')).toBeTruthy()
+  await fireEvent.change(text)
+  expect(ontext).toHaveBeenCalledWith('a', 'MUSAR\nBekaa Valley ')
+
+  await fireEvent.click(button('Next photo'))
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>('Text on the label').placeholder).toBe('Not read yet.'))
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Text on the label').value).toBe('')
+  expect(ontext).toHaveBeenCalledTimes(1)
+})
+
+it('tells when an edited text could not be saved', async () => {
+  render(PhotoViewer, { ids: ['a'], load: async (id: string) => ({ ...photo(id), text: '' }), onclose: () => {}, ontext: async () => false })
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(text.placeholder).toBe('No text found on this photo.'))
+  await fireEvent.input(text, { target: { value: 'typed' } })
+  await fireEvent.change(text)
+  expect(await screen.findByText('The text could not be saved. Try again.')).toBeTruthy()
+})
+
+it('shows no text without a way to save it', async () => {
+  render(PhotoViewer, { ids: ['a'], load: async (id: string) => ({ ...photo(id), text: 'MUSAR' }), onclose: () => {} })
+  await vi.waitFor(() => expect(image()).not.toBeNull())
+  expect(screen.queryByLabelText('Text on the label')).toBeNull()
+})

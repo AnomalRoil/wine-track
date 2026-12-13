@@ -1,6 +1,6 @@
 <!--
 @component Full-screen photo viewer: pinch or double-tap to zoom, drag to pan, swipe or arrows
-between photos, and, when the caller allows them, make cover, crop and remove.
+between photos, and, when the caller allows them, make cover, crop, remove and edit the text read on the photo.
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
@@ -19,6 +19,7 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     onremove,
     oncover,
     oncrop,
+    ontext,
   }: {
     ids: string[]
     start?: number
@@ -28,6 +29,8 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     oncover?: (id: string) => void
     /** Saves `photo`, the recropped `id`; the viewer shows it once `ids` holds it, and keeps the crop open on false. */
     oncrop?: (id: string, photo: Photo) => unknown
+    /** Saves the text edited for photo `id`; shows the text panel, and an error when it gives false. */
+    ontext?: (id: string, text: string) => Promise<boolean> | boolean
   } = $props()
 
   const titleId = `viewer-${crypto.randomUUID()}`
@@ -46,6 +49,10 @@ between photos, and, when the caller allows them, make cover, crop and remove.
   let fitted = { width: 0, height: 0 }
   let innerWidth = $state(0)
   let innerHeight = $state(0)
+  /** The text panel is open; stays so from one photo to the next. */
+  let textOpen = $state(false)
+  let text = $state('')
+  let textFailed = $state(false)
 
   // A turned phone resizes the stage: a pan made for the old size could leave the image off screen.
   $effect(() => {
@@ -77,11 +84,15 @@ between photos, and, when the caller allows them, make cover, crop and remove.
       cropping = null
       photo = null
       url = null
+      text = ''
+      textFailed = false
     })
-    load(id)
+    // Untracked: a form changing its unsaved photos, e.g. their text, must not reload the one shown.
+    untrack(() => load(id))
       .then((p) => {
         if (cancelled || !p) return
         photo = p
+        text = p.text ?? ''
         created = URL.createObjectURL(p.blob)
         url = created
       })
@@ -170,8 +181,19 @@ between photos, and, when the caller allows them, make cover, crop and remove.
     }
   }
 
+  // Escape closes the viewer without blurring the text first.
+  $effect(() => () => void saveText())
+
+  async function saveText() {
+    const shown = photo
+    if (!ontext || !shown || text === (shown.text ?? '')) return
+    const typed = text
+    textFailed = !(await ontext(shown.id, typed))
+    if (!textFailed && photo === shown) photo = { ...shown, text: typed }
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (cropping) return
+    if (cropping || (e.target instanceof HTMLElement && e.target.closest('textarea'))) return
     if (e.key === 'ArrowLeft') go(-1)
     else if (e.key === 'ArrowRight') go(1)
   }
@@ -247,6 +269,19 @@ between photos, and, when the caller allows them, make cover, crop and remove.
         <button type="button" class="icon" aria-label={t('photos.next')} disabled={index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
       {/if}
     </div>
+    {#if ontext && photo}
+      <details class="text" bind:open={textOpen}>
+        <summary>{t('photos.text')}</summary>
+        <textarea
+          bind:value={text}
+          aria-label={t('photos.text')}
+          rows="5"
+          placeholder={photo.text === undefined ? t('photos.textUnread') : t('photos.textNone')}
+          onchange={saveText}
+        ></textarea>
+        {#if textFailed}<p class="failed" role="alert">{t('photos.textFailed')}</p>{/if}
+      </details>
+    {/if}
   {/if}
   <button type="button" class="icon close" aria-label={t('rack.close')} onclick={onclose}><Icon name="close" /></button>
 </ModalDialog>
@@ -328,6 +363,37 @@ between photos, and, when the caller allows them, make cover, crop and remove.
       white-space: normal;
       text-align: center;
     }
+  }
+
+  .text {
+    padding: 0 1rem 0.75rem;
+  }
+
+  .text summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .text textarea {
+    width: 100%;
+    max-height: 30vh;
+    background: #1c1c1c;
+    color: #fff;
+    border-color: #555;
+    font: inherit;
+    white-space: pre-wrap;
+  }
+
+  .text textarea::placeholder {
+    color: #aaa;
+  }
+
+  .failed {
+    margin: 0.25rem 0 0;
+    color: #ffb4ab;
   }
 
   .actions button.icon,
