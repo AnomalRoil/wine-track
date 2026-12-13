@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getPhoto } from './db'
 import { processPhoto } from './photo'
-import { PhotoDraft } from './photoDraft.svelte'
+import { PhotoDraft, photoTexts } from './photoDraft.svelte'
+
+vi.mock('./db', () => ({ getPhoto: vi.fn() }))
+
+const resize = async (file: File) => new Blob([await file.text()], { type: 'image/jpeg' })
 
 vi.mock('./photo', () => ({
-  processPhoto: vi.fn(async (file: File) => new Blob([await file.text()], { type: 'image/jpeg' })),
+  processPhoto: vi.fn(),
   makeThumb: vi.fn(async () => new Blob(['thumb'])),
 }))
 
@@ -16,7 +21,10 @@ function heldResizes() {
   return held
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(processPhoto).mockImplementation(resize)
+})
 
 async function texts(draft: PhotoDraft): Promise<string[]> {
   return Promise.all(draft.added().map((p) => p.blob.text()))
@@ -104,5 +112,29 @@ describe('PhotoDraft', () => {
 
     expect(draft.ids).toEqual([])
     expect(draft.processing).toBe(0)
+  })
+
+  it('fills the text of photos not stored yet, keeping text they have', async () => {
+    const draft = new PhotoDraft(['stored'])
+    await draft.add(file('front'))
+    await draft.add(file('back'))
+    const [front, back] = draft.ids.slice(1)
+    draft.setText(back, 'typed')
+    draft.fillTexts({ [front]: 'MUSAR', [back]: 'read', stored: 'ignored', gone: 'ignored' })
+
+    expect(draft.pending[front].text).toBe('MUSAR')
+    expect(draft.pending[back].text).toBe('typed')
+    expect(draft.setText('stored', 'x')).toBe(false)
+  })
+
+  it('reads texts from the form, else from the stored photos, in display order', async () => {
+    vi.mocked(getPhoto).mockImplementation(async (id) => (id === 'stored' ? { id, blob: new Blob(), text: 'Bekaa' } : id === 'broken' ? Promise.reject(new Error('db')) : undefined))
+    const draft = new PhotoDraft(['stored', 'broken', 'missing'])
+    await draft.add(file('front'))
+    draft.setText(draft.ids[3], 'MUSAR')
+    draft.cover(draft.ids[3])
+
+    expect(await draft.texts()).toEqual(['MUSAR', 'Bekaa'])
+    expect(await photoTexts([])).toEqual([])
   })
 })

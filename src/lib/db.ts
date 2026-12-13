@@ -278,9 +278,9 @@ export function deleteTasting(tasting: Tasting): Promise<void> {
   })
 }
 
-export function putPhoto(photo: Photo): Promise<void> {
+export function putPhotos(photos: Photo[]): Promise<void> {
   return write('photos', (tx) => {
-    tx.objectStore('photos').put(photo)
+    for (const p of photos) tx.objectStore('photos').put(p)
   })
 }
 

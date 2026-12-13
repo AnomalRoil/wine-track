@@ -24,6 +24,8 @@ import {
   removeRack,
   removeTasting,
   removeWine,
+  savePhotoTexts,
+  saveThumb,
   replaceTastingPhoto,
   restore,
   patchWine,
@@ -44,10 +46,12 @@ vi.mock('./db', () => ({
   deleteRack: vi.fn(),
   deleteTasting: vi.fn(),
   deleteWine: vi.fn(),
+  getPhoto: vi.fn(),
   loadAll: vi.fn(),
   putCellars: vi.fn(),
   putImport: vi.fn(),
   putMovements: vi.fn(),
+  putPhotos: vi.fn(),
   putRacks: vi.fn(),
   putTasting: vi.fn(),
   putWine: vi.fn(),
@@ -78,7 +82,7 @@ const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, d
 
 beforeEach(() => {
   pending = []
-  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.putWineTasting, db.replaceAll, db.updatePlacements])
+  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putPhotos, db.putRacks, db.putTasting, db.putWine, db.putWineTasting, db.replaceAll, db.updatePlacements])
     vi.mocked(write).mockReset().mockImplementation(deferred)
   vi.mocked(db.loadAll).mockReset()
   Object.assign(store, {
@@ -903,5 +907,50 @@ describe('tasted-only wines', () => {
     expect(vi.mocked(db.deleteWine).mock.calls[0][0].id).toBe('w1')
     expect(store.wines).toEqual([])
     expect(store.tastings).toEqual([])
+  })
+})
+
+describe('photo text', () => {
+  const blob = new Blob(['jpeg'])
+  const stored = (id: string, text?: string) => ({ id, blob, ...(text === undefined ? {} : { text }) })
+
+  beforeEach(() => {
+    store.wines = [makeWine({ id: 'w1', photoIds: ['a', 'b', 'c'] })]
+    vi.mocked(db.getPhoto).mockReset().mockImplementation(async (id) => ({ a: stored('a'), b: stored('b', 'typed'), c: stored('c', '') })[id])
+  })
+
+  it('saves texts on the stored photos, replacing what they had', async () => {
+    const saved = savePhotoTexts({ a: 'MUSAR', b: 'Bekaa', gone: 'x' })
+    await release(saved)
+
+    expect(await saved).toBe(true)
+    expect(db.putPhotos).toHaveBeenCalledWith([stored('a', 'MUSAR'), stored('b', 'Bekaa')])
+  })
+
+  it('fills only the photos not read yet', async () => {
+    const saved = savePhotoTexts({ a: 'MUSAR', b: 'read', c: 'read' }, { fill: true })
+    await release(saved)
+
+    expect(db.putPhotos).toHaveBeenCalledWith([stored('a', 'MUSAR')])
+  })
+
+  it('writes nothing after a restore', async () => {
+    const since = storeGeneration() - 1
+    expect(await savePhotoTexts({ a: 'MUSAR' }, { since })).toBe(false)
+    expect(db.putPhotos).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed write', async () => {
+    vi.mocked(db.putPhotos).mockRejectedValueOnce(new Error('quota'))
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    expect(await savePhotoTexts({ a: 'MUSAR' })).toBe(false)
+  })
+
+  it('keeps the text when a thumbnail is saved', async () => {
+    const thumb = new Blob(['thumb'])
+    const saved = saveThumb({ id: 'b', blob, thumb }, storeGeneration())
+    await release(saved)
+
+    expect(db.putPhotos).toHaveBeenCalledWith([{ ...stored('b', 'typed'), thumb }])
   })
 })

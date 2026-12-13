@@ -271,7 +271,32 @@ export function addToWine(id: string, photos: Photo[], lwin: string | null, move
 /** Stores a thumbnail made for a photo read at `since`, unless a restore or deletion dropped the photo. */
 export function saveThumb(photo: Photo, since: number): Promise<void> {
   return writes(async () => {
-    if (since === generation && store.wines.some((w) => w.photoIds.includes(photo.id))) await db.putPhoto(photo)
+    if (since !== generation || !store.wines.some((w) => w.photoIds.includes(photo.id))) return
+    // Read again, so a text saved since `photo` was read is kept.
+    const current = await db.getPhoto(photo.id)
+    if (current) await db.putPhotos([{ ...current, thumb: photo.thumb }])
+  })
+}
+
+/**
+ * Sets the text of stored wine photos, by photo id, on the photos as the previous writes left
+ * them. With `fill`, a photo that already has a text keeps it, so a transcription never replaces
+ * one typed meanwhile. Photos no wine shows are skipped. False when a restore ran since `since`
+ * or the write failed.
+ */
+export function savePhotoTexts(texts: Record<string, string>, { since = generation, fill = false } = {}): Promise<boolean> {
+  return writes(async () => {
+    if (since !== generation) return false
+    const shown = new Set(store.wines.flatMap((w) => w.photoIds))
+    try {
+      const photos = await Promise.all(Object.keys(texts).filter((id) => shown.has(id)).map((id) => db.getPhoto(id)))
+      const changed = photos.flatMap((p) => (p && !(fill && p.text !== undefined) ? [{ ...p, text: texts[p.id] }] : []))
+      if (changed.length > 0) await db.putPhotos(changed)
+    } catch (e) {
+      console.error('Saving the photo text failed', e)
+      return false
+    }
+    return true
   })
 }
 
