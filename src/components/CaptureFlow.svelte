@@ -18,6 +18,7 @@
   import { applyLwin, confidentMatch, displayName, duplicateOf, lwinFields, type LwinWine } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
   import { addTastedWine, addToWine, addWine, saveTasting, sortedCellars, store, storeGeneration } from '../lib/store.svelte'
+  import { transcribeWine } from '../lib/transcribe'
   import { emptySheet, tastingSave } from '../lib/tasting'
   import type { Aging, Photo, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
@@ -298,6 +299,7 @@
     } finally {
       saving = false
     }
+    if (wine) void transcribeWine(wine.id)
     if (current !== session) return
     stale = !wine
     if (!wine) {
@@ -358,6 +360,8 @@
     const saved = tasted
       ? await addTastedWine(wine, tasted.tasting, [...taken, ...tasted.added], since)
       : await addWine(wine, taken, additions, since)
+    // Photos saved without a label read, e.g. skipped, are read in the background.
+    if (saved) void transcribeWine(id)
     // Left while writing: the wine is kept, the caller no longer expects it.
     if (current !== session) return
     stale = !saved

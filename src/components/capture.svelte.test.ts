@@ -7,10 +7,12 @@ import { labelBase64, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
 import { makeWine } from '../lib/testing'
+import { transcribeWine } from '../lib/transcribe'
 import type { Wine } from '../lib/types'
 import CaptureFlow from './CaptureFlow.svelte'
 
 vi.mock('../lib/db')
+vi.mock('../lib/transcribe')
 vi.mock('../lib/lwinData.svelte', async (original) => ({
   ...(await original<typeof import('../lib/lwinData.svelte')>()),
   initLwin: vi.fn(async () => {}),
@@ -223,6 +225,8 @@ it('Saving waits for the label read', async () => {
   await waitFor(() => expect(save.disabled).toBe(false))
   await fireEvent.click(save)
   await waitFor(() => expect(onsaved).toHaveBeenCalledWith(expect.objectContaining({ name: 'Chablis' })))
+  // Its photos are read in the background if the label read left any unread.
+  expect(transcribeWine).toHaveBeenCalledExactlyOnceWith(onsaved.mock.calls[0][0].id)
 })
 
 it('Reading the label offers no match once an LWIN wine is linked', async () => {
@@ -299,6 +303,7 @@ it('The label read waits for adding to the duplicate', async () => {
   written()
   await waitFor(() => expect(onsaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'w1', photoIds: [expect.any(String)] })))
   expect(store.movements).toHaveLength(1)
+  expect(transcribeWine).toHaveBeenCalledExactlyOnceWith('w1')
 })
 
 /** Starts a capture with a key on `front`, its label read held until the test answers it. */
