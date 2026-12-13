@@ -11,6 +11,7 @@
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
+  import { photoJpeg, shareFile } from '../lib/share'
   import { averageBuyPrice, bottlesOf, tastedOnly } from '../lib/stock'
   import {
     addToWine,
@@ -24,6 +25,7 @@
     tastingsFor,
   } from '../lib/store.svelte'
   import type { Photo, Placement, Wine } from '../lib/types'
+  import { pdfName, sheetPdf, wineSheet } from '../lib/winePdf'
   import AgingPanel from './AgingPanel.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
@@ -55,6 +57,7 @@
   let addingPhoto = $state(false)
   let addPhotoFailed = $state(false)
   let aging = $state<AgingPanel>()
+  let sharing = $state(false)
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
@@ -141,6 +144,18 @@
     }
   }
 
+  async function share(w: Wine) {
+    sharing = true
+    try {
+      const pdf = sheetPdf(wineSheet(w, tastings, settings.tempUnit, new Date()), await photoJpeg(w.photoIds[0]))
+      await shareFile(new File([pdf], pdfName(w), { type: 'application/pdf' }))
+    } catch {
+      alert(t('share.failed'))
+    } finally {
+      sharing = false
+    }
+  }
+
   async function del() {
     if (!wine) return
     if (!confirm(t('detail.deleteConfirm', { n: tastings.length }))) return
@@ -176,6 +191,9 @@
   <header class="bar">
     <button type="button" class="icon" aria-label={t('nav.back')} onclick={onclose}><Icon name="back" /></button>
     <span class="grow"></span>
+    <button type="button" class="icon" aria-label={t('share.button')} disabled={sharing} onclick={() => share(wine)}>
+      <Icon name="share" />
+    </button>
     <button
       type="button"
       class="icon"

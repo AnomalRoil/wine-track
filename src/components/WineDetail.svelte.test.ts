@@ -749,3 +749,18 @@ it('crops a photo of a stored tasting from its summary', async () => {
   await vi.waitFor(() => expect(store.tastings[0].sheet?.photoIds).toEqual(['p1', 'c1']))
   expect(vi.mocked(db.putTasting).mock.calls[0].slice(1)).toEqual([[cropped], ['p2']])
 })
+
+it('shares the wine as a PDF named after it', async () => {
+  const share = vi.fn(async (_: { files: File[] }) => {})
+  vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share })
+  store.tastings = [makeTasting({ notes: 'Ripe plums' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button('Share as PDF'))
+  await vi.waitFor(() => expect(share).toHaveBeenCalledOnce())
+  const [file] = share.mock.calls[0][0].files
+  expect(file).toMatchObject({ name: 'producer-wine-2020.pdf', type: 'application/pdf' })
+  const text = await file.text()
+  expect(text.startsWith('%PDF-1.4')).toBe(true)
+  expect(text).toContain('(Ripe plums) Tj')
+  expect(button('Share as PDF').disabled).toBe(false)
+})
