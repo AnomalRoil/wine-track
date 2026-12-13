@@ -7,7 +7,7 @@
   import { cleanAging, NO_AGING } from '../lib/aging'
   import { untrack } from 'svelte'
   import { wineKey } from '../lib/csvImport'
-  import { changedFields } from '../lib/draft'
+  import { inputStarted } from '../lib/captureInput'
   import { emptyDraft, extractFromLabel, mergeExtraction, type FailureKind, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
   import { labelBase64 } from '../lib/photo'
@@ -113,10 +113,7 @@
   const started = $derived(
     step === 'extracting' ||
       photos.ids.length > 0 ||
-      Object.keys(changedFields(draft, emptyDraft())).length > 0 ||
-      unitPrice !== null ||
-      place.trim() !== '' ||
-      notes.trim() !== '',
+      inputStarted({ draft, aging, quantity, unitPrice, place, tastingDate, rating, notes, sheet, sheetPhotos }, today()),
   )
   // Back leaves the photo or form step as Cancel does, asking first when that loses a draft.
   useOverlay(

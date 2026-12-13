@@ -45,3 +45,17 @@ it('closes a capture into a cellar on Back without asking when nothing was enter
   expect(confirm).not.toHaveBeenCalled()
   confirm.mockRestore()
 })
+
+it('asks before Back drops tasting input alone', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  render(CaptureFlow, { onsaved: vi.fn() })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  await fireEvent.input(screen.getByLabelText('Place'), { target: { value: 'Chez Anna' } })
+  await overlayShown()
+
+  history.back()
+  await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce())
+  expect(screen.getByLabelText<HTMLInputElement>('Place').value).toBe('Chez Anna')
+  confirm.mockRestore()
+})
