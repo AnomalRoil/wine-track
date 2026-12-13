@@ -1,9 +1,12 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
   import { t } from '../lib/i18n.svelte'
+  import { openOverlay } from '../lib/navigation'
   import Icon from './Icon.svelte'
 
   let { title, onclose, children }: { title: string; onclose: () => void; children: Snippet } = $props()
+
+  onMount(() => openOverlay(() => onclose()))
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && onclose()} />

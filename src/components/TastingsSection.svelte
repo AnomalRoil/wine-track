@@ -1,6 +1,7 @@
 <!-- @component Wine tastings list with mutually exclusive add/edit tasting forms. -->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { removeTasting, replaceTastingPhoto, store } from '../lib/store.svelte'
   import type { Photo, Tasting, WineColor } from '../lib/types'
   import Icon from './Icon.svelte'
@@ -20,6 +21,18 @@
 
   let addingTasting = $state(false)
   let editingTastingId = $state<string | null>(null)
+  useOverlay(
+    () => addingTasting || editingTastingId !== null,
+    () => {
+      addingTasting = false
+      editingTastingId = null
+    },
+  )
+
+  // A restore can drop the tasting being edited, and its form with it.
+  $effect(() => {
+    if (editingTastingId !== null && !tastings.some((tasting) => tasting.id === editingTastingId)) editingTastingId = null
+  })
 
   function openAdd() {
     editingTastingId = null

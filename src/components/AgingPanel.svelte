@@ -4,6 +4,7 @@
   import { thisYear } from '../lib/due'
   import { photoTexts } from '../lib/photoDraft.svelte'
   import { t } from '../lib/i18n.svelte'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { patchWine, store, storeGeneration, type Patched } from '../lib/store.svelte'
   import type { Aging, Wine } from '../lib/types'
   import AgingFields from './AgingFields.svelte'
@@ -19,6 +20,10 @@
   const until = $derived(lastYear(wine))
 
   let editing = $state(false)
+  useOverlay(
+    () => editing,
+    () => (editing = false),
+  )
   let draft = $state<Aging>({ ...NO_AGING })
   let saving = $state(false)
   let problem = $state<'stale' | 'failed' | null>(null)

@@ -574,10 +574,11 @@ it('closes only the review on Back, keeping the unsaved form', async () => {
 it('leaves no history entry once the review is applied', async () => {
   await lookUp()
   const dialog = await review()
-  expect(history.state?.dialog).toBe(true)
+  const opened = history.state
   await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
-  await vi.waitFor(() => expect(history.state?.dialog).toBeFalsy())
+  // Back to the edit view's entry.
+  await vi.waitFor(() => expect(history.state).toMatchObject({ depth: opened.depth - 1, overlay: expect.not.stringMatching(opened.overlay) }))
   expect(screen.getByLabelText<HTMLInputElement>('Region').value).toBe('Beaujolais')
 })
 

@@ -11,6 +11,7 @@
   import { makeCover, MAX_PHOTOS, replacePhoto } from '../lib/photos'
   import { transcribeWine } from '../lib/transcribe'
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
   import { shareFile } from '../lib/share'
@@ -53,6 +54,10 @@
   const tastings = $derived(tastingsFor(wineId))
 
   let editing = $state(false)
+  useOverlay(
+    () => editing,
+    () => (editing = false),
+  )
   let menu = $state(false)
   /** The summary row or tile whose editor is open. */
   let open = $state<'value' | 'drinkBy' | 'tasteAgain' | 'history' | null>(null)

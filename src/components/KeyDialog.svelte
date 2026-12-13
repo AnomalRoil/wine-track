@@ -43,7 +43,6 @@
   bind:this={dialog}
   labelledBy="{id}-title"
   closeOnScrim
-  popOnClose
   dialogClass="padded"
   {onclose}
   focusOnOpen={() => field}

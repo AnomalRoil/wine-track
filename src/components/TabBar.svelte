@@ -2,8 +2,7 @@
   import { t } from '../lib/i18n.svelte'
   import Icon, { type IconName } from './Icon.svelte'
 
-  /** `add` has no item in the bar: the floating action button opens it. */
-  export type Tab = 'wines' | 'add' | 'cellar' | 'overview' | 'more'
+  export type Tab = 'wines' | 'cellar' | 'overview' | 'more'
 
   let { tab, onselect }: { tab: Tab; onselect: (tab: Tab) => void } = $props()
 

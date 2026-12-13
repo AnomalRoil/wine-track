@@ -7,7 +7,8 @@
   import TabBar, { type Tab } from './components/TabBar.svelte'
   import WineDetail from './components/WineDetail.svelte'
   import WineList from './components/WineList.svelte'
-  import { pushEntry, startEntry } from './lib/navigation'
+  import { go, leaveView, pushEntry, startEntry } from './lib/navigation'
+  import { useOverlay } from './lib/overlay.svelte'
   import { MORE_SCREENS, type Screen } from './lib/screens'
   import { t } from './lib/i18n.svelte'
   import { initStore, store } from './lib/store.svelte'
@@ -17,6 +18,12 @@
   let tab = $state<Tab>('wines')
   let screen = $state<Screen | null>(null)
   let selectedWineId = $state<string | null>(null)
+  /** The capture flow is open over the current tab. */
+  let capturing = $state(false)
+  useOverlay(
+    () => capturing,
+    () => (capturing = false),
+  )
   /** Wine whose slots the Cellar tab highlights. */
   let locatedWineId = $state<string | null>(null)
 
@@ -51,7 +58,7 @@
   }
 
   function closeWine() {
-    if (history.state?.wine) history.back()
+    if (history.state?.wine) leaveView()
     else selectedWineId = null
   }
 
@@ -83,13 +90,14 @@
     const depth = (history.state as ViewState | null)?.depth ?? 0
     if (depth > 0) {
       unwindingTo = next
-      history.go(-depth)
+      go(-depth)
     } else {
       history.replaceState({ tab: next, wine: null, screen: null, depth: 0 } satisfies ViewState, '')
     }
     selectedWineId = null
     screen = null
     locatedWineId = null
+    capturing = false
     tab = next
     window.scrollTo(0, 0)
   }
@@ -103,10 +111,18 @@
   const detail = $derived(selectedWineId !== null && store.wines.some((w) => w.id === selectedWineId))
   /** The Cellar tab has a sheet or form open, which the add button would cover. */
   let cellarOverlay = $state(false)
-  const fab = $derived(store.loaded && !detail && (tab === 'wines' || (tab === 'cellar' && !cellarOverlay)))
+  const fab = $derived(store.loaded && !capturing && !detail && (tab === 'wines' || (tab === 'cellar' && !cellarOverlay)))
 
+  function openCapture() {
+    capturing = true
+    window.scrollTo(0, 0)
+  }
+
+  // The capture's entries stay behind the wine's, and Back skips them.
   function onWineSaved(wine: Wine) {
-    selectTab('wines')
+    capturing = false
+    screen = null
+    tab = 'wines'
     openWine(wine)
   }
 </script>
@@ -120,12 +136,12 @@
 <main class:with-fab={fab}>
   {#if !store.loaded}
     <p class="muted">{store.blocked ? t('app.blocked') : '…'}</p>
+  {:else if capturing}
+    <CaptureFlow onsaved={onWineSaved} />
   {:else if detail && selectedWineId}
     <WineDetail wineId={selectedWineId} onclose={closeWine} onlocate={locate} />
   {:else if tab === 'wines'}
     <WineList onopen={openWine} />
-  {:else if tab === 'add'}
-    <CaptureFlow onsaved={onWineSaved} />
   {:else if tab === 'cellar'}
     <CellarView onopen={openWine} focus={locatedWineId} onoverlay={(open) => (cellarOverlay = open)} />
   {:else if tab === 'overview'}
@@ -138,7 +154,7 @@
 </main>
 
 {#if fab}
-  <button class="fab" onclick={() => selectTab('add')}><Icon name="camera" />{t('nav.addBottle')}</button>
+  <button class="fab" onclick={openCapture}><Icon name="camera" />{t('nav.addBottle')}</button>
 {/if}
 <TabBar {tab} onselect={selectTab} />
 
