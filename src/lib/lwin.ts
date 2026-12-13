@@ -299,15 +299,15 @@ function withPlace(draft: WineDraft, region: string, appellation: string): WineD
   }
 }
 
-/** Draft fields applyLwin(draft, wine) takes from `wine`, which a label read then keeps. */
-export function lwinFields(wine: LwinWine): (keyof WineDraft)[] {
+/** Draft fields applyLwin(draft, wine, replaced) takes from `wine`, which a label read then keeps. */
+export function lwinFields(wine: LwinWine, replaced: LwinWine | null = null): (keyof WineDraft)[] {
   const given: [keyof WineDraft, unknown][] = [
     ['name', wine.label],
     ['producer', wine.producer],
     ['region', wine.region],
     ['appellation', appellationOf(wine)],
-    ['site', wine.site],
-    ['designation', wine.designation],
+    ['site', wine.site || replaced?.site],
+    ['designation', wine.designation || replaced?.designation],
     ['country', wine.country],
     ['color', lwinColor(wine) !== 'other'],
   ]
@@ -317,16 +317,19 @@ export function lwinFields(wine: LwinWine): (keyof WineDraft)[] {
 /**
  * The draft named after `wine`: its producer, label, place and code. The colour
  * changes only when the draft's does not fit the wine (a sweet white stays sweet).
+ * A site or designation that `replaced`, the wine picked before, gave is cleared
+ * when `wine` has none.
  */
-export function applyLwin(draft: WineDraft, wine: LwinWine): WineDraft {
+export function applyLwin(draft: WineDraft, wine: LwinWine, replaced: LwinWine | null = null): WineDraft {
   const color = lwinColor(wine)
   const keep = color === 'other' || (draft.color !== 'other' && sameColor(draft.color, color))
+  const taken = (field: 'site' | 'designation') => wine[field] || (replaced?.[field] && draft[field] === replaced[field] ? '' : draft[field])
   return {
     ...withPlace(draft, wine.region || draft.region, appellationOf(wine) || draft.appellation),
     name: wine.label || draft.name,
     producer: wine.producer || draft.producer,
-    site: wine.site || draft.site,
-    designation: wine.designation || draft.designation,
+    site: taken('site'),
+    designation: taken('designation'),
     country: wine.country || draft.country,
     color: keep ? draft.color : color,
     lwin: wine.lwin,

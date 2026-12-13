@@ -235,6 +235,16 @@ describe('applyLwin', () => {
     expect(applyLwin(draft, byCode('1100002'))).toMatchObject({ site: 'Les Perrières', designation: 'AOC' })
   })
 
+  it('clears the site and designation the replaced wine gave', () => {
+    const picked = applyLwin(emptyDraft(), byCode('1181812'))
+    expect(applyLwin(picked, byCode('1100002'), byCode('1181812'))).toMatchObject({ site: '', designation: '' })
+  })
+
+  it('keeps a site typed over the replaced wine', () => {
+    const picked = { ...applyLwin(emptyDraft(), byCode('1181812')), site: 'Vaulorent' }
+    expect(applyLwin(picked, byCode('1100002'), byCode('1181812')).site).toBe('Vaulorent')
+  })
+
   it('fills name, producer and place', () => {
     expect(applyLwin(emptyDraft(), byCode('1181812'))).toMatchObject({
       name: 'Chablis Premier Cru, Fourchaume',
@@ -252,6 +262,10 @@ describe('applyLwin', () => {
 describe('lwinFields', () => {
   it('names the fields the wine gives', () => {
     expect(lwinFields(byCode('1181812'))).toEqual(['name', 'producer', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'lwin'])
+  })
+
+  it('names the site and designation the replaced wine gave', () => {
+    expect(lwinFields(byCode('1100002'), byCode('1181812'))).toEqual(expect.arrayContaining(['site', 'designation']))
   })
 
   it('leaves out the fields the wine leaves empty', () => {

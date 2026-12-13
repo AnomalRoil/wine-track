@@ -7,7 +7,7 @@
   import { t } from '../lib/i18n.svelte'
   import { failureText, sizeLabel } from '../lib/labels'
   import { applyLwin, displayName, lwinFields, type LwinWine, type Scored } from '../lib/lwin'
-  import { initLwin, searchLwin } from '../lib/lwinData.svelte'
+  import { findLwin, initLwin, lwinDesignations, searchLwin } from '../lib/lwinData.svelte'
   import { placeLine } from '../lib/place'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -78,11 +78,12 @@
     if (current === searches) suggestions = found
   }
 
-  function pick(wine: LwinWine) {
+  async function pick(wine: LwinWine) {
     searches++
     suggestions = []
-    draft = applyLwin($state.snapshot(draft), wine)
-    touch(...lwinFields(wine))
+    const [replaced] = draft.lwin ? await findLwin([draft.lwin]) : [null]
+    draft = applyLwin($state.snapshot(draft), wine, replaced)
+    touch(...lwinFields(wine, replaced))
   }
 
   function place(wine: LwinWine): string {
