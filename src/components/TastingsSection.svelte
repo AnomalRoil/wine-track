@@ -29,6 +29,11 @@
     },
   )
 
+  // A restore can drop the tasting being edited, and its form with it.
+  $effect(() => {
+    if (editingTastingId !== null && !tastings.some((tasting) => tasting.id === editingTastingId)) editingTastingId = null
+  })
+
   function openAdd() {
     editingTastingId = null
     addingTasting = true
