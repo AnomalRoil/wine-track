@@ -128,7 +128,7 @@
   $effect(() => {
     if (!copying) return
     const onkey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') stopCopy()
+      if (e.key === 'Escape' && !editing && !typing(e.target)) stopCopy()
     }
     window.addEventListener('keydown', onkey)
     return () => window.removeEventListener('keydown', onkey)
@@ -190,6 +190,10 @@
     landed = slotId(slot)
     await tick()
     document.querySelector(`[data-slot="${landed}"]`)?.scrollIntoView({ block: 'center' })
+  }
+
+  function typing(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
   }
 
   function onslot(slot: Slot) {

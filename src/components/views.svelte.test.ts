@@ -244,6 +244,18 @@ describe('CellarView copy', () => {
     expect(db.putMovements).not.toHaveBeenCalled()
   })
 
+  it('keeps copying on Escape in a text field or the rack form', async () => {
+    const { slot } = setup()
+    await startCopy(slot)
+    await fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' })
+    expect(screen.getByText(/Tap empty slots/)).toBeTruthy()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Add a rack' }))
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText(/Tap empty slots/)).toBeTruthy()
+  })
+
   it('adds the picked bottles to the stock in one write', async () => {
     const { slot } = setup()
     await startCopy(slot)
