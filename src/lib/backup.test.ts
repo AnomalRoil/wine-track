@@ -297,6 +297,14 @@ describe('backup', () => {
     expect(parsed?.photos).toEqual([photo])
   })
 
+  it('imports a version 5 backup with neither sites, designations nor photo texts', () => {
+    const { site: _site, designation: _designation, ...older } = wine
+    const data = { tastings: [], cellars: [{ id: 'main', name: '', position: 0, storage: {} }], movements: [], racks: [], placements: [] }
+    const parsed = parseBackup(JSON.stringify({ app: 'wine-track', version: 5, exportedAt: '', wines: [older], ...data, photos: [photo] }))
+    expect(parsed?.wines).toEqual([{ ...wine, site: '', designation: '' }])
+    expect(parsed?.photos).toEqual([photo])
+  })
+
   // A minimum-size rectangle dragged against the top edge left y at -1.4e-17 before fitCrop.
   it('exports and imports a crop stored off by a rounding error', async () => {
     const crop = { x: 0, y: -1.3877787807814457e-17, width: 1, height: 0.05, rotation: 0 as const }
