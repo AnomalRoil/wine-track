@@ -190,6 +190,25 @@ it('shows the appellation before the region and saves an edited one', async () =
   expect(store.wines[0].region).toBe('Bordeaux')
 })
 
+it('shows the site below the place and the designation as a chip, and saves an edited site', async () => {
+  store.wines = [makeWine({ vintage: 2019, appellation: 'Meursault', site: 'Les Perrières', designation: 'AOC', region: 'Burgundy' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect([...document.querySelectorAll('.where')].map((e) => e.textContent)).toEqual(['2019 · Meursault · Burgundy', 'Les Perrières'])
+  expect([...document.querySelectorAll('.tags .chip')].map((e) => e.textContent)).toContain('AOC')
+  await fireEvent.click(button('Edit wine'))
+  const site = screen.getByLabelText<HTMLInputElement>('Site')
+  expect(site.value).toBe('Les Perrières')
+  expect(screen.getByLabelText<HTMLInputElement>('Designation').value).toBe('AOC')
+  await fireEvent.input(site, { target: { value: 'Les Charmes' } })
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].site).toBe('Les Charmes'))
+  expect(store.wines[0].designation).toBe('AOC')
+})
+
 const pickPhoto = (input: HTMLInputElement) =>
   fireEvent.change(input, { target: { files: [new File(['label'], 'label.jpg', { type: 'image/jpeg' })] } })
 const photoInput = (label: string) => screen.getByText(label).querySelector<HTMLInputElement>('input[type=file]')!

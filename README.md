@@ -6,10 +6,11 @@ Live at [cave-man.wouaib.ch](https://cave-man.wouaib.ch/).
 
 ## Features
 
-- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, region, and color for you to confirm.
+- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, site (climat or lieu-dit), designation (AOP, DOCG, AVA…), region, and color for you to confirm.
+- The designation shows as a tag in the wine list and on the wine page, and the site under the wine's place.
 - Up to six photos per wine, one of them the cover shown in lists. Open any wine or tasting photo full screen to pinch, double-tap or drag to zoom and swipe between photos; crop and turn a photo at any time, as the original is kept.
 - Optional percentage per grape, with a warning when the blend doesn't total 100%; an optional online lookup finds the varieties and, when a source states them, their percentages, with a link to that source.
-- Optional offline wine names database (LWIN, about 185,000 wines): name suggestions while typing, a proposed match after reading a label, region and appellation completion in CSV imports (reviewed field by field), and a hint when a new wine is already in the collection.
+- Optional offline wine names database (LWIN, about 185,000 wines): name suggestions while typing, a proposed match after reading a label that also fills the site and designation, region and appellation completion in CSV imports (reviewed field by field), and a hint when a new wine is already in the collection.
 - Tasting notes with half-star ratings, place and who was there; filter the collection by vintage, grape, region or appellation, color, rating, or free text (accents and case ignored).
 - Wines tasted elsewhere: when adding a wine, choose **Just tasted** to save it with a tasting and no bottle. It stays in the collection marked "Tasted only", with a filter chip, and buying it later turns it into a cellar wine.
 - Optional detailed tasting sheet: what you ate, photos, appearance, nose with an aroma picker by family, palate and conclusion; summarized on the wine page and in the journal.

@@ -33,8 +33,9 @@
   <span class="info">
     <span class="name">{wine.name || wine.producer}</span>
     {#if sub}<span class="sub">{sub}</span>{/if}
-    {#if phase || rating !== null || wine.wished}
+    {#if phase || rating !== null || wine.wished || wine.designation.trim()}
       <span class="meta">
+        {#if wine.designation.trim()}<span class="designation">{wine.designation}</span>{/if}
         {#if phase}<PhaseBadge {phase} />{/if}
         {#if rating !== null}<Stars value={rating} />{/if}
         {#if wine.wished}<span class="wish"><Icon name="heart" size={16} filled label={t('stock.wished')} /></span>{/if}
@@ -103,6 +104,19 @@
     gap: 0.25rem 0.5rem;
     margin-top: 3px;
     font-size: 0.8rem;
+  }
+
+  .designation {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 11px;
+    border: 1px solid var(--outline-variant);
+    color: var(--on-surface-variant);
+    font-size: 0.75rem;
+    font-weight: 650;
+    white-space: nowrap;
   }
 
   .wish {

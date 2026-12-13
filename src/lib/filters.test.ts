@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avgRating, distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree, sortWines, type FilterContext } from './filters'
+import { avgRating, designationSuggestions, distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree, sortWines, type FilterContext } from './filters'
 import { computeStock } from './stock'
 import { makeMovement, makeWine as wine } from './testing'
 import type { Tasting } from './types'
@@ -207,4 +207,13 @@ describe('regionTree', () => {
       expect(regionTree(c.wines.map((w, i) => wine({ id: `w${i}`, ...w })))).toEqual(c.want)
     })
   }
+})
+
+describe('designationSuggestions', () => {
+  it('adds the collection designations to the common ones, each spelled once', () => {
+    const got = designationSuggestions([wine({ designation: 'aoc' }), wine({ designation: 'Vin de Savoie' }), wine({ designation: ' ' })])
+    expect(got).toContain('Vin de Savoie')
+    expect(got.filter((d) => d.toLowerCase() === 'aoc')).toEqual(['AOC'])
+    expect(got).not.toContain('')
+  })
 })

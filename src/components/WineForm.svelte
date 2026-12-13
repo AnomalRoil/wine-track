@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { canLookupGrapes, lookupGrapes, lookupKey, readGrapeLookup, type WineDraft } from '../lib/extract'
-  import { distinctGrapes, distinctTags } from '../lib/filters'
+  import { designationSuggestions, distinctGrapes, distinctTags } from '../lib/filters'
   import { sourceHost } from '../lib/aging'
   import { sharesTotal } from '../lib/grapes'
   import { t } from '../lib/i18n.svelte'
@@ -243,6 +243,15 @@
 
     <label for="appellation">{t('form.appellation')}</label>
     <input id="appellation" type="text" bind:value={draft.appellation} oninput={() => touch('appellation')} />
+
+    <label for="site">{t('form.site')}</label>
+    <input id="site" type="text" bind:value={draft.site} oninput={() => touch('site')} />
+
+    <label for="designation">{t('form.designation')}</label>
+    <input id="designation" type="text" list="designation-list" bind:value={draft.designation} oninput={() => touch('designation')} />
+    <datalist id="designation-list">
+      {#each designationSuggestions(store.wines) as d (d)}<option value={d}></option>{/each}
+    </datalist>
 
     <label for="region">{t('form.region')}</label>
     <input id="region" type="text" bind:value={draft.region} oninput={() => touch('region')} />

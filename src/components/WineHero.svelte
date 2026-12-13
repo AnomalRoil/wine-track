@@ -44,9 +44,11 @@
     {#if wine.vintage || placeLine(wine)}
       <span class="where">{[wine.vintage, placeLine(wine)].filter(Boolean).join(' · ')}</span>
     {/if}
+    {#if wine.site.trim()}<span class="where">{wine.site}</span>{/if}
   </div>
   <div class="tags">
     <span class="chip">{t(`color.${wine.color}`)}</span>
+    {#if wine.designation.trim()}<span class="chip">{wine.designation}</span>{/if}
     {#each wine.grapes as grape (grape)}
       <span class="chip">{grape}{#if Object.hasOwn(shares, grape)}<span class="share">{shareLabel(shares[grape], settings.locale)}</span>{/if}</span>
     {/each}
