@@ -16,8 +16,8 @@
   let { wine, ondone }: { wine: Wine; ondone: () => void } = $props()
 
   function editable(w: Wine): WineDraft {
-    const { name, producer, vintage, grapes, grapeShares, region, appellation, country, color, sizeCl, tags, lwin } = $state.snapshot(w)
-    return { name, producer, vintage, grapes, grapeShares, region, appellation, country, color, sizeCl, tags, lwin }
+    const { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin } = $state.snapshot(w)
+    return { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin }
   }
 
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */

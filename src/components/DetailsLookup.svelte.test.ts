@@ -4,14 +4,14 @@ import * as db from '../lib/db'
 import { today } from '../lib/due'
 import type { DetailsLookup } from '../lib/extract'
 import type { LwinWine } from '../lib/lwin'
-import { matchLwin } from '../lib/lwinData.svelte'
+import { findLwin, matchLwin } from '../lib/lwinData.svelte'
 import { settings } from '../lib/settings.svelte'
 import { patchWine, restore, store } from '../lib/store.svelte'
 import { makeWine, sse } from '../lib/testing'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
-vi.mock('../lib/lwinData.svelte', async (original) => ({ ...(await original<typeof import('../lib/lwinData.svelte')>()), matchLwin: vi.fn() }))
+vi.mock('../lib/lwinData.svelte', async (original) => ({ ...(await original<typeof import('../lib/lwinData.svelte')>()), matchLwin: vi.fn(), findLwin: vi.fn() }))
 
 const home = { id: 'home', name: '', position: 0, storage: {} }
 
@@ -19,6 +19,8 @@ const answer: DetailsLookup = {
   grapes: { grapes: [], confidence: 'unknown', sourceUrl: null },
   region: 'Beaujolais',
   appellation: 'Morgon',
+  site: null,
+  designation: null,
   country: 'France',
   color: 'unknown',
   aging: {
@@ -59,6 +61,8 @@ const morgon: LwinWine = {
   subType: 'Still',
   firstVintage: null,
   finalVintage: null,
+  site: '',
+  designation: '',
 }
 
 beforeEach(() => {
@@ -67,6 +71,7 @@ beforeEach(() => {
   vi.mocked(db.putWine).mockResolvedValue()
   vi.mocked(db.getLwin).mockResolvedValue(undefined)
   vi.mocked(matchLwin).mockImplementation(async (drafts) => drafts.map(() => []))
+  vi.mocked(findLwin).mockImplementation(async (codes) => codes.map(() => null))
   reply = ok(answer)
   Object.assign(settings, { locale: 'en', apiKey: 'test-key', currency: 'EUR', hidePrices: false })
   Object.assign(store, {
@@ -297,6 +302,21 @@ it('shows why a lookup failed, with the LWIN code still proposed', async () => {
   await save()
 
   expect(store.wines[0]).toMatchObject({ lwin: '1234567', value: 25 })
+})
+
+it('proposes the site and designation a coded wine has in LWIN', async () => {
+  store.wines = [makeWine({ name: 'Côte du Py', producer: 'Foillard', vintage: 2022, lwin: '1234567' })]
+  vi.mocked(findLwin).mockImplementation(async (codes) => codes.map(() => ({ ...morgon, site: 'Côte du Py', designation: 'AOP' })))
+  reply = ok({ ...answer, site: null, designation: null })
+  await lookUp()
+  const dialog = await review()
+  await fireEvent.click(dialog.getByRole('button', { name: 'Accept all' }))
+  await fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await save()
+
+  expect(findLwin).toHaveBeenCalledWith(['1234567'])
+  expect(matchLwin).not.toHaveBeenCalled()
+  expect(store.wines[0]).toMatchObject({ lwin: '1234567', site: 'Côte du Py', designation: 'AOP' })
 })
 
 it('marks a typical blend on the grapes it found', async () => {

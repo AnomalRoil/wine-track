@@ -73,6 +73,8 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   const appellation = data.appellation?.trim() ?? ''
   completed.region = region
   if (appellation && identity(appellation) !== identity(region)) completed.appellation = appellation
+  completed.site = data.site?.trim() || draft.site
+  completed.designation = data.designation?.trim() || draft.designation
   completed.country = data.country?.trim() || draft.country
   if (data.color !== 'unknown') completed.color = data.color
   const about = { grapeShares: completed.grapeShares, sourceUrl: grapes.sourceUrl, typical }

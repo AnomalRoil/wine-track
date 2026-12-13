@@ -52,6 +52,11 @@ describe('WineCard', () => {
     expect(container.querySelector('.sub')).toBeNull()
   })
 
+  it('shows the designation as a tag', () => {
+    const { container } = render(WineCard, { wine: makeWine({ designation: 'DOCG' }), rating: null, bottles: 1, onopen: () => {} })
+    expect(container.querySelector('.meta .designation')?.textContent).toBe('DOCG')
+  })
+
   it('marks a tasted-only wine in the count position', () => {
     render(WineCard, { wine: makeWine(), rating: 4, bottles: 0, tastedOnly: true, onopen: () => {} })
     expect(screen.getByRole('img', { name: 'Tasted only' })).toBeTruthy()

@@ -15,6 +15,7 @@ import {
   backupSnapshot,
   currentStock,
   drink,
+  fillWines,
   initStore,
   moveBottle,
   patchCellar,
@@ -379,6 +380,22 @@ it('keeps every field of overlapping wine edits', async () => {
 
   expect(store.wines[0]).toMatchObject({ drinkFrom: 2028, drinkUntil: 2040, value: 30, valueHistory: [{ date: '2026-01-01', value: 30 }], wished: true })
   expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[0]).toEqual(store.wines[0])
+})
+
+it('fills wines on the edits before it without marking them recent', async () => {
+  store.wines = [makeWine({ id: 'a', lwin: '1' }), makeWine({ id: 'b' })]
+  recent.touches = {}
+  const edit = patchWine('a', () => ({ site: 'Typed' }))
+  const filled = fillWines((w) => (w.lwin ? { site: w.site || 'Les Clos', designation: 'AOP' } : null))
+  await release(edit, filled)
+
+  expect(await filled).toBe(1)
+  expect(store.wines.map((w) => [w.site, w.designation])).toEqual([
+    ['Typed', 'AOP'],
+    ['', ''],
+  ])
+  expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[0]).toEqual(store.wines[0])
+  expect(Object.keys(recent.touches)).toEqual(['a'])
 })
 
 it('drops the share of a grape an edit removed', async () => {

@@ -10,7 +10,7 @@ import { makeWine } from '../lib/testing'
 import CaptureFlow from './CaptureFlow.svelte'
 
 vi.mock('../lib/db')
-vi.mock('../lib/lwinData.svelte', () => ({ initLwin: vi.fn(), searchLwin: vi.fn(), matchLwin: vi.fn() }))
+vi.mock('../lib/lwinData.svelte', () => ({ initLwin: vi.fn(), searchLwin: vi.fn(), matchLwin: vi.fn(), findLwin: vi.fn(async (codes: string[]) => codes.map(() => null)), lwinDesignations: vi.fn(async () => []) }))
 
 const lesClos: LwinWine = {
   lwin: '1066540',
@@ -23,6 +23,8 @@ const lesClos: LwinWine = {
   subType: 'Still',
   firstVintage: null,
   finalVintage: null,
+  site: '',
+  designation: '',
 }
 
 beforeEach(() => {

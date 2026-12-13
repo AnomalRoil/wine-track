@@ -1,6 +1,7 @@
 import { deleteLwin, getLwin, putLwin, type LwinCache } from './db'
 import type { WineDraft } from './draft'
-import { LWIN_FORMAT, type LwinMeta, type LwinWine, type Scored } from './lwin'
+import { fillFromCode, LWIN_FORMAT, type LwinMeta, type LwinWine, type Scored } from './lwin'
+import { fillWines, store } from './store.svelte'
 import type { LwinRequest, LwinResult } from './lwin.worker'
 
 const BASE = `${import.meta.env.BASE_URL}lwin/`
@@ -77,14 +78,16 @@ export async function checkRemote(): Promise<void> {
       return
     }
     const meta = (await response.json()) as LwinMeta
-    lwin.remote = meta.format === LWIN_FORMAT ? meta : null
+    lwin.remote = meta.format >= 1 && meta.format <= LWIN_FORMAT ? meta : null
   } catch {
     lwin.remote = undefined
   }
 }
 
+/** Whether the published copy is newer, or in a newer format that holds more fields. */
 export function updateAvailable(): boolean {
-  return Boolean(lwin.installed && lwin.remote && lwin.remote.date > lwin.installed.date)
+  const { installed, remote } = lwin
+  return Boolean(installed && remote && (remote.date > installed.date || remote.format > installed.format))
 }
 
 /** Downloads the published copy, stores it and loads it into the worker. */
@@ -109,6 +112,8 @@ export async function downloadLwin(): Promise<void> {
     replaced = true
     if ((await ask({ kind: 'load' })) !== meta.rows) throw new Error('incomplete data')
     lwin.installed = meta
+    // Only the stored wines miss the new copy's fields; a failure leaves them for the details lookup.
+    await fillLinkedWines().catch(() => {})
   } catch {
     lwin.failed = true
     if (replaced) {
@@ -152,4 +157,22 @@ export async function matchLwin(drafts: WineDraft[], limit: number): Promise<Sco
   const none = drafts.map(() => [])
   if (drafts.length === 0 || !(await installed())) return none
   return ask({ kind: 'match', drafts: drafts.map((d) => $state.snapshot(d)), limit }).catch(() => none)
+}
+
+/** The designations the installed copy knows; none when it is not installed. */
+export async function lwinDesignations(): Promise<string[]> {
+  // Only suggestions: a copy that cannot be read gives none.
+  if (!(await installed().catch(() => false))) return []
+  return ask({ kind: 'designations' }).catch(() => [])
+}
+
+/** Fills the empty site and designation of the wines linked to an LWIN code from the copy the worker holds. */
+async function fillLinkedWines(): Promise<void> {
+  const codes = [...new Set(store.wines.filter((w) => w.lwin && (!w.site.trim() || !w.designation.trim())).map((w) => w.lwin!))]
+  if (codes.length === 0) return
+  const byCode = new Map((await ask({ kind: 'codes', codes })).filter((w) => w !== null).map((w) => [w.lwin, w]))
+  await fillWines((w) => {
+    const found = w.lwin ? byCode.get(w.lwin) : undefined
+    return found ? fillFromCode(w, found) : null
+  })
 }

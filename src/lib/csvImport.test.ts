@@ -16,7 +16,7 @@ import {
   type PlanContext,
   type RowMatch,
 } from './csvImport'
-import { emptyDraft } from './extract'
+import { emptyDraft, type WineDraft } from './extract'
 import { computeStock, bottlesOf } from './stock'
 import { makeWine } from './testing'
 import type { Movement } from './types'
@@ -89,8 +89,8 @@ describe('parseImport grapes', () => {
 describe('parseImport', () => {
   it('reads the template columns', () => {
     const parsed = parseImport(
-      'cellar,name,producer,vintage,quantity,size_cl,color,region,appellation,country,grapes,purchase_price,purchase place,notes,tags\n' +
-        'Garage,Clos X,Dom Y,2018,6,150,red,Provence,Bandol,France,"Mourvèdre, Grenache",32.5,Lavinia,from the fair,"gift; party"',
+      'cellar,name,producer,vintage,quantity,size_cl,color,region,appellation,site,appellation type,country,grapes,purchase_price,purchase place,notes,tags\n' +
+        'Garage,Clos X,Dom Y,2018,6,150,red,Provence,Bandol,La Migoua,AOP,France,"Mourvèdre, Grenache",32.5,Lavinia,from the fair,"gift; party"',
       2026,
     )
     expect(parsed).toEqual({
@@ -108,6 +108,8 @@ describe('parseImport', () => {
             grapeShares: {},
             region: 'Provence',
             appellation: 'Bandol',
+            site: 'La Migoua',
+            designation: 'AOP',
             country: 'France',
             color: 'red',
             sizeCl: 150,
@@ -304,7 +306,7 @@ describe('parseImport drinking window', () => {
 })
 
 describe('parseImport place headers', () => {
-  const placeHeaders: { header: string; want: { region: string; appellation: string } }[] = [
+  const placeHeaders: { header: string; want: Partial<WineDraft> }[] = [
     { header: 'Region', want: { region: 'X', appellation: '' } },
     { header: 'Anbaugebiet', want: { region: 'X', appellation: '' } },
     { header: 'Région / appellation', want: { region: 'X', appellation: '' } },
@@ -313,12 +315,24 @@ describe('parseImport place headers', () => {
     { header: 'AOP', want: { region: '', appellation: 'X' } },
     { header: 'Sub-region', want: { region: '', appellation: 'X' } },
     { header: 'Sous-région', want: { region: '', appellation: 'X' } },
+    { header: 'Climat / lieu-dit', want: { appellation: '', site: 'X' } },
+    { header: 'Lage', want: { appellation: '', site: 'X' } },
+    { header: 'Appellation type', want: { appellation: '', designation: 'X' } },
+    { header: 'Designation', want: { appellation: '', designation: '' } },
+    { header: 'Mention', want: { appellation: '', designation: '' } },
+    { header: "Type d'appellation", want: { appellation: '', designation: 'X' } },
   ]
   for (const c of placeHeaders) {
     it(`reads ${c.header}`, () => {
       expect(row('A,X', `name,${c.header}`).draft).toMatchObject(c.want)
     })
   }
+})
+
+it('ignores the Designation column of other apps, which holds the cuvée', () => {
+  const parsed = parseImport('Wine,Designation,Vineyard,Appellation\nPommard,Vieilles Vignes,Les Rugiens,Pommard', 2026)
+  expect(parsed.ok && parsed.ignored).toEqual(['Designation'])
+  expect(parsed.ok && parsed.rows[0].draft).toMatchObject({ designation: '', site: 'Les Rugiens', appellation: 'Pommard' })
 })
 
 describe('parseImport size headers with a cl unit', () => {

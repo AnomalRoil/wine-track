@@ -17,6 +17,9 @@ const WineExtraction = z.object({
   vintage: z.number().int().nullable(),
   grapes: z.array(z.string()),
   appellation: z.string().nullable(),
+  // Defaults keep answers recorded before these fields existed readable.
+  site: z.string().nullable().default(null),
+  designation: z.string().nullable().default(null),
   region: z.string().nullable(),
   country: z.string().nullable(),
   color: z.enum(['red', 'white', 'rose', 'orange', 'sparkling', 'sweet', 'fortified', 'unknown']),
@@ -71,6 +74,8 @@ export function toWineDraft(e: WineExtraction | null): WineDraft {
     grapeShares: {},
     region,
     appellation: shownAppellation({ appellation: e.appellation ?? '', region }),
+    site: e.site?.trim() ?? '',
+    designation: e.designation?.trim() ?? '',
     country: e.country?.trim() ?? '',
     color: e.color === 'unknown' ? 'other' : e.color,
     sizeCl,
@@ -80,7 +85,7 @@ export function toWineDraft(e: WineExtraction | null): WineDraft {
 }
 
 /** Draft fields a label can supply. */
-const LABEL_FIELDS = ['name', 'producer', 'vintage', 'grapes', 'grapeShares', 'region', 'appellation', 'country', 'color', 'sizeCl'] as const
+const LABEL_FIELDS = ['name', 'producer', 'vintage', 'grapes', 'grapeShares', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'sizeCl'] as const
 
 /**
  * Fills the fields of `draft` not in `touched` with what the label reads.
@@ -99,7 +104,12 @@ is not legible or not present.
   (e.g. Chablis implies Chardonnay); otherwise an empty list.
 - appellation: the appellation (AOC, AOP, DOC, AVA…) or sub-region as printed, e.g.
   "Pauillac" or "Chablis Premier Cru"; null when none is printed, or when it names
-  the whole region (Champagne): then it is the region.
+  the whole region (Champagne): then it is the region. Leave out the designation:
+  "Barolo DOCG" → "Barolo".
+- site: the climat, lieu-dit or named vineyard within the appellation as printed, e.g.
+  "Les Perrières" for "Meursault 1er Cru Les Perrières"; null when none is printed.
+- designation: the kind of appellation as printed: AOP, AOC, DOCG, DOC, DO, DOCa, AVA, IGP,
+  IGT, GI, Prädikatswein…; null when none is printed.
 - region: the wider wine region, e.g. "Bordeaux" or "Burgundy": as printed, or the
   region the appellation belongs to.
 - color: infer from the label and your knowledge of the appellation; "sweet" means
@@ -132,7 +142,7 @@ const MAX_QUERY_FIELD = 120
  * and cannot close the tags that delimit them in prompts.
  */
 export function wineQuery(draft: WineDraft): string {
-  return [draft.producer, draft.name, draft.vintage ?? '', draft.appellation, draft.region, draft.country]
+  return [draft.producer, draft.name, draft.vintage ?? '', draft.appellation, draft.site, draft.region, draft.country]
     .map((field) => String(field).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_FIELD))
     .filter(Boolean)
     .join(' ')
@@ -284,6 +294,8 @@ const DetailsLookupSchema = z.object({
   grapes: GrapeLookup,
   region: z.string().nullable(),
   appellation: z.string().nullable(),
+  site: z.string().nullable().default(null),
+  designation: z.string().nullable().default(null),
   country: z.string().nullable(),
   color: WineExtraction.shape.color,
   aging: AgingLookup.omit({ profile: true }),
@@ -313,6 +325,9 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
   when nothing reliable was found (empty list). grapes.sourceUrl: the page that states them.
 - region: the wider wine region, e.g. "Bordeaux"; appellation: the appellation or sub-region,
   e.g. "Pauillac", null when it would only repeat the region; country: the country.
+- site: the climat, lieu-dit or named vineyard within the appellation, e.g. "Les Perrières", when
+  the wine comes from one and a source states it; null otherwise.
+- designation: the kind of appellation, e.g. AOP, DOCG, DOC, DO, AVA, IGP; null when no source states it.
 - color: "sweet" means dessert wine; "unknown" if you cannot tell. Keep the color given with the wine
   unless a source shows it is wrong.
 - aging: the drinking window and serving advice. Take the window from the first of these sources

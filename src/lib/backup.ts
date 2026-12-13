@@ -40,6 +40,8 @@ const WineV3Schema = WineV1Schema.omit({ bottlesOwned: true }).extend({
   // Out-of-range and dangling shares are cleaned by normalizeData.
   grapeShares: z.record(z.string(), z.number()).default({}),
   appellation: z.string().default(''),
+  site: z.string().default(''),
+  designation: z.string().default(''),
   // Aging fields arrived within version 2: older backups lack them.
   drinkFrom: year,
   peakFrom: year,

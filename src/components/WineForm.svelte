@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { canLookupGrapes, lookupGrapes, lookupKey, readGrapeLookup, type WineDraft } from '../lib/extract'
-  import { distinctGrapes, distinctTags } from '../lib/filters'
+  import { designationSuggestions, distinctGrapes, distinctTags } from '../lib/filters'
   import { sourceHost } from '../lib/aging'
   import { sharesTotal } from '../lib/grapes'
   import { t } from '../lib/i18n.svelte'
   import { failureText, sizeLabel } from '../lib/labels'
   import { applyLwin, displayName, lwinFields, type LwinWine, type Scored } from '../lib/lwin'
-  import { initLwin, searchLwin } from '../lib/lwinData.svelte'
+  import { findLwin, initLwin, lwinDesignations, searchLwin } from '../lib/lwinData.svelte'
   import { placeLine } from '../lib/place'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -66,6 +66,8 @@
 
   // Unreadable, the copy shows as not installed; the next lookup reads it again.
   initLwin().catch(() => {})
+  let knownDesignations = $state.raw<string[]>([])
+  lwinDesignations().then((d) => (knownDesignations = d))
 
   function touch(...fields: (keyof WineDraft)[]) {
     for (const field of fields) touched.add(field)
@@ -78,11 +80,12 @@
     if (current === searches) suggestions = found
   }
 
-  function pick(wine: LwinWine) {
+  async function pick(wine: LwinWine) {
     searches++
     suggestions = []
-    draft = applyLwin($state.snapshot(draft), wine)
-    touch(...lwinFields(wine))
+    const [replaced] = draft.lwin ? await findLwin([draft.lwin]) : [null]
+    draft = applyLwin($state.snapshot(draft), wine, replaced)
+    touch(...lwinFields(wine, replaced))
   }
 
   function place(wine: LwinWine): string {
@@ -243,6 +246,15 @@
 
     <label for="appellation">{t('form.appellation')}</label>
     <input id="appellation" type="text" bind:value={draft.appellation} oninput={() => touch('appellation')} />
+
+    <label for="site">{t('form.site')}</label>
+    <input id="site" type="text" bind:value={draft.site} oninput={() => touch('site')} />
+
+    <label for="designation">{t('form.designation')}</label>
+    <input id="designation" type="text" list="designation-list" bind:value={draft.designation} oninput={() => touch('designation')} />
+    <datalist id="designation-list">
+      {#each designationSuggestions(store.wines, knownDesignations) as d (d)}<option value={d}></option>{/each}
+    </datalist>
 
     <label for="region">{t('form.region')}</label>
     <input id="region" type="text" bind:value={draft.region} oninput={() => touch('region')} />

@@ -142,7 +142,7 @@
   }
 
   async function suggestMatches(gen: number) {
-    const todo = rows!.filter((r) => r.errors.length === 0 && (!r.draft.region || !r.draft.appellation || !r.draft.country))
+    const todo = rows!.filter((r) => r.errors.length === 0 && [r.draft.region, r.draft.appellation, r.draft.site, r.draft.designation, r.draft.country].some((v) => !v))
     if (todo.length === 0) return
     const coded = todo.filter((r) => r.draft.lwin !== null)
     const byCode = coded.length > 0 ? await findLwin(coded.map((r) => r.draft.lwin!)) : []

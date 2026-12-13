@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { extractFromLabel, lookupAging, lookupGrapes, type AgingLookup, type GrapeLookup, type Result, type WineExtraction } from '../lib/extract'
-import { matchLwin, searchLwin } from '../lib/lwinData.svelte'
+import { findLwin, matchLwin, searchLwin } from '../lib/lwinData.svelte'
 import * as db from '../lib/db'
 import { labelBase64, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
@@ -17,6 +17,7 @@ vi.mock('../lib/lwinData.svelte', async (original) => ({
   checkRemote: vi.fn(async () => {}),
   searchLwin: vi.fn(async () => []),
   matchLwin: vi.fn(async () => [[]]),
+  findLwin: vi.fn(async (codes: string[]) => codes.map(() => null)),
 }))
 vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
@@ -37,6 +38,8 @@ const label: WineExtraction = {
   vintage: 2020,
   grapes: ['Chardonnay'],
   appellation: null,
+  site: null,
+  designation: null,
   region: 'Chablis',
   country: 'France',
   color: 'white',
@@ -126,7 +129,7 @@ it('Reading the label leaves a grape being typed whole', async () => {
 
 it('Reading the label fills the fields a picked LWIN wine left empty', async () => {
   const { answer } = await formWithPhoto()
-  const wine = { lwin: '1066553', producer: '', label: 'Chablis', country: '', region: '', subRegion: '', colour: '', subType: '', firstVintage: null, finalVintage: null }
+  const wine = { lwin: '1066553', producer: '', label: 'Chablis', country: '', region: '', subRegion: '', colour: '', subType: '', firstVintage: null, finalVintage: null, site: '', designation: '' }
   vi.mocked(searchLwin).mockResolvedValue([{ wine, score: 1 }])
   await fireEvent.input(name(), { target: { value: 'Chab' } })
   await fireEvent.click(await screen.findByRole('button', { name: /^Chablis/ }))
@@ -139,6 +142,25 @@ it('Reading the label fills the fields a picked LWIN wine left empty', async () 
   expect(name().value).toBe('Chablis')
   expect(document.querySelector<HTMLInputElement>('#producer')!.value).toBe('Dauvissat')
   expect(document.querySelector<HTMLInputElement>('#country')!.value).toBe('France')
+})
+
+it('Picking another LWIN wine clears the site and designation the first one gave', async () => {
+  await formWithPhoto()
+  const base = { producer: 'Comte Armand', country: 'France', region: 'Burgundy', subRegion: 'Pommard', colour: 'Red', subType: 'Still', firstVintage: null, finalVintage: null }
+  const rugiens = { ...base, lwin: '1', label: 'Pommard 1er Cru, Les Rugiens', site: 'Les Rugiens', designation: 'AOP' }
+  const village = { ...base, lwin: '2', label: 'Pommard', site: '', designation: '' }
+  vi.mocked(searchLwin).mockResolvedValue([{ wine: rugiens, score: 1 }, { wine: village, score: 0.9 }])
+  vi.mocked(findLwin).mockImplementation(async (codes) => codes.map((c) => (c === '1' ? rugiens : null)))
+  const field = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!.value
+
+  await fireEvent.input(name(), { target: { value: 'Pomm' } })
+  await fireEvent.click(await screen.findByRole('button', { name: /Les Rugiens/ }))
+  expect([field('site'), field('designation')]).toEqual(['Les Rugiens', 'AOP'])
+
+  await fireEvent.input(name(), { target: { value: 'Pomm' } })
+  await fireEvent.click((await screen.findAllByRole('button', { name: /^Comte Armand, Pommard/ })).find((b) => !b.textContent!.includes('Rugiens'))!)
+  await waitFor(() => expect(name().value).toBe('Pommard'))
+  expect([field('site'), field('designation')]).toEqual(['', ''])
 })
 
 it('A grape lookup answering after the label read changed the wine is dropped', async () => {
@@ -226,7 +248,7 @@ it('Saving waits for the label read', async () => {
 
 it('Reading the label offers no match once an LWIN wine is linked', async () => {
   const { answer } = await formWithPhoto()
-  const wine = { lwin: '1066553', producer: 'Dauvissat', label: 'Chablis', country: 'France', region: '', subRegion: '', colour: 'white', subType: '', firstVintage: null, finalVintage: null }
+  const wine = { lwin: '1066553', producer: 'Dauvissat', label: 'Chablis', country: 'France', region: '', subRegion: '', colour: 'white', subType: '', firstVintage: null, finalVintage: null, site: '', designation: '' }
   vi.mocked(searchLwin).mockResolvedValue([{ wine, score: 1 }])
   vi.mocked(matchLwin).mockResolvedValue([[{ wine, score: 1 }]])
   await fireEvent.input(name(), { target: { value: 'Chab' } })
