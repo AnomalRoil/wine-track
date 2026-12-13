@@ -162,9 +162,9 @@ export function distinctTags(wines: Wine[]): string[] {
 /** Designations LWIN gives to most wines, as it spells them. */
 const DESIGNATIONS = ['AOP', 'AOC', 'AVA', 'DOC', 'DOCG', 'DO', 'DOCa', 'DAC', 'GI', 'IGP', 'IGT', 'PDO', 'PGI', 'Qualitätswein', 'Prädikatswein', 'VdF', 'VQA', 'WO']
 
-/** Designations to suggest: the common ones and those of the collection, each spelled once, sorted. */
-export function designationSuggestions(wines: Wine[]): string[] {
-  return distinctNames([DESIGNATIONS, wines.map((w) => w.designation)])
+/** Designations to suggest: the common ones, the `known` ones (from LWIN) and those of the collection, each spelled once, sorted. */
+export function designationSuggestions(wines: Wine[], known: string[] = []): string[] {
+  return distinctNames([DESIGNATIONS, known, wines.map((w) => w.designation)])
 }
 
 /** Case- and accent-insensitive union of name lists, keeping the first spelling seen, sorted. */

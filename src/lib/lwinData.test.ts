@@ -2,6 +2,10 @@ import { gzipSync } from 'node:zlib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LwinCache } from './db'
 import { emptyDraft } from './extract'
+import type { LwinWine } from './lwin'
+import type { LwinRequest } from './lwin.worker'
+import { store } from './store.svelte'
+import { makeWine } from './testing'
 import { checkRemote, downloadLwin, initLwin, lwin, matchLwin, removeLwin, searchLwin, updateAvailable } from './lwinData.svelte'
 
 let stored: LwinCache | undefined
@@ -9,8 +13,24 @@ vi.mock('./db', () => ({
   getLwin: vi.fn(async () => stored),
   putLwin: vi.fn(async (cache: LwinCache) => void (stored = cache)),
   deleteLwin: vi.fn(async () => void (stored = undefined)),
+  putWine: vi.fn(async () => {}),
 }))
 const db = await import('./db')
+
+const fourchaume: LwinWine = {
+  lwin: '1181812',
+  producer: 'Domaine Jean Dauvissat',
+  label: 'Chablis Premier Cru, Fourchaume',
+  country: 'France',
+  region: 'Burgundy',
+  subRegion: 'Chablis',
+  colour: 'White',
+  subType: 'Still',
+  site: 'Fourchaume',
+  designation: 'AOP',
+  firstVintage: null,
+  finalVintage: null,
+}
 
 /** Answers "load" with the rows stored, as the real worker would parse them; crashes when told to. */
 let crash = false
@@ -21,9 +41,10 @@ class FakeWorker {
   constructor() {
     workersSpawned++
   }
-  postMessage({ id }: { id: number }) {
+  postMessage({ id, request }: { id: number; request: LwinRequest }) {
     setTimeout(async () => {
       if (crash) return this.onerror?.({ message: 'failed to load' })
+      if (request.kind === 'codes') return this.onmessage?.({ data: { id, ok: true, result: request.codes.map((c) => (c === fourchaume.lwin ? fourchaume : null)) } })
       const text = stored ? await stored.data.text() : ''
       this.onmessage?.({ data: { id, ok: true, result: Math.max(text.split('\n').filter(Boolean).length - 1, 0) } })
     })
@@ -57,6 +78,19 @@ describe('downloadLwin', () => {
       expect(await stored!.data.text()).toBe(tsv)
     })
   }
+
+  it('fills the site and designation of the wines linked to a code', async () => {
+    store.wines = [makeWine({ id: 'a', lwin: '1181812', designation: 'AOC' }), makeWine({ id: 'b', lwin: '1066553' }), makeWine({ id: 'c' })]
+    serve(gzipSync(tsv))
+    await downloadLwin()
+    expect(store.wines.map((w) => [w.site, w.designation])).toEqual([
+      ['Fourchaume', 'AOC'],
+      ['', ''],
+      ['', ''],
+    ])
+    expect(db.putWine).toHaveBeenCalledTimes(1)
+    store.wines = []
+  })
 
   it('removes a copy with missing rows', async () => {
     lwin.remote = meta('2026-02-01', 3)

@@ -216,4 +216,8 @@ describe('designationSuggestions', () => {
     expect(got.filter((d) => d.toLowerCase() === 'aoc')).toEqual(['AOC'])
     expect(got).not.toContain('')
   })
+
+  it('adds the designations LWIN knows', () => {
+    expect(designationSuggestions([], ['Vino de Pago', 'DOCG'])).toEqual(expect.arrayContaining(['Vino de Pago', 'DOCG']))
+  })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, type WineDraft } from './extract'
-import { applyLwin, completeFromLwin, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, parseLwinCode, search, words, type LwinWine } from './lwin'
+import { applyLwin, completeFromLwin, fillFromCode, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, parseLwinCode, search, words, type LwinWine } from './lwin'
 import { makeWine } from './testing'
 
 const tables = {
@@ -60,6 +60,11 @@ describe('parseLwin', () => {
   it('reads a format 1 file, without site or designation', () => {
     const old = parseLwin(`${JSON.stringify({ format: 1, tables })}\n${rows.map((r) => r.slice(0, 11).join('\t')).join('\n')}\n`)
     expect(old.wines.find((w) => w.lwin === '1181812')).toMatchObject({ label: 'Chablis Premier Cru, Fourchaume', site: '', designation: '' })
+    expect(old.designations).toEqual([])
+  })
+
+  it('lists the known designations', () => {
+    expect(index.designations).toEqual(['AOP', 'DOP'])
   })
 
   it('rejects an unknown format', () => {
@@ -373,5 +378,22 @@ describe('duplicateOf', () => {
     ]
     const draft = { ...emptyDraft(), name: 'Les Clos', producer: 'Dauvissat', vintage: 2019, sizeCl: 75, lwin: '1066553' }
     expect(duplicateOf(draft, both)?.id).toBe('coded')
+  })
+})
+
+describe('fillFromCode', () => {
+  const cases: { name: string; wine: { site: string; designation: string }; want: object | null }[] = [
+    { name: 'fills both', wine: { site: '', designation: '' }, want: { site: 'Fourchaume', designation: 'AOP' } },
+    { name: 'keeps a typed site', wine: { site: 'Vaulorent', designation: ' ' }, want: { designation: 'AOP' } },
+    { name: 'nothing to fill', wine: { site: 'Vaulorent', designation: 'AOC' }, want: null },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(fillFromCode(c.wine, byCode('1181812'))).toEqual(c.want)
+    })
+  }
+
+  it('gives nothing when the wine in LWIN has neither', () => {
+    expect(fillFromCode({ site: '', designation: '' }, byCode('1100002'))).toBeNull()
   })
 })

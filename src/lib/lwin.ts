@@ -1,6 +1,6 @@
 import { duplicateOf, type WineDraft } from './draft'
 import { shownAppellation } from './place'
-import type { WineColor } from './types'
+import type { Wine, WineColor } from './types'
 
 export { duplicateOf }
 
@@ -61,6 +61,8 @@ export interface LwinIndex {
   byProducerWord: Map<string, number[]>
   /** Words that say little about a wine: articles and producer titles (domaine, chateau…). */
   generic: Set<string>
+  /** The designations the file knows: AOP, DOCG, AVA… */
+  designations: string[]
 }
 
 export interface Scored {
@@ -132,7 +134,7 @@ export function parseLwin(text: string): LwinIndex {
       }
     }
   }
-  return { wines, hays, producerKeys, byProducerWord, generic }
+  return { wines, hays, producerKeys, byProducerWord, generic, designations: designation.filter(Boolean) }
 }
 
 function better(a: Scored, b: Scored): number {
@@ -346,4 +348,12 @@ export function completeFromLwin(draft: WineDraft, wine: LwinWine): WineDraft {
     color: draft.color === 'other' ? lwinColor(wine) : draft.color,
     lwin: draft.lwin ?? wine.lwin,
   }
+}
+
+/** The site and designation `wine`, linked to `lwin` by its code, leaves empty and `lwin` has; null when none. */
+export function fillFromCode(wine: Pick<Wine, 'site' | 'designation'>, lwin: Pick<LwinWine, 'site' | 'designation'>): Partial<Wine> | null {
+  const fill: Partial<Wine> = {}
+  if (!wine.site.trim() && lwin.site) fill.site = lwin.site
+  if (!wine.designation.trim() && lwin.designation) fill.designation = lwin.designation
+  return Object.keys(fill).length > 0 ? fill : null
 }

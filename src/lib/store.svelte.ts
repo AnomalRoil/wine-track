@@ -188,6 +188,30 @@ export function patchWine(id: string, patch: (wine: Wine) => Partial<Wine>, sinc
 }
 
 /**
+ * Applies `fill` to every wine as the previous writes left it, saving those it changes,
+ * without marking them recently used. Returns how many it saved; stops at a failed write.
+ */
+export function fillWines(fill: (wine: Wine) => Partial<Wine> | null): Promise<number> {
+  return writes(async () => {
+    let saved = 0
+    for (const [i, current] of store.wines.entries()) {
+      const patch = fill($state.snapshot(current))
+      if (!patch) continue
+      const wine = { ...current, ...patch }
+      try {
+        await db.putWine($state.snapshot(wine))
+      } catch (e) {
+        console.error('Saving the wine failed', e)
+        break
+      }
+      store.wines[i] = wine
+      saved++
+    }
+    return saved
+  })
+}
+
+/**
  * Sets a wine's current value, recording it in the history once per `date`. Compares against
  * the value the previous writes left, so a correction queued behind an edit still lands.
  */

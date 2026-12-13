@@ -66,6 +66,8 @@
 
   // Unreadable, the copy shows as not installed; the next lookup reads it again.
   initLwin().catch(() => {})
+  let knownDesignations = $state.raw<string[]>([])
+  lwinDesignations().then((d) => (knownDesignations = d))
 
   function touch(...fields: (keyof WineDraft)[]) {
     for (const field of fields) touched.add(field)
@@ -251,7 +253,7 @@
     <label for="designation">{t('form.designation')}</label>
     <input id="designation" type="text" list="designation-list" bind:value={draft.designation} oninput={() => touch('designation')} />
     <datalist id="designation-list">
-      {#each designationSuggestions(store.wines) as d (d)}<option value={d}></option>{/each}
+      {#each designationSuggestions(store.wines, knownDesignations) as d (d)}<option value={d}></option>{/each}
     </datalist>
 
     <label for="region">{t('form.region')}</label>
