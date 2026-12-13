@@ -158,6 +158,13 @@ describe('applySuggestions', () => {
     ])
     expect(applied).toEqual({ ...draft, grapes: ['Merlot', 'Malbec'], grapeShares: { Merlot: 70 }, country: 'France' })
   })
+
+  it('leads the name with a site that fills an empty one', () => {
+    const site = pending({ field: 'site', value: 'Montmains' })
+    expect(applySuggestions(draft, [site]).name).toBe('Montmains Les Clos')
+    expect(applySuggestions({ ...draft, site: 'Vaillons' }, [site]).name).toBe('Les Clos')
+    expect(applySuggestions({ ...draft, name: 'Montmains' }, [site]).name).toBe('Montmains')
+  })
 })
 
 describe('formatValue', () => {
