@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { flushSync } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { getPhoto, putPhotos } from '../lib/db'
 import { cropPhoto, renderCrop } from '../lib/photo'
+import { savePhotoTexts, store } from '../lib/store.svelte'
+import { makeWine } from '../lib/testing'
 import type { Photo } from '../lib/types'
 import PhotoStrip from './PhotoStrip.svelte'
 import PhotoViewer from './PhotoViewer.svelte'
@@ -250,4 +253,106 @@ it('shows no text without a way to save it', async () => {
   render(PhotoViewer, { ids: ['a'], load: async (id: string) => ({ ...photo(id), text: 'MUSAR' }), onclose: () => {} })
   await vi.waitFor(() => expect(image()).not.toBeNull())
   expect(screen.queryByLabelText('Text on the label')).toBeNull()
+})
+
+it('saves the text typed when the photo changes without the textarea losing focus', async () => {
+  const ontext = vi.fn(async () => true)
+  const { rerender } = render(PhotoViewer, { ids: ['a', 'b', 'c'], load: loadAll, onclose: () => {}, ontext })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+
+  await fireEvent.input(field(), { target: { value: 'swiped' } })
+  await drag({ x: 100, y: 0 }, { x: -100, y: 10 })
+  expect(screen.getByText('2 of 3')).toBeTruthy()
+  await vi.waitFor(() => expect(ontext).toHaveBeenCalledWith('a', 'swiped'))
+
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+  await fireEvent.input(field(), { target: { value: 'removed' } })
+  await rerender({ ids: ['a', 'c'] })
+  await vi.waitFor(() => expect(ontext).toHaveBeenCalledWith('b', 'removed'))
+  expect(ontext).toHaveBeenCalledTimes(2)
+})
+
+it('keeps a text whose save failed after a swipe, and shows it with the error on its photo', async () => {
+  const ontext = vi.fn(async () => false)
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {}, ontext })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+
+  await fireEvent.input(field(), { target: { value: 'typed' } })
+  await fireEvent.click(button('Next photo'))
+  await vi.waitFor(() => expect(ontext).toHaveBeenCalledWith('a', 'typed'))
+  await vi.waitFor(() => expect(screen.getByText('2 of 2')).toBeTruthy())
+  expect(screen.queryByText('The text could not be saved. Try again.')).toBeNull()
+
+  await fireEvent.click(button('Previous photo'))
+  await vi.waitFor(() => expect(field().value).toBe('typed'))
+  expect(screen.getByText('The text could not be saved. Try again.')).toBeTruthy()
+})
+
+it.each(['Close', 'Escape'])('waits for the text to save before closing with %s, and stays open with the error when it fails', async (how) => {
+  const onclose = vi.fn()
+  const ontext = vi.fn(async () => false)
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose, ontext })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+  await fireEvent.input(field(), { target: { value: 'typed' } })
+  const close = () => (how === 'Close' ? fireEvent.click(button('Close')) : fireEvent.keyDown(field(), { key: 'Escape' }))
+
+  await close()
+  expect(await screen.findByText('The text could not be saved. Try again.')).toBeTruthy()
+  expect(field().value).toBe('typed')
+  expect(onclose).not.toHaveBeenCalled()
+
+  await close()
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1))
+})
+
+it('closes once the text is saved, saving it once', async () => {
+  const onclose = vi.fn()
+  const ontext = vi.fn(async () => true)
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose, ontext })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+  await fireEvent.input(field(), { target: { value: 'typed' } })
+
+  fireEvent.change(field())
+  await fireEvent.click(button('Close'))
+  await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1))
+  expect(ontext).toHaveBeenCalledTimes(1)
+})
+
+it('shows a text saved while the photo is open, and crops with it', async () => {
+  const stored: Record<string, Photo> = { a: photo('a') }
+  vi.mocked(getPhoto).mockImplementation(async (id) => stored[id])
+  vi.mocked(putPhotos).mockImplementation(async (photos) => photos.forEach((p) => (stored[p.id] = p)))
+  store.wines = [makeWine({ id: 'w1', photoIds: ['a'] })]
+  const oncrop = vi.fn()
+  vi.mocked(cropPhoto).mockResolvedValue({ id: 'a2', blob: new Blob(['crop']) })
+  render(PhotoViewer, { ids: ['a'], load: async (id: string) => stored[id], onclose: () => {}, oncrop, ontext: async () => true })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field().placeholder).toBe('Not read yet.'))
+
+  expect(await savePhotoTexts({ a: 'MUSAR' }, { fill: true })).toBe(true)
+  await vi.waitFor(() => expect(field().value).toBe('MUSAR'))
+  await fireEvent.click(button('Crop'))
+  await vi.waitFor(() => expect(button('Apply').disabled).toBe(false))
+  await fireEvent.click(button('Rotate'))
+  await fireEvent.click(button('Apply'))
+  await vi.waitFor(() => expect(oncrop).toHaveBeenCalledWith('a', { id: 'a2', blob: expect.any(Blob), text: 'MUSAR' }))
+})
+
+it('keeps a text being typed when another is saved for the photo', async () => {
+  const stored: Record<string, Photo> = { a: photo('a') }
+  vi.mocked(getPhoto).mockImplementation(async (id) => stored[id])
+  vi.mocked(putPhotos).mockImplementation(async (photos) => photos.forEach((p) => (stored[p.id] = p)))
+  store.wines = [makeWine({ id: 'w1', photoIds: ['a'] })]
+  render(PhotoViewer, { ids: ['a'], load: async (id: string) => stored[id], onclose: () => {}, ontext: async () => true })
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(field()).toBeTruthy())
+  await fireEvent.input(field(), { target: { value: 'typed' } })
+
+  await savePhotoTexts({ a: 'MUSAR' }, { fill: true })
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(field().value).toBe('typed')
 })

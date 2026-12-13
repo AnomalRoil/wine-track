@@ -42,6 +42,13 @@ export function storeGeneration(): number {
   return generation
 }
 
+let textSaves = $state(0)
+
+/** Counts the savePhotoTexts calls that changed a photo: an effect reading it reruns after each. */
+export function photoTextRevision(): number {
+  return textSaves
+}
+
 /** Current bottles per cellar per wine, recomputed when movements change. */
 export function currentStock() {
   return stock
@@ -291,7 +298,10 @@ export function savePhotoTexts(texts: Record<string, string>, { since = generati
     try {
       const photos = await Promise.all(Object.keys(texts).filter((id) => shown.has(id)).map((id) => db.getPhoto(id)))
       const changed = photos.flatMap((p) => (p && !(fill && p.text !== undefined) ? [{ ...p, text: texts[p.id] }] : []))
-      if (changed.length > 0) await db.putPhotos(changed)
+      if (changed.length > 0) {
+        await db.putPhotos(changed)
+        textSaves++
+      }
     } catch (e) {
       console.error('Saving the photo text failed', e)
       return false

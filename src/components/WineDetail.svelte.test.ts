@@ -715,7 +715,7 @@ it('opens the cover in the viewer and closes it on Escape', async () => {
   await vi.waitFor(() => expect(dialog.querySelector('.stage img')).not.toBeNull())
 
   await fireEvent.keyDown(dialog, { key: 'Escape' })
-  expect(screen.queryByRole('dialog')).toBeNull()
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
 it('keeps adding and editing a tasting mutually exclusive', async () => {

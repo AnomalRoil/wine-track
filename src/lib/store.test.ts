@@ -24,6 +24,7 @@ import {
   removeRack,
   removeTasting,
   removeWine,
+  photoTextRevision,
   savePhotoTexts,
   saveThumb,
   replaceTastingPhoto,
@@ -932,6 +933,15 @@ describe('photo text', () => {
     await release(saved)
 
     expect(db.putPhotos).toHaveBeenCalledWith([stored('a', 'MUSAR')])
+  })
+
+  it('counts the saves that change a photo', async () => {
+    const before = photoTextRevision()
+    await release(savePhotoTexts({ b: 'read' }, { fill: true }))
+    expect(photoTextRevision()).toBe(before)
+
+    await release(savePhotoTexts({ a: 'MUSAR' }))
+    expect(photoTextRevision()).toBe(before + 1)
   })
 
   it('writes nothing after a restore', async () => {

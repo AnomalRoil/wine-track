@@ -5,6 +5,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
 <script lang="ts">
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n.svelte'
+  import { photoTextRevision } from '../lib/store.svelte'
   import type { Photo } from '../lib/types'
   import { clampView, fitSize, pinchView, swipeStep, toggleZoom, UNZOOMED, type Point, type View } from '../lib/zoom'
   import Icon from './Icon.svelte'
@@ -53,6 +54,9 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   let textOpen = $state(false)
   let text = $state('')
   let textFailed = $state(false)
+  /** Texts whose save failed, by photo id: shown again, with the error, on their photo. */
+  const unsaved: Record<string, string> = {}
+  let saving: { id: string; text: string; done: Promise<boolean> } | null = null
 
   // A turned phone resizes the stage: a pan made for the old size could leave the image off screen.
   $effect(() => {
@@ -80,6 +84,8 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     let cancelled = false
     let created: string | null = null
     untrack(() => {
+      // Leaving a photo by swipe, arrow or removal fires no change on its textarea.
+      void saveText()
       view = UNZOOMED
       cropping = null
       photo = null
@@ -92,7 +98,8 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       .then((p) => {
         if (cancelled || !p) return
         photo = p
-        text = p.text ?? ''
+        text = unsaved[id] ?? p.text ?? ''
+        textFailed = id in unsaved
         created = URL.createObjectURL(p.blob)
         url = created
       })
@@ -101,6 +108,21 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       cancelled = true
       if (created) URL.revokeObjectURL(created)
     }
+  })
+
+  // A text saved elsewhere, e.g. by the background transcription, shows unless another is typed.
+  let revision = untrack(photoTextRevision)
+  $effect(() => {
+    if (photoTextRevision() === revision) return
+    revision = photoTextRevision()
+    const id = untrack(() => currentId)
+    untrack(() => load(id))
+      .then((p) => {
+        if (!p || photo?.id !== id || p.text === photo.text) return
+        if (text === (photo.text ?? '') && !(id in unsaved)) text = p.text ?? ''
+        photo = { ...photo, text: p.text }
+      })
+      .catch(() => {})
   })
 
   function go(step: number) {
@@ -181,15 +203,48 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     }
   }
 
-  // Escape closes the viewer without blurring the text first.
-  $effect(() => () => void saveText())
+  // Closed by Back or by the caller: the text is saved, though a failure can no longer show.
+  $effect(() => () => void saveAll())
 
-  async function saveText() {
-    const shown = photo
-    if (!ontext || !shown || text === (shown.text ?? '')) return
-    const typed = text
-    textFailed = !(await ontext(shown.id, typed))
-    if (!textFailed && photo === shown) photo = { ...shown, text: typed }
+  /** Saves `typed` for photo `id`, once however many times it is asked while the save runs. */
+  function saveFor(id: string, typed: string): Promise<boolean> {
+    if (saving?.id === id && saving.text === typed) return saving.done
+    const done: Promise<boolean> = Promise.resolve()
+      .then(() => ontext!(id, typed))
+      .catch(() => false)
+      .then((ok) => {
+        if (saving?.done === done) saving = null
+        if (ok) delete unsaved[id]
+        else unsaved[id] = typed
+        if (photo?.id !== id) return ok
+        if (ok) photo = { ...photo, text: typed }
+        textFailed = !ok
+        return ok
+      })
+    saving = { id, text: typed, done }
+    return done
+  }
+
+  /** Saves the text typed on the photo shown; true when nothing is left to save. */
+  function saveText(): Promise<boolean> {
+    if (!ontext || !photo || text === (photo.text ?? '')) return Promise.resolve(true)
+    return saveFor(photo.id, text)
+  }
+
+  /** Saves the text shown and retries those that failed; the id of one still failing, else null. */
+  async function saveAll(): Promise<string | null> {
+    await saveText()
+    const results = await Promise.all(Object.entries(unsaved).map(async ([id, typed]) => ((await saveFor(id, typed)) ? null : id)))
+    return results.find((id) => id !== null) ?? null
+  }
+
+  /** Closes once the texts are saved; on a failure, stays on its photo with the error, unless that was already shown. */
+  async function close() {
+    const warned = textFailed
+    const failed = await saveAll()
+    if (!failed || warned) return onclose()
+    textOpen = true
+    if (failed !== currentId) currentId = failed
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -204,7 +259,10 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
 
   async function cropped(next: Photo) {
     const id = cropping
-    if (!id || (await oncrop?.(id, next)) === false) return
+    if (!id) return
+    // The crop editor got the photo as it was when opened; a text read or saved since is newer.
+    if (photo?.id === id && photo.text !== undefined) next = { ...next, text: photo.text }
+    if ((await oncrop?.(id, next)) === false) return
     if (ids.includes(next.id)) currentId = next.id
     cropping = null
   }
@@ -217,8 +275,8 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   dialogClass="viewer"
   {onclose}
   onEscape={() => {
-    if (!cropping) return false
-    cropping = null
+    if (cropping) cropping = null
+    else void close()
     return true
   }}
 >
@@ -283,7 +341,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       </details>
     {/if}
   {/if}
-  <button type="button" class="icon close" aria-label={t('rack.close')} onclick={onclose}><Icon name="close" /></button>
+  <button type="button" class="icon close" aria-label={t('rack.close')} onclick={close}><Icon name="close" /></button>
 </ModalDialog>
 
 <style>
