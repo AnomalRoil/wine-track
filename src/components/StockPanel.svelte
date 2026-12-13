@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
+  import { useOverlay } from '../lib/overlay.svelte'
   import { bottlesOf } from '../lib/stock'
   import { currentStock, sortedCellars } from '../lib/store.svelte'
   import MovementForm from './MovementForm.svelte'
@@ -8,6 +9,10 @@
   let { wineId }: { wineId: string } = $props()
 
   let mode = $state<'add' | 'remove' | 'transfer' | null>(null)
+  useOverlay(
+    () => mode !== null,
+    () => (mode = null),
+  )
 
   const total = $derived(bottlesOf(currentStock(), wineId))
 </script>

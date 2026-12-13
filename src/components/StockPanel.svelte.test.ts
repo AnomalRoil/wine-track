@@ -88,3 +88,17 @@ it('derives cellars reactively, steps quantity by 1, sets aria-pressed, and lock
   land()
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
 })
+
+it('closes the Add form on Back, and drops its entry on Cancel', async () => {
+  await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(note()).toBeTruthy()
+  history.back()
+  await vi.waitFor(() => expect(screen.queryByLabelText('Note')).toBeNull())
+
+  const depth = history.state?.depth ?? 0
+  await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(history.state.depth).toBe(depth + 1)
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await vi.waitFor(() => expect(history.state?.depth ?? 0).toBe(depth))
+  expect(screen.queryByLabelText('Note')).toBeNull()
+})
