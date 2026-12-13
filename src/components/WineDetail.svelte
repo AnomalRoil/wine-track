@@ -13,7 +13,8 @@
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
-  import { photoJpeg, shareFile } from '../lib/share'
+  import { shareFile } from '../lib/share'
+  import { useSheetFile } from '../lib/sheetFile.svelte'
   import { averageBuyPrice, bottlesOf, tastedOnly } from '../lib/stock'
   import {
     addToWine,
@@ -28,9 +29,9 @@
     tastingsFor,
   } from '../lib/store.svelte'
   import type { Photo, Placement, Wine } from '../lib/types'
-  import { pdfName, sheetPdf, wineSheet } from '../lib/winePdf'
   import AgingPanel from './AgingPanel.svelte'
   import Icon from './Icon.svelte'
+  import ModalDialog from './ModalDialog.svelte'
   import MovementHistory from './MovementHistory.svelte'
   import PhotoPicker from './PhotoPicker.svelte'
   import PhotoStrip from './PhotoStrip.svelte'
@@ -61,6 +62,9 @@
   let addPhotoFailed = $state(false)
   let aging = $state<AgingPanel>()
   let sharing = $state(false)
+  /** A sheet built after the tap, waiting for a second tap that may still open the share sheet. */
+  let built = $state.raw<File | null>(null)
+  const sheet = useSheetFile(() => wine && { wine, tastings })
 
   // Reads the text of photos added since the last visit, or never read, in the background.
   const photoKey = $derived(wine?.photoIds.join(' '))
@@ -153,11 +157,17 @@
     }
   }
 
-  async function share(w: Wine) {
+  // No await may come before shareFile: iOS refuses share() once the tap's task has ended.
+  function share(file: File) {
+    built = null
+    void shareFile(file)
+  }
+
+  async function onShare() {
+    if (sheet.file) return share(sheet.file)
     sharing = true
     try {
-      const pdf = sheetPdf(wineSheet(w, tastings, settings.tempUnit, new Date()), await photoJpeg(w.photoIds[0]))
-      await shareFile(new File([pdf], pdfName(w), { type: 'application/pdf' }))
+      built = await sheet.build()
     } catch {
       alert(t('share.failed'))
     } finally {
@@ -200,7 +210,7 @@
   <header class="bar">
     <button type="button" class="icon" aria-label={t('nav.back')} onclick={onclose}><Icon name="back" /></button>
     <span class="grow"></span>
-    <button type="button" class="icon" aria-label={t('share.button')} disabled={sharing} onclick={() => share(wine)}>
+    <button type="button" class="icon" aria-label={t('share.button')} disabled={sharing} onclick={onShare}>
       <Icon name="share" />
     </button>
     <button
@@ -228,6 +238,17 @@
       {/if}
     {/if}
   </header>
+
+  {#if built}
+    {@const file = built}
+    <ModalDialog labelledBy="share-title" closeOnScrim onclose={() => (built = null)}>
+      <h2 id="share-title">{t('share.ready')}</h2>
+      <div class="actions">
+        <button type="button" class="link" onclick={() => (built = null)}>{t('form.cancel')}</button>
+        <button type="button" class="primary" onclick={() => share(file)}>{t('share.send')}</button>
+      </div>
+    </ModalDialog>
+  {/if}
 
   <WineHero {wine} photoUrl={photo.url} onopen={() => strip?.open(0)} />
 
@@ -405,6 +426,13 @@
   .bar .edit {
     margin: 0 4px;
     color: var(--on-surface);
+  }
+
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
   }
 
   .delete {

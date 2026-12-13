@@ -3,6 +3,8 @@ import type { Messages } from './types'
 export const en = {
   'share.button': 'Share as PDF',
   'share.failed': 'The PDF could not be made. Try again.',
+  'share.ready': 'Your PDF is ready.',
+  'share.send': 'Share',
   'share.origin': 'Origin',
   'share.rating': 'Rating',
   'share.tasted': 'Tasted on {date}',
@@ -19,6 +21,8 @@ export const en = {
 export const fr: Messages<typeof en> = {
   'share.button': 'Partager en PDF',
   'share.failed': 'Le PDF n’a pas pu être créé. Réessayez.',
+  'share.ready': 'Votre PDF est prêt.',
+  'share.send': 'Partager',
   'share.origin': 'Origine',
   'share.rating': 'Note',
   'share.tasted': 'Dégusté le {date}',
@@ -35,6 +39,8 @@ export const fr: Messages<typeof en> = {
 export const de: Messages<typeof en> = {
   'share.button': 'Als PDF teilen',
   'share.failed': 'Das PDF konnte nicht erstellt werden. Erneut versuchen.',
+  'share.ready': 'Ihr PDF ist fertig.',
+  'share.send': 'Teilen',
   'share.origin': 'Herkunft',
   'share.rating': 'Bewertung',
   'share.tasted': 'Verkostet am {date}',

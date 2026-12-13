@@ -1,12 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { parseImport } from '../lib/csvImport'
 import * as db from '../lib/db'
 import { cropPhoto, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
+import { SHEET_DEBOUNCE_MS } from '../lib/sheetFile.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
-import { makeMovement, makeTasting, makeWine } from '../lib/testing'
+import { fakeJpeg, makeMovement, makeTasting, makeWine } from '../lib/testing'
 import { transcribeWine } from '../lib/transcribe'
 import WineDetail from './WineDetail.svelte'
 
@@ -797,17 +799,72 @@ it('saves a text edited in the viewer on the stored photo', async () => {
   await vi.waitFor(() => expect(db.putPhotos).toHaveBeenCalledWith([{ id: 'back', blob: expect.any(Blob), text: 'Château Musar\nGaston Hochar' }]))
 })
 
-it('shares the wine as a PDF named after it', async () => {
+/** Waits until the sheet the page shows is built, past the debounce. */
+const sheetBuilt = () => new Promise((resolve) => setTimeout(resolve, SHEET_DEBOUNCE_MS + 50))
+
+function stubShare() {
   const share = vi.fn(async (_: { files: File[] }) => {})
   vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share })
+  return share
+}
+
+it('shares the wine as a PDF named after it', async () => {
+  const share = stubShare()
   store.tastings = [makeTasting({ notes: 'Ripe plums' })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
   await fireEvent.click(button('Share as PDF'))
-  await vi.waitFor(() => expect(share).toHaveBeenCalledOnce())
+  expect(share).toHaveBeenCalledOnce()
   const [file] = share.mock.calls[0][0].files
   expect(file).toMatchObject({ name: 'producer-wine-2020.pdf', type: 'application/pdf' })
   const text = await file.text()
   expect(text.startsWith('%PDF-1.4')).toBe(true)
   expect(text).toContain('(Ripe plums) Tj')
   expect(button('Share as PDF').disabled).toBe(false)
+})
+
+it('shares a prepared sheet within the tap, with no await before', async () => {
+  const share = stubShare()
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
+  button('Share as PDF').click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('asks for a second tap when the sheet is not built yet', async () => {
+  const share = stubShare()
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button('Share as PDF'))
+  const dialog = await screen.findByRole('dialog', { name: 'Your PDF is ready.' })
+  expect(share).not.toHaveBeenCalled()
+  within(dialog).getByRole('button', { name: 'Share' }).click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(share.mock.calls[0][0].files[0].name).toBe('producer-wine-2020.pdf')
+})
+
+const changes = [
+  { name: 'a wine field', change: () => (store.wines[0] = { ...store.wines[0], name: 'Clos' }), shows: '(Clos 2020) Tj' },
+  { name: 'a tasting', change: () => (store.tastings = [makeTasting({ notes: 'Smoky' })]), shows: '(Smoky) Tj' },
+  { name: 'the language', change: () => (settings.locale = 'fr'), shows: '(Un vin rouge.) Tj' },
+  { name: 'the temperature unit', change: () => (settings.tempUnit = 'F'), shows: '(61' },
+  { name: 'the cover photo', change: () => (store.wines[0] = { ...store.wines[0], photoIds: ['p'] }), shows: '/Width 30' },
+]
+it.each(changes)('rebuilds the sheet after $name changes', async ({ change, shows }) => {
+  const share = stubShare()
+  settings.tempUnit = 'C'
+  store.wines = [makeWine({ servingMinC: 16, servingMaxC: 18 })]
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([fakeJpeg(30, 40)]) }))
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
+  change()
+  await tick()
+  button(/Share as PDF|Partager en PDF/).click()
+  expect(share).not.toHaveBeenCalled()
+  await fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+
+  await sheetBuilt()
+  button(/Share as PDF|Partager en PDF/).click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(await share.mock.calls[0][0].files[0].text()).toContain(shows)
 })
