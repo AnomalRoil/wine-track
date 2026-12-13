@@ -15,7 +15,7 @@
 <script lang="ts">
   import { effectiveShares, shareLabel } from '../lib/grapes'
   import { t } from '../lib/i18n.svelte'
-  import { sizeLabel, wineLabel } from '../lib/labels'
+  import { shownProducer, sizeLabel, wineLabel } from '../lib/labels'
   import { placeLine } from '../lib/place'
   import { settings } from '../lib/settings.svelte'
   import type { Wine } from '../lib/types'
@@ -39,7 +39,7 @@
     </svg>
   {/if}
   <div class="titles">
-    {#if wine.name && wine.producer && wine.producer !== wine.name}<span class="producer">{wine.producer}</span>{/if}
+    {#if shownProducer(wine)}<span class="producer">{wine.producer}</span>{/if}
     <h1>{wine.name || wine.producer}</h1>
     {#if wine.vintage || placeLine(wine)}
       <span class="where">{[wine.vintage, placeLine(wine)].filter(Boolean).join(' · ')}</span>

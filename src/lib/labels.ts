@@ -30,9 +30,14 @@ export function aromaLabel(id: string): string {
 
 type Named = Pick<Wine, 'name' | 'producer' | 'vintage'>
 
-/** The producer, or '' when the name is empty or already contains it. */
-function shownProducer(w: Named): string {
-  return w.name && !identity(w.name).includes(identity(w.producer)) ? w.producer : ''
+/** Whole words only, so producer "Ott" stays visible next to "Cuvée Lotti". */
+function words(s: string): string {
+  return ` ${identity(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+}
+
+/** The producer to show beside the name: '' when the name is empty or already contains the producer's words. */
+export function shownProducer(w: Named): string {
+  return w.name && !words(w.name).includes(words(w.producer)) ? w.producer : ''
 }
 
 /** A wine as two lines for lists: the name (the producer when unnamed), then "Producer · 2015". */
@@ -40,9 +45,9 @@ export function wineLines(w: Named): { name: string; detail: string } {
   return { name: w.name || w.producer, detail: [shownProducer(w), w.vintage].filter(Boolean).join(' · ') }
 }
 
-/** A wine on one line: "Producer, Name 2015". */
+/** A wine on one line: "Name 2015 · Producer", so a truncated row keeps the name and vintage. */
 export function wineLabel(w: Named): string {
-  return [[shownProducer(w), w.name || w.producer].filter(Boolean).join(', '), w.vintage].filter(Boolean).join(' ')
+  return [[w.name || w.producer, w.vintage].filter(Boolean).join(' '), shownProducer(w)].filter(Boolean).join(' · ')
 }
 
 export function rackName(rack: Rack): string {

@@ -18,6 +18,7 @@ import SlotSheet from './SlotSheet.svelte'
 import Stars from './Stars.svelte'
 import StorageOverview from './StorageOverview.svelte'
 import WineCard from './WineCard.svelte'
+import WineHero from './WineHero.svelte'
 
 vi.mock('../lib/db')
 
@@ -143,7 +144,7 @@ describe('CellarView', () => {
     store.placements = [{ id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' }]
 
     const { container } = render(CellarView, { onopen: () => {}, focus: 'w1' })
-    const chip = screen.getByRole('button', { name: /Showing Producer, Margaux 2015/ })
+    const chip = screen.getByRole('button', { name: /Showing Margaux 2015 · Producer/ })
     expect(chip.classList.contains('input')).toBe(true)
     expect(chip.classList.contains('active')).toBe(false)
     expect(screen.getByText('1 matching bottle')).toBeTruthy()
@@ -169,6 +170,16 @@ describe('SlotSheet', () => {
     await fireEvent.input(screen.getByRole('searchbox', { name: 'Search wines…' }), { target: { value: 'musar' } })
     const picks = [...container.querySelectorAll('.pick')]
     expect(picks.map((p) => p.querySelector('.detail')?.textContent)).toEqual(['Château Musar · 2015'])
+  })
+})
+
+describe('WineHero', () => {
+  it('shows the producer unless the name already contains it as whole words', () => {
+    const { container, unmount } = render(WineHero, { wine: makeWine({ name: 'Cuvée Lotti', producer: 'Ott' }), photoUrl: null, onopen: () => {} })
+    expect(container.querySelector('.producer')?.textContent).toBe('Ott')
+    unmount()
+    const named = render(WineHero, { wine: makeWine({ name: 'Domaine Ott Rosé', producer: 'Ott' }), photoUrl: null, onopen: () => {} })
+    expect(named.container.querySelector('.producer')).toBeNull()
   })
 })
 
