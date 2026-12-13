@@ -308,6 +308,7 @@ describe('Sheet and Settings', () => {
       onopen: () => {},
       ondrink: () => {},
       onmove: () => {},
+      oncopy: () => {},
       onunplace: () => {},
       onclose,
     })
