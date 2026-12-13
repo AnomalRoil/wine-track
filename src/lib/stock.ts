@@ -75,10 +75,16 @@ export function canRecord(stock: Stock, movements: Movement[], wineIds: Set<stri
   return movements.every(known) && withinStock(stock, movements)
 }
 
-/** The latest addition of a wine by date, the last recorded on ties; null when it has none. */
+/**
+ * The latest addition of a wine by date; null when it has none. Movements keep no recording
+ * order across reloads, so same-day additions are ranked by id to give the same answer every session.
+ */
 export function latestAddition(movements: Movement[], wineId: string): Movement | null {
   let latest: Movement | null = null
-  for (const m of movements) if (m.wineId === wineId && m.kind === 'add' && (!latest || m.date >= latest.date)) latest = m
+  for (const m of movements) {
+    if (m.wineId !== wineId || m.kind !== 'add') continue
+    if (!latest || m.date > latest.date || (m.date === latest.date && m.id > latest.id)) latest = m
+  }
   return latest
 }
 
