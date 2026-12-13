@@ -541,57 +541,68 @@ describe('matchWine', () => {
 describe('planImport by site', () => {
   const header = 'name,producer,vintage,site'
   const pommard = (site: string) => `Pommard 1er Cru,Domaine X,2018,${site}`
-  const cases: { name: string; rows: string[]; existing: string[]; want: RowMatch[] }[] = [
+  // `sites` are the sites of the new wines; `filled` the sites given to stored wines.
+  const cases: { name: string; rows: string[]; existing: string[]; want: RowMatch[]; sites: string[]; filled?: [string, string][] }[] = [
     {
       name: 'keeps rows apart that differ only by site',
       rows: [pommard('Les Rugiens'), pommard('Les Epenots')],
       existing: [],
       want: [{ kind: 'new' }, { kind: 'new' }],
+      sites: ['Les Rugiens', 'Les Epenots'],
     },
     {
       name: 'merges rows of the same site across accents and case',
       rows: [pommard('Les Épenots'), pommard('les epenots')],
       existing: [],
       want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }],
+      sites: ['Les Épenots'],
     },
     {
       name: 'adds a row without a site to an earlier row with one',
       rows: [pommard('Les Rugiens'), pommard('')],
       existing: [],
       want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }],
+      sites: ['Les Rugiens'],
     },
     {
       name: 'gives a row without a site the site of the first row it joins',
       rows: [pommard(''), pommard('Les Rugiens'), pommard('Les Epenots')],
       existing: [],
       want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }, { kind: 'new' }],
+      sites: ['Les Rugiens', 'Les Epenots'],
     },
     {
       name: 'keeps a row apart from a stored wine of another site',
       rows: [pommard('Les Rugiens')],
       existing: ['Les Epenots'],
       want: [{ kind: 'new' }],
+      sites: ['Les Rugiens'],
     },
     {
       name: 'adds a row to the stored wine of its site',
       rows: [pommard('LES RUGIENS')],
       existing: ['Les Epenots', 'Les Rugiens'],
       want: [{ kind: 'existing', wineId: 'old2' }],
+      sites: [],
     },
     {
-      name: 'adds a row to a stored wine without a site',
-      rows: [pommard('Les Rugiens')],
+      name: 'adds a row to a stored wine without a site and gives it the site',
+      rows: [pommard('Les Rugiens'), pommard('Les Epenots')],
       existing: [''],
-      want: [{ kind: 'existing', wineId: 'old1' }],
+      want: [{ kind: 'existing', wineId: 'old1' }, { kind: 'new' }],
+      sites: ['Les Epenots'],
+      filled: [['old1', 'Les Rugiens']],
     },
   ]
-  it.each(cases)('$name', ({ rows, existing, want }) => {
+  it.each(cases)('$name', ({ rows, existing, want, sites, filled = [] }) => {
     const p = parseImport([header, ...rows].join('\n'), 2026)
     if (!p.ok) throw new Error(p.error)
     const wines = existing.map((site, i) => makeWine({ id: `old${i + 1}`, name: 'Pommard 1er Cru', producer: 'Domaine X', vintage: 2018, site }))
     let n = 0
     const plan = planImport(p.rows, wines, { cellars: [], defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
     expect(plan.matches).toEqual(want)
+    expect(plan.wines.map((w) => w.site)).toEqual(sites)
+    expect(plan.filled).toEqual(new Map(filled.map(([id, site]) => [id, { site }])))
   })
 })
 
@@ -630,7 +641,7 @@ it('gives a stored uncoded wine the code of the row it matches', () => {
   const existing = [makeWine({ id: 'old', name: 'Chablis', producer: 'Dauvissat', vintage: 2019, lwin: null })]
   const cellars = [{ id: 'c', name: '', position: 0, storage: {} }]
   const plan = planImport(p.rows, existing, { cellars, defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
-  expect(plan.codes).toEqual(new Map([['old', '1066553']]))
+  expect(plan.filled).toEqual(new Map([['old', { lwin: '1066553' }]]))
   expect(plan.wines.map((w) => [w.id, w.lwin])).toEqual([['id2', '1066540']])
 })
 
@@ -645,7 +656,7 @@ it('adds to the stored wine with the same code rather than coding one with the s
   const cellars = [{ id: 'c', name: '', position: 0, storage: {} }]
   const plan = planImport(p.rows, existing, { cellars, defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
   expect(plan.matches).toEqual([{ kind: 'existing', wineId: 'coded' }])
-  expect(plan.codes).toEqual(new Map())
+  expect(plan.filled).toEqual(new Map())
 })
 
 it('adds an uncoded row to the wine an earlier coded row of the same name matched', () => {
@@ -695,7 +706,7 @@ it('applies a code claimed for a stored wine to the later rows', () => {
     { kind: 'existing', wineId: 'old' },
     { kind: 'existing', wineId: 'old' },
   ])
-  expect(plan.codes).toEqual(new Map([['old', '1066553']]))
+  expect(plan.filled).toEqual(new Map([['old', { lwin: '1066553' }]]))
   expect(existing[0].lwin).toBeNull()
 })
 
@@ -710,7 +721,7 @@ it('applies a code claimed for a planned wine to the later rows', () => {
   const plan = planImport(p.rows, [], { cellars, defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
   expect(plan.matches).toEqual([{ kind: 'new' }, { kind: 'repeat', line: 2 }, { kind: 'new' }, { kind: 'repeat', line: 2 }, { kind: 'repeat', line: 2 }])
   expect(plan.wines.map((w) => w.lwin)).toEqual(['1066553', '1066540'])
-  expect(plan.codes).toEqual(new Map())
+  expect(plan.filled).toEqual(new Map())
 })
 
 it('adds an uncoded row to the uncoded stored wine of that name', () => {

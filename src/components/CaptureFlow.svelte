@@ -281,7 +281,6 @@
   async function addToDuplicate() {
     if (pending || !form!.validate()) return
     const { id } = duplicate!
-    const { lwin } = $state.snapshot(draft)
     const since = storeGeneration()
     const tasted = mode === 'tasted' ? tasting(id) : null
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
@@ -293,8 +292,8 @@
     const current = session
     let wine: Wine | null
     try {
-      wine = await addToWine(id, await takenPhotos(), lwin, additions, since)
-      // A retry after a failed tasting finds the photos and code already written, so addToWine writes nothing again.
+      wine = await addToWine(id, await takenPhotos(), $state.snapshot(draft), additions, since)
+      // A retry after a failed tasting finds the photos, code and site already written, so addToWine writes nothing again.
       if (wine && tasted && !(await saveTasting(tasted.tasting, { since, added: tasted.added }).catch(() => false))) wine = null
     } finally {
       saving = false
@@ -303,7 +302,7 @@
     if (current !== session) return
     stale = !wine
     if (!wine) {
-      // A write queued meanwhile may have given the duplicate another code: offer the wine that matches now.
+      // A write queued meanwhile may have given the duplicate another code or site: offer the wine that matches now.
       duplicate = duplicateOf($state.snapshot(draft), store.wines) ?? null
       return
     }

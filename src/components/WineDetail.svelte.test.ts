@@ -868,3 +868,20 @@ it.each(changes)('rebuilds the sheet after $name changes', async ({ change, show
   expect(share).toHaveBeenCalledOnce()
   expect(await share.mock.calls[0][0].files[0].text()).toContain(shows)
 })
+
+it('dates the sheet anew after midnight', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 2, 1, 23, 59))
+    const share = stubShare()
+    render(WineDetail, { wineId: 'w1', onclose: () => {} })
+    await vi.advanceTimersByTimeAsync(SHEET_DEBOUNCE_MS + 50)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await vi.advanceTimersByTimeAsync(SHEET_DEBOUNCE_MS + 50)
+    button('Share as PDF').click()
+    expect(share).toHaveBeenCalledOnce()
+    expect(await share.mock.calls[0][0].files[0].text()).toContain('March 2, 2026')
+  } finally {
+    vi.useRealTimers()
+  }
+})

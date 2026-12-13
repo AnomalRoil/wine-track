@@ -1,3 +1,4 @@
+import { today } from './date'
 import { settings } from './settings.svelte'
 import { photoJpeg } from './share'
 import type { Tasting, Wine } from './types'
@@ -24,13 +25,27 @@ export function useSheetFile(source: () => { wine: Wine; tastings: Tasting[] } |
 } {
   let file = $state.raw<File | null>(null)
   let start: (() => Promise<File>) | null = null
+  // The sheet is dated, so a new day rebuilds it.
+  let day = $state(today())
+  $effect(() => {
+    const midnight = new Date(`${day}T00:00`)
+    midnight.setDate(midnight.getDate() + 1)
+    const refresh = () => (day = today())
+    // A second late, so a timer firing early still sees the new day.
+    const timer = setTimeout(refresh, midnight.getTime() - Date.now() + 1000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  })
 
   // A string, so changes that leave the sheet as it was do not rebuild it.
   const key = $derived.by(() => {
     const s = source()
     if (!s) return null
     const spec: Spec = {
-      sheet: wineSheet(s.wine, s.tastings, settings.tempUnit, new Date()),
+      sheet: wineSheet(s.wine, s.tastings, settings.tempUnit, new Date(`${day}T12:00`)),
       photoId: s.wine.photoIds[0],
       name: pdfName(s.wine),
     }

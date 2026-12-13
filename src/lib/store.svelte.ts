@@ -9,6 +9,8 @@ import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
 import { appendPhotos, replacePhoto, sameIds } from './photos'
 import { serial } from './serial'
+import { matchCandidate, matchRow, matchWine, type Matchable } from './draft'
+import { identity } from './text'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
 export const store = $state({
@@ -270,23 +272,24 @@ export function addTastedWine(wine: Wine, tasting: Tasting, photos: Photo[], sin
 
 /**
  * Adds stock additions and `photos` to a stored wine, after its own photos and as many as fit,
- * and gives it `lwin` when it has no code yet, all or nothing. Returns the wine as saved; null
- * when it is gone, has a code other than `lwin`, a restore ran since `since`, an addition's
- * cellar is gone, or the write fails.
+ * and gives it the code and site of `draft` when it has none, all or nothing. Returns the wine
+ * as saved; null when it is gone, no longer matches `draft` (see matchWine), a restore ran
+ * since `since`, an addition's cellar is gone, or the write fails.
  */
-export function addToWine(id: string, photos: Photo[], lwin: string | null, movements: Movement[], since = generation): Promise<Wine | null> {
+export function addToWine(id: string, photos: Photo[], draft: Matchable | null, movements: Movement[], since = generation): Promise<Wine | null> {
   return writes(async () => {
     if (since !== generation) return null
     const i = store.wines.findIndex((w) => w.id === id)
     if (i < 0) return null
     if (!canRecord(stock, movements, new Set(store.wines.map((w) => w.id)), new Set(store.cellars.map((c) => c.id)))) return null
     const current = store.wines[i]
-    if (lwin && current.lwin && lwin !== current.lwin) return null
+    if (draft && !matchWine(matchRow(draft), [matchCandidate(current)])) return null
     const photoIds = appendPhotos(current.photoIds, photos.map((p) => p.id))
     const added = photos.filter((p) => photoIds.includes(p.id) && !current.photoIds.includes(p.id))
-    const newLwin = current.lwin ? null : lwin
-    if (added.length === 0 && !newLwin && movements.length === 0) return current
-    const wine = { ...current, photoIds, ...(newLwin && { lwin: newLwin }) }
+    const lwin = current.lwin ?? draft?.lwin ?? null
+    const site = identity(current.site) || !draft?.site.trim() ? current.site : draft.site.trim()
+    if (added.length === 0 && lwin === current.lwin && site === current.site && movements.length === 0) return current
+    const wine = { ...current, photoIds, lwin, site }
     try {
       await db.putWine($state.snapshot(wine), added, $state.snapshot(movements))
     } catch {
@@ -634,23 +637,23 @@ export function removeRack(id: string, since = generation): Promise<void> {
 
 /**
  * Plans the import against the stored wines and cellars and commits it atomically:
- * new wines, codes for stored wines, new cellars and stock additions. Returns the plan it committed.
+ * new wines, codes and sites for stored wines, new cellars and stock additions. Returns the plan it committed.
  */
 export function applyImport(rows: ImportRow[], ctx: Omit<PlanContext, 'cellars'>, since = generation): Promise<ImportPlan> {
   return writes(async () => {
-    if (since !== generation) return { matches: [], wines: [], codes: new Map(), cellars: [], movements: [] }
+    if (since !== generation) return { matches: [], wines: [], filled: new Map(), cellars: [], movements: [] }
     const plan = planImport(rows, store.wines, { ...ctx, cellars: store.cellars })
     const { wines, cellars, movements } = plan
-    const coded = store.wines.flatMap((w) => {
-      const lwin = plan.codes.get(w.id)
-      return lwin ? [{ ...$state.snapshot(w), lwin }] : []
+    const filled = store.wines.flatMap((w) => {
+      const fields = plan.filled.get(w.id)
+      return fields ? [{ ...$state.snapshot(w), ...fields }] : []
     })
     await db.putImport({
-      wines: $state.snapshot([...wines, ...coded]),
+      wines: $state.snapshot([...wines, ...filled]),
       cellars: $state.snapshot(cellars),
       movements: $state.snapshot(movements),
     })
-    upsert(store.wines, ...coded)
+    upsert(store.wines, ...filled)
     store.wines.push(...wines)
     store.cellars.push(...cellars)
     store.movements.push(...movements)

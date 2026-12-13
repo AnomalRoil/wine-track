@@ -353,12 +353,15 @@ export type RowMatch =
   | { kind: 'existing'; wineId: string }
   | { kind: 'repeat'; line: number }
 
+/** Fields a row gives to the wine it joins when that wine lacks them. */
+export type Filled = Partial<Pick<Wine, 'lwin' | 'site'>>
+
 export interface ImportPlan {
   /** One entry per input row, in order. */
   matches: RowMatch[]
   wines: Wine[]
-  /** Codes that coded rows give to stored uncoded wines, by wine id. */
-  codes: Map<string, string>
+  /** Codes and sites that rows give to stored wines lacking them, by wine id. */
+  filled: Map<string, Filled>
   cellars: Cellar[]
   movements: Movement[]
 }
@@ -392,7 +395,11 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
   let defaultCellarId = sorted[0]?.id
   const cellarIds = new Map(sorted.map((c) => [identity(c.name || ctx.defaultCellarName), c.id]))
   let position = Math.max(-1, ...sorted.map((c) => c.position))
-  const plan: ImportPlan = { matches: [], wines: [], codes: new Map(), cellars: [], movements: [] }
+  const plan: ImportPlan = { matches: [], wines: [], filled: new Map(), cellars: [], movements: [] }
+  const fill = (c: Candidate, fields: Filled) => {
+    if (c.planned) Object.assign(c.planned.wine, fields)
+    else plan.filled.set(c.wineId, { ...plan.filled.get(c.wineId), ...fields })
+  }
 
   for (const row of rows) {
     if (row.errors.length > 0) {
@@ -408,11 +415,13 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     if (same) {
       wineId = same.wineId
       if (!same.names.includes(wanted.name)) same.names.push(wanted.name)
-      same.site ||= wanted.site
+      if (!same.site && wanted.site) {
+        same.site = wanted.site
+        fill(same, { site: row.draft.site })
+      }
       if (same.lwin === null && wanted.lwin !== null) {
         same.lwin = wanted.lwin
-        if (same.planned) same.planned.wine.lwin = wanted.lwin
-        else plan.codes.set(wineId, wanted.lwin)
+        fill(same, { lwin: wanted.lwin })
       }
       plan.matches.push(same.planned ? { kind: 'repeat', line: same.planned.line } : { kind: 'existing', wineId })
     } else {

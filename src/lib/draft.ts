@@ -81,7 +81,8 @@ export interface MatchCandidate {
   unsure?: boolean
 }
 
-type Matchable = Pick<WineDraft, 'name' | 'producer' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
+/** What matchWine compares of a wine or draft. */
+export type Matchable = Pick<WineDraft, 'name' | 'producer' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
 
 /** The MatchRow of a wine or draft. */
 export function matchRow(w: Matchable): MatchRow {

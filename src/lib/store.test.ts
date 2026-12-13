@@ -377,6 +377,26 @@ it('stores the code an import gives to an uncoded wine', async () => {
   expect(vi.mocked(db.putImport).mock.calls.at(-2)?.[0].wines).toEqual([store.wines[0]])
 })
 
+it('stores the site an import gives to a wine without one', async () => {
+  store.wines = [makeWine({ id: 'old', name: 'Pommard 1er Cru', producer: 'Domaine X', vintage: 2018 })]
+  const ctx = { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() }
+  const rows = (site: string) => {
+    const parsed = parseImport(`name,producer,vintage,site,quantity\nPommard 1er Cru,Domaine X,2018,${site},1`, 2026)
+    if (!parsed.ok) throw new Error(parsed.error)
+    return parsed.rows
+  }
+
+  const first = applyImport(rows('Les Rugiens'), ctx)
+  const second = applyImport(rows('Les Epenots'), ctx)
+  await release(first, second)
+
+  expect(store.wines.map((w) => [w.id === 'old', w.site])).toEqual([
+    [true, 'Les Rugiens'],
+    [false, 'Les Epenots'],
+  ])
+  expect(vi.mocked(db.putImport).mock.calls.at(-2)?.[0].wines).toEqual([store.wines[0]])
+})
+
 it('keeps every field of overlapping wine edits', async () => {
   const aging = patchWine('w1', () => ({ drinkFrom: 2028, drinkUntil: 2040 }))
   const value = patchWine('w1', (w) => ({ value: 30, valueHistory: [...w.valueHistory, { date: '2026-01-01', value: 30 }] }))
@@ -553,8 +573,8 @@ it('appends the photo of a capture after the photos a duplicate gained meanwhile
 
 it('gives an uncoded duplicate the code of the capture added to it', async () => {
   store.wines = [makeWine({ lwin: null }), makeWine({ id: 'w2', lwin: '1066553' })]
-  const coded = addToWine('w1', [], '1066540', [], storeGeneration())
-  const kept = addToWine('w2', [], '1066540', [], storeGeneration())
+  const coded = addToWine('w1', [], makeWine({ lwin: '1066540' }), [], storeGeneration())
+  const kept = addToWine('w2', [], makeWine({ lwin: '1066540' }), [], storeGeneration())
   await release(coded, kept)
 
   expect(await kept).toBeNull()
@@ -562,12 +582,23 @@ it('gives an uncoded duplicate the code of the capture added to it', async () =>
   expect(vi.mocked(db.putWine).mock.calls.map(([w]) => [w.id, w.lwin])).toEqual([['w1', '1066540']])
 })
 
+it('gives a duplicate without a site the site of the capture added to it', async () => {
+  store.wines = [makeWine({ site: '' }), makeWine({ id: 'w2', site: 'Les Epenots' })]
+  const sited = addToWine('w1', [], makeWine({ site: ' Les Rugiens ' }), [], storeGeneration())
+  const kept = addToWine('w2', [], makeWine({ site: 'Les Rugiens' }), [], storeGeneration())
+  await release(sited, kept)
+
+  expect(await kept).toBeNull()
+  expect(store.wines.map((w) => w.site)).toEqual(['Les Rugiens', 'Les Epenots'])
+  expect(vi.mocked(db.putWine).mock.calls.map(([w]) => [w.id, w.site])).toEqual([['w1', 'Les Rugiens']])
+})
+
 it('adds nothing to a duplicate an earlier import gave another code', async () => {
   store.wines = [makeWine({ lwin: null })]
   const parsed = parseImport('name,producer,vintage,lwin\nWine,Producer,2020,1066553\n', 2026)
   if (!parsed.ok) throw new Error(parsed.error)
   const imported = applyImport(parsed.rows, { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() })
-  const added = addToWine('w1', [], '1066540', [mv({ id: 'm', wineId: 'w1', cellarId: 'home', quantity: 2 })], storeGeneration())
+  const added = addToWine('w1', [], makeWine({ lwin: '1066540' }), [mv({ id: 'm', wineId: 'w1', cellarId: 'home', quantity: 2 })], storeGeneration())
   await release(imported, added)
 
   expect(await added).toBeNull()
