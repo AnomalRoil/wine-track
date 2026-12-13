@@ -1,4 +1,5 @@
 import { sameShares, type GrapeShares } from './grapes'
+import { nameWithoutSite, splitSite } from './place'
 import { identity, nameKey } from './text'
 import { STANDARD_SIZE_CL, type Wine, type WineColor } from './types'
 
@@ -60,7 +61,7 @@ export function wineKey(w: Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'si
   return JSON.stringify([identity(w.name), identity(w.producer), w.vintage ?? 'nv', w.sizeCl])
 }
 
-/** A wine as matchWine sees it; `name` is its nameKey and `site` its site's identity. */
+/** A wine as matchWine sees it; `name` is its matchName and `site` its site's identity. */
 export interface MatchRow {
   lwin: string | null
   name: string
@@ -71,7 +72,7 @@ export interface MatchRow {
   unsure?: boolean
 }
 
-/** A wine a row can match; `names` holds every nameKey it is known by. */
+/** A wine a row can match; `names` holds every matchName it is known by. */
 export interface MatchCandidate {
   lwin: string | null
   names: string[]
@@ -82,16 +83,25 @@ export interface MatchCandidate {
 }
 
 /** What matchWine compares of a wine or draft. */
-export type Matchable = Pick<WineDraft, 'name' | 'producer' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
+export type Matchable = Pick<WineDraft, 'name' | 'producer' | 'appellation' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
+
+/**
+ * The nameKey of `w` without a leading site, so "Plan de Dieu Grande Réserve" matches the
+ * "Grande Réserve" saved before the site led the name, its village then in the appellation.
+ */
+function matchName(w: Matchable): string {
+  const site = w.site.trim() || splitSite({ appellation: w.appellation, site: '' }).site
+  return nameKey({ name: nameWithoutSite(w.name, site), producer: w.producer })
+}
 
 /** The MatchRow of a wine or draft. */
 export function matchRow(w: Matchable): MatchRow {
-  return { lwin: w.lwin, name: nameKey(w), site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, name: matchName(w), site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
 /** The MatchCandidate of a wine or draft, known by its own name only. */
 export function matchCandidate(w: Matchable): MatchCandidate {
-  return { lwin: w.lwin, names: [nameKey(w)], site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, names: [matchName(w)], site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
 /**
