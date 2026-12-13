@@ -314,6 +314,27 @@ describe('appellation from LWIN', () => {
   })
 })
 
+describe('named village from LWIN', () => {
+  const joined = { ...byCode('1066540'), region: 'Rhone', subRegion: 'Cotes du Rhone Villages Plan de Dieu', label: 'Grande Reserve', site: '' }
+
+  it('moves a village joined to the sub-region into the site and the name', () => {
+    expect(applyLwin(emptyDraft(), joined)).toMatchObject({ appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu', name: 'Plan de Dieu Grande Reserve' })
+    expect(completeFromLwin(emptyDraft(), joined)).toMatchObject({ appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu' })
+    expect(lwinFields(joined)).toContain('site')
+  })
+
+  it('keeps the site the label gave when the wine has none, and names it', () => {
+    const wine = { ...joined, subRegion: 'Cotes du Rhone Villages' }
+    const label = { ...emptyDraft(), name: 'Grande Réserve', site: 'Plan de Dieu' }
+    expect(applyLwin(label, wine)).toMatchObject({ appellation: 'Cotes du Rhone Villages', site: 'Plan de Dieu', name: 'Plan de Dieu Grande Reserve' })
+    expect(completeFromLwin(label, wine).site).toBe('Plan de Dieu')
+  })
+
+  it('leaves a name that already holds the site', () => {
+    expect(applyLwin(emptyDraft(), byCode('1181812')).name).toBe('Chablis Premier Cru, Fourchaume')
+  })
+})
+
 describe('completeFromLwin', () => {
   it('fills only empty fields', () => {
     const draft = { ...emptyDraft(), name: 'Clos', region: 'Bourgogne', designation: 'AOC', color: 'other' as const }
