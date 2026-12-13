@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameWithSite, placeLine, shownAppellation, splitSite } from './place'
+import { nameWithoutSite, nameWithSite, placeLine, shownAppellation, splitSite } from './place'
 
 describe('placeLine', () => {
   const cases = [
@@ -29,7 +29,20 @@ describe('splitSite', () => {
   const cases = [
     { name: 'village joined to Côtes du Rhône Villages', appellation: 'Côtes du Rhône Villages Plan de Dieu', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
     { name: 'hyphens and accents', appellation: 'Côtes-du-Rhône Villages Plan de Dieu', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
-    { name: 'case and no accents', appellation: 'COTES DU RHONE VILLAGES PLAN DE DIEU', site: '', want: ['Côtes du Rhône Villages', 'PLAN DE DIEU'] },
+    { name: 'case and no accents', appellation: 'COTES DU RHONE VILLAGES PLAN DE DIEU', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
+    { name: 'shouted village', appellation: 'Côtes du Rhône Villages SAINT-MAURICE', site: '', want: ['Côtes du Rhône Villages', 'Saint-Maurice'] },
+    { name: 'parentheses', appellation: 'Côtes du Rhône Villages (Plan de Dieu)', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
+    { name: 'guillemets', appellation: 'Côtes du Rhône Villages « Plan de Dieu »', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
+    { name: 'quotes', appellation: 'Côtes du Rhône Villages "Plan de Dieu"', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
+    { name: 'Nouveau kept', appellation: 'Beaujolais-Villages Nouveau', site: '', want: ['Beaujolais-Villages Nouveau', ''] },
+    { name: 'Primeur kept', appellation: 'Beaujolais Villages Primeur', site: '', want: ['Beaujolais Villages Primeur', ''] },
+    { name: 'designation kept', appellation: 'Mâcon AOC', site: '', want: ['Mâcon AOC', ''] },
+    { name: 'designation after a base', appellation: 'Alsace Grand Cru AOC', site: '', want: ['Alsace Grand Cru AOC', ''] },
+    { name: 'Vieilles Vignes kept', appellation: 'Côtes du Rhône Villages Vieilles Vignes', site: '', want: ['Côtes du Rhône Villages Vieilles Vignes', ''] },
+    { name: 'colour after the village', appellation: 'Mâcon-Lugny Blanc', site: '', want: ['Mâcon', 'Lugny'] },
+    { name: 'lower-case colour after the village', appellation: 'Côtes du Rhône Villages Sablet rouge', site: '', want: ['Côtes du Rhône Villages', 'Sablet'] },
+    { name: 'colour before the village', appellation: 'Mâcon Blanc Lugny', site: '', want: ['Mâcon', 'Lugny'] },
+    { name: 'designation after the village', appellation: 'Côtes du Rhône Villages Plan de Dieu AOC', site: '', want: ['Côtes du Rhône Villages', 'Plan de Dieu'] },
     { name: 'separator dropped', appellation: 'Côtes du Rhône Villages - Cairanne', site: '', want: ['Côtes du Rhône Villages', 'Cairanne'] },
     { name: 'Mâcon village', appellation: 'Mâcon-Lugny', site: '', want: ['Mâcon', 'Lugny'] },
     { name: 'Mâcon-Villages kept whole', appellation: 'Mâcon-Villages', site: '', want: ['Mâcon-Villages', ''] },
@@ -59,10 +72,26 @@ describe('nameWithSite', () => {
     { name: 'empty name', wine: '', site: ' Lugny ', want: 'Lugny' },
     { name: 'empty site', wine: 'Grande Réserve', site: '', want: 'Grande Réserve' },
     { name: 'word inside another', wine: 'Les Clos Grande', site: 'Clo', want: 'Clo Les Clos Grande' },
+    { name: 'named without the article', wine: 'Meursault Premier Cru Perrieres', site: 'Les Perrières', want: 'Meursault Premier Cru Perrieres' },
+    { name: 'named with ss for ß', wine: 'Schlossberg', site: 'Schloßberg', want: 'Schlossberg' },
   ]
   for (const c of cases) {
     it(c.name, () => {
       expect(nameWithSite(c.wine, c.site)).toBe(c.want)
+    })
+  }
+})
+
+describe('nameWithoutSite', () => {
+  const cases = [
+    { name: 'drops a leading site', wine: 'Plan de Dieu Grande Réserve', site: 'plan-de-dieu', want: 'Grande Réserve' },
+    { name: 'site elsewhere kept', wine: 'Grande Réserve Plan de Dieu', site: 'Plan de Dieu', want: 'Grande Réserve Plan de Dieu' },
+    { name: 'name that is only the site', wine: 'Plan de Dieu', site: 'Plan de Dieu', want: 'Plan de Dieu' },
+    { name: 'no site', wine: 'Grande Réserve', site: '', want: 'Grande Réserve' },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(nameWithoutSite(c.wine, c.site)).toBe(c.want)
     })
   }
 })
