@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
+  import { wineLines } from '../lib/labels'
   import { matchesSearch } from '../lib/search'
   import type { Wine } from '../lib/types'
   import Sheet from './Sheet.svelte'
@@ -56,10 +57,13 @@
     {/if}
     <div class="group list">
       {#each shown as { wine, n } (wine.id)}
+        {@const lines = wineLines(wine)}
         <button class="group-item pick" onclick={() => onpick(wine)}>
           <BottleGlyph color={wine.color} size={28} />
-          <span class="name">{wine.name || wine.producer}</span>
-          <span class="muted">{wine.vintage ?? ''}</span>
+          <span class="info">
+            <span class="name">{lines.name}</span>
+            {#if lines.detail}<span class="detail">{lines.detail}</span>{/if}
+          </span>
           <span class="badge">×{n}</span>
         </button>
       {/each}
@@ -94,12 +98,23 @@
     text-align: left;
   }
 
-  .name {
+  .info {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
+  }
+
+  .name,
+  .detail {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .detail {
+    color: var(--on-surface-variant);
+    font-size: 0.85rem;
   }
 
   .badge {
