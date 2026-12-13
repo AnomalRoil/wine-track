@@ -4,7 +4,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { Readable } from 'node:stream'
 import { createInflateRaw } from 'node:zlib'
 
-export const FORMAT = 1
+export const FORMAT = 2
 
 /** Raw deflate stream of `name` in a ZIP archive, read from its central directory. */
 function zipEntry(zip, name) {
@@ -69,6 +69,10 @@ const clean = (s) => (s === undefined || s === 'NA' ? '' : s.replace(/\s+/g, ' '
 const year = (s) => (/^\d{4}(\.0)?$/.test(s ?? '') ? String(parseInt(s, 10)) : '')
 const excelDate = (serial) => new Date(Math.round((Number(serial) - 25569) * 86_400_000)).toISOString().slice(0, 10)
 
+/** LWIN writes some designations without their umlauts. */
+const SPELLING = { Qualitatswein: 'Qualitätswein', Pradikatswein: 'Prädikatswein' }
+const designation = (s) => SPELLING[s] ?? s
+
 /** Index of `value` in a string table that starts with the empty string. */
 function table() {
   const values = ['']
@@ -85,7 +89,7 @@ function table() {
 /** The data file built from an LWIN workbook, with its row count and latest update date. */
 export async function convert(xlsx) {
   const tables = Object.fromEntries(
-    ['title', 'country', 'region', 'subRegion', 'colour', 'subType'].map((name) => [name, table()]),
+    ['title', 'country', 'region', 'subRegion', 'colour', 'subType', 'site', 'designation'].map((name) => [name, table()]),
   )
   const lines = []
   let date = ''
@@ -128,6 +132,8 @@ export async function convert(xlsx) {
         tables.subType.id(subType),
         year(get('FIRST_VINTAGE')),
         year(get('FINAL_VINTAGE')),
+        tables.site.id(clean(get('SITE'))),
+        tables.designation.id(designation(clean(get('DESIGNATION')))),
       ].join('\t'),
     )
   }

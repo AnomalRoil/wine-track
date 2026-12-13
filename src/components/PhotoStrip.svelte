@@ -14,6 +14,7 @@
     onremove,
     oncover,
     oncrop,
+    ontext,
   }: {
     ids: string[]
     /** Photos taken in an open form, not stored yet. */
@@ -25,6 +26,8 @@
     onremove?: (id: string) => void
     oncover?: (id: string) => void
     oncrop?: (id: string, photo: Photo) => unknown
+    /** Saves the text edited on a photo; the viewer shows the text only when set. */
+    ontext?: (id: string, text: string) => Promise<boolean> | boolean
   } = $props()
 
   let urls = $state<Record<string, string>>({})
@@ -81,7 +84,7 @@
 {/if}
 
 {#if viewing !== null && ids.length > 0}
-  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} />
+  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} {ontext} />
 {/if}
 
 <style>

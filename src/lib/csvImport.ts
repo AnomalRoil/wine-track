@@ -21,6 +21,8 @@ export const COLUMNS = [
   'color',
   'region',
   'appellation',
+  'site',
+  'designation',
   'country',
   'grapes',
   'purchase_price',
@@ -46,6 +48,8 @@ export const HEADERS: Record<Column, string> = {
   color: 'color',
   region: 'region',
   appellation: 'appellation',
+  site: 'site',
+  designation: 'appellation type',
   country: 'country',
   grapes: 'grapes',
   purchase_price: 'purchase price',
@@ -70,6 +74,9 @@ const HEADER_ALIASES: Record<Column, string[]> = {
   color: ['color', 'colour', 'type', 'couleur', 'farbe', 'typ', 'weintyp'],
   region: ['region', 'regionappellation', 'anbaugebiet', 'weinregion'],
   appellation: ['appellation', 'aoc', 'aop', 'ava', 'doc', 'docg', 'subregion', 'sousregion', 'denomination', 'unterregion', 'bereich'],
+  site: ['site', 'climat', 'lieudit', 'climatlieudit', 'vineyard', 'lage', 'einzellage'],
+  // Not "designation" or "mention": other apps use them for the cuvée (Reserva, Vieilles Vignes).
+  designation: ['appellationtype', 'typedappellation', 'appellationsart'],
   country: ['country', 'pays', 'land'],
   grapes: ['grapes', 'grape', 'varieties', 'cepages', 'cepage', 'rebsorten', 'rebsorte'],
   purchase_price: ['purchaseprice', 'price', 'unitprice', 'prix', 'prixdachat', 'kaufpreis', 'preis'],
@@ -314,6 +321,8 @@ export function parseImport(text: string, currentYear: number): ParsedImport {
         grapeShares,
         region: get('region'),
         appellation: get('appellation'),
+        site: get('site'),
+        designation: get('designation'),
         country: get('country'),
         color: color ?? 'other',
         sizeCl: sizeCl ?? STANDARD_SIZE_CL,
@@ -344,12 +353,15 @@ export type RowMatch =
   | { kind: 'existing'; wineId: string }
   | { kind: 'repeat'; line: number }
 
+/** Fields a row gives to the wine it joins when that wine lacks them. */
+export type Filled = Partial<Pick<Wine, 'lwin' | 'site'>>
+
 export interface ImportPlan {
   /** One entry per input row, in order. */
   matches: RowMatch[]
   wines: Wine[]
-  /** Codes that coded rows give to stored uncoded wines, by wine id. */
-  codes: Map<string, string>
+  /** Codes and sites that rows give to stored wines lacking them, by wine id. */
+  filled: Map<string, Filled>
   cellars: Cellar[]
   movements: Movement[]
 }
@@ -383,7 +395,11 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
   let defaultCellarId = sorted[0]?.id
   const cellarIds = new Map(sorted.map((c) => [identity(c.name || ctx.defaultCellarName), c.id]))
   let position = Math.max(-1, ...sorted.map((c) => c.position))
-  const plan: ImportPlan = { matches: [], wines: [], codes: new Map(), cellars: [], movements: [] }
+  const plan: ImportPlan = { matches: [], wines: [], filled: new Map(), cellars: [], movements: [] }
+  const fill = (c: Candidate, fields: Filled) => {
+    if (c.planned) Object.assign(c.planned.wine, fields)
+    else plan.filled.set(c.wineId, { ...plan.filled.get(c.wineId), ...fields })
+  }
 
   for (const row of rows) {
     if (row.errors.length > 0) {
@@ -399,10 +415,13 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     if (same) {
       wineId = same.wineId
       if (!same.names.includes(wanted.name)) same.names.push(wanted.name)
+      if (!same.site && wanted.site) {
+        same.site = wanted.site
+        fill(same, { site: row.draft.site })
+      }
       if (same.lwin === null && wanted.lwin !== null) {
         same.lwin = wanted.lwin
-        if (same.planned) same.planned.wine.lwin = wanted.lwin
-        else plan.codes.set(wineId, wanted.lwin)
+        fill(same, { lwin: wanted.lwin })
       }
       plan.matches.push(same.planned ? { kind: 'repeat', line: same.planned.line } : { kind: 'existing', wineId })
     } else {

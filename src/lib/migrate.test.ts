@@ -21,9 +21,10 @@ describe('normalizeWine grape shares', () => {
 })
 
 describe('normalizeWine', () => {
-  const { appellation, lwin, ...stored } = makeWine({ region: 'Bordeaux' })
+  const { appellation, site, designation, lwin, ...stored } = makeWine({ region: 'Bordeaux' })
   const cases = [
-    { name: 'stored before appellations gets none', wine: stored, want: { appellation: '', region: 'Bordeaux', lwin: null } },
+    { name: 'stored before appellations gets none', wine: stored, want: { appellation: '', site: '', designation: '', region: 'Bordeaux', lwin: null } },
+    { name: 'keeps a site and designation', wine: { ...stored, site: 'Les Perrières', designation: 'AOC' }, want: { site: 'Les Perrières', designation: 'AOC' } },
     { name: 'keeps an appellation', wine: { ...stored, appellation: 'Pauillac', lwin }, want: { appellation: 'Pauillac', region: 'Bordeaux' } },
   ]
   for (const c of cases) {
@@ -31,7 +32,7 @@ describe('normalizeWine', () => {
       expect(normalizeWine(c.wine)).toMatchObject(c.want)
     })
   }
-  void appellation
+  void [appellation, site, designation]
 })
 
 it('gives version 1 wines no appellation', () => {

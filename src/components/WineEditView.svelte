@@ -16,8 +16,8 @@
   let { wine, ondone }: { wine: Wine; ondone: () => void } = $props()
 
   function editable(w: Wine): WineDraft {
-    const { name, producer, vintage, grapes, grapeShares, region, appellation, country, color, sizeCl, tags, lwin } = $state.snapshot(w)
-    return { name, producer, vintage, grapes, grapeShares, region, appellation, country, color, sizeCl, tags, lwin }
+    const { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin } = $state.snapshot(w)
+    return { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin }
   }
 
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */
@@ -98,6 +98,7 @@
 <WineForm
   bind:draft
   title={t('form.editWine')}
+  photoTexts={() => photos.texts()}
   saving={saving || store.restoring}
   onsave={saveEdit}
   oncancel={cancelEdit}
@@ -106,7 +107,15 @@
     <PhotoEdit {photos} />
   {/snippet}
   {#snippet lookup(typed: () => WineDraft, commitTyped: () => void, dropGrapeLookup: () => void)}
-    <DetailsLookup bind:draft bind:extras {typed} {commitTyped} {dropGrapeLookup} disabled={saving || store.restoring} />
+    <DetailsLookup
+      bind:draft
+      bind:extras
+      {typed}
+      {commitTyped}
+      {dropGrapeLookup}
+      disabled={saving || store.restoring}
+      photoTexts={() => photos.texts()}
+    />
   {/snippet}
   {#snippet extra()}
     {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}

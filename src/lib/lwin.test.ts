@@ -1,27 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDraft, type WineDraft } from './extract'
-import { applyLwin, completeFromLwin, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, parseLwinCode, search, words, type LwinWine } from './lwin'
+import { applyLwin, completeFromLwin, fillFromCode, findCodes, lwinFields, CONFIDENT, confidentMatch, displayName, duplicateOf, lwinColor, match, parseLwin, parseLwinCode, search, words, type LwinWine } from './lwin'
 import { makeWine } from './testing'
 
-const header = JSON.stringify({
-  format: 1,
-  tables: {
+const tables = {
     title: ['', 'Domaine', 'Chateau'],
     country: ['', 'France', 'Portugal'],
     region: ['', 'Burgundy', 'Bordeaux', 'Port'],
     subRegion: ['', 'Chablis', 'Sauternes', 'Champagne'],
     colour: ['', 'White', 'Red', 'Rose'],
     subType: ['', 'Still', 'Sparkling', 'Port'],
-  },
-})
+}
+const header = JSON.stringify({ format: 2, tables: { ...tables, site: ['', 'Fourchaume'], designation: ['', 'AOP', 'DOP'] } })
 const rows = [
-  ['1066540', '0', 'Vincent Dauvissat', 'Chablis', '1', '1', '1', '1', '1', '', ''],
-  ['1066553', '0', 'Vincent Dauvissat', 'Chablis Grand Cru, Les Clos', '1', '1', '1', '1', '1', '', ''],
-  ['1181812', '1', 'Jean Dauvissat', 'Chablis Premier Cru, Fourchaume', '1', '1', '1', '1', '1', '', ''],
-  ['1012361', '2', "d'Yquem", 'Sauternes', '1', '2', '2', '1', '1', '', ''],
-  ['1014033', '0', 'Krug', 'Grande Cuvee', '1', '0', '3', '1', '2', '', ''],
-  ['1100001', '0', 'Taylor', 'Vintage Port', '2', '3', '0', '2', '3', '1970', '2020'],
-  ['1100002', '0', 'Romanee', 'Rose', '1', '1', '0', '3', '1', '', ''],
+  ['1066540', '0', 'Vincent Dauvissat', 'Chablis', '1', '1', '1', '1', '1', '', '', '0', '1'],
+  ['1066553', '0', 'Vincent Dauvissat', 'Chablis Grand Cru, Les Clos', '1', '1', '1', '1', '1', '', '', '0', '1'],
+  ['1181812', '1', 'Jean Dauvissat', 'Chablis Premier Cru, Fourchaume', '1', '1', '1', '1', '1', '', '', '1', '1'],
+  ['1012361', '2', "d'Yquem", 'Sauternes', '1', '2', '2', '1', '1', '', '', '0', '1'],
+  ['1014033', '0', 'Krug', 'Grande Cuvee', '1', '0', '3', '1', '2', '', '', '0', '1'],
+  ['1100001', '0', 'Taylor', 'Vintage Port', '2', '3', '0', '2', '3', '1970', '2020', '0', '2'],
+  ['1100002', '0', 'Romanee', 'Rose', '1', '1', '0', '3', '1', '', '', '0', '0'],
 ]
 const index = parseLwin(`${header}\n${rows.map((r) => r.join('\t')).join('\n')}\n`)
 const byCode = (lwin: string) => index.wines.find((w) => w.lwin === lwin)!
@@ -51,18 +49,30 @@ describe('parseLwin', () => {
       subRegion: 'Chablis',
       colour: 'White',
       subType: 'Still',
+      site: 'Fourchaume',
+      designation: 'AOP',
       firstVintage: null,
       finalVintage: null,
     })
     expect(byCode('1100001')).toMatchObject({ firstVintage: 1970, finalVintage: 2020, subRegion: '' })
   })
 
+  it('reads a format 1 file, without site or designation', () => {
+    const old = parseLwin(`${JSON.stringify({ format: 1, tables })}\n${rows.map((r) => r.slice(0, 11).join('\t')).join('\n')}\n`)
+    expect(old.wines.find((w) => w.lwin === '1181812')).toMatchObject({ label: 'Chablis Premier Cru, Fourchaume', site: '', designation: '' })
+    expect(old.designations).toEqual([])
+  })
+
+  it('lists the known designations', () => {
+    expect(index.designations).toEqual(['AOP', 'DOP'])
+  })
+
   it('rejects an unknown format', () => {
-    expect(() => parseLwin('{"format":2,"tables":{}}\n')).toThrow()
+    expect(() => parseLwin('{"format":3,"tables":{}}\n')).toThrow()
   })
 
   it('does not index an empty producer key in byProducerWord', () => {
-    const withEmpty = parseLwin(`${header}\n1200001\t1\tDomaine\tGeneric\t1\t1\t0\t1\t1\t\t\n1200002\t0\t\tNo Producer\t1\t1\t0\t1\t1\t\t\n`)
+    const withEmpty = parseLwin(`${header}\n1200001\t1\tDomaine\tGeneric\t1\t1\t0\t1\t1\t\t\t0\t0\n1200002\t0\t\tNo Producer\t1\t1\t0\t1\t1\t\t\t0\t0\n`)
     expect(withEmpty.byProducerWord.has('')).toBe(false)
     expect(withEmpty.producerKeys).toEqual(['', ''])
   })
@@ -115,6 +125,12 @@ describe('match', () => {
     {
       name: 'label with producer and climat',
       draft: draft({ producer: 'Vincent Dauvissat', name: 'Chablis Grand Cru Les Clos', color: 'white' }),
+      want: '1066553',
+      confident: true,
+    },
+    {
+      name: 'climat typed as the site',
+      draft: draft({ producer: 'Vincent Dauvissat', name: 'Chablis', site: 'Les Clos', color: 'white' }),
       want: '1066553',
       confident: true,
     },
@@ -219,12 +235,29 @@ describe('applyLwin', () => {
     })
   }
 
+  it('keeps the site and designation of the draft when the wine has none', () => {
+    const draft = { ...emptyDraft(), site: 'Les Perrières', designation: 'AOC' }
+    expect(applyLwin(draft, byCode('1100002'))).toMatchObject({ site: 'Les Perrières', designation: 'AOC' })
+  })
+
+  it('clears the site and designation the replaced wine gave', () => {
+    const picked = applyLwin(emptyDraft(), byCode('1181812'))
+    expect(applyLwin(picked, byCode('1100002'), byCode('1181812'))).toMatchObject({ site: '', designation: '' })
+  })
+
+  it('keeps a site typed over the replaced wine', () => {
+    const picked = { ...applyLwin(emptyDraft(), byCode('1181812')), site: 'Vaulorent' }
+    expect(applyLwin(picked, byCode('1100002'), byCode('1181812')).site).toBe('Vaulorent')
+  })
+
   it('fills name, producer and place', () => {
     expect(applyLwin(emptyDraft(), byCode('1181812'))).toMatchObject({
       name: 'Chablis Premier Cru, Fourchaume',
       producer: 'Domaine Jean Dauvissat',
       region: 'Burgundy',
       appellation: 'Chablis',
+      site: 'Fourchaume',
+      designation: 'AOP',
       country: 'France',
     })
     expect(applyLwin(emptyDraft(), byCode('1100001'))).toMatchObject({ region: 'Port', appellation: '' })
@@ -233,11 +266,15 @@ describe('applyLwin', () => {
 
 describe('lwinFields', () => {
   it('names the fields the wine gives', () => {
-    expect(lwinFields(byCode('1181812'))).toEqual(['name', 'producer', 'region', 'appellation', 'country', 'color', 'lwin'])
+    expect(lwinFields(byCode('1181812'))).toEqual(['name', 'producer', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'lwin'])
+  })
+
+  it('names the site and designation the replaced wine gave', () => {
+    expect(lwinFields(byCode('1100002'), byCode('1181812'))).toEqual(expect.arrayContaining(['site', 'designation']))
   })
 
   it('leaves out the fields the wine leaves empty', () => {
-    const partial = { ...byCode('1066553'), producer: '', region: '', subRegion: '', country: '', colour: '' }
+    const partial = { ...byCode('1066553'), producer: '', region: '', subRegion: '', designation: '', country: '', colour: '' }
     expect(lwinFields(partial)).toEqual(['name', 'lwin'])
   })
 })
@@ -279,13 +316,15 @@ describe('appellation from LWIN', () => {
 
 describe('completeFromLwin', () => {
   it('fills only empty fields', () => {
-    const draft = { ...emptyDraft(), name: 'Clos', region: 'Bourgogne', color: 'other' as const }
-    expect(completeFromLwin(draft, byCode('1066553'))).toMatchObject({
+    const draft = { ...emptyDraft(), name: 'Clos', region: 'Bourgogne', designation: 'AOC', color: 'other' as const }
+    expect(completeFromLwin(draft, byCode('1181812'))).toMatchObject({
       name: 'Clos',
       region: 'Bourgogne',
+      site: 'Fourchaume',
+      designation: 'AOC',
       country: 'France',
       color: 'white',
-      lwin: '1066553',
+      lwin: '1181812',
     })
   })
 
@@ -339,5 +378,22 @@ describe('duplicateOf', () => {
     ]
     const draft = { ...emptyDraft(), name: 'Les Clos', producer: 'Dauvissat', vintage: 2019, sizeCl: 75, lwin: '1066553' }
     expect(duplicateOf(draft, both)?.id).toBe('coded')
+  })
+})
+
+describe('fillFromCode', () => {
+  const cases: { name: string; wine: { site: string; designation: string }; want: object | null }[] = [
+    { name: 'fills both', wine: { site: '', designation: '' }, want: { site: 'Fourchaume', designation: 'AOP' } },
+    { name: 'keeps a typed site', wine: { site: 'Vaulorent', designation: ' ' }, want: { designation: 'AOP' } },
+    { name: 'nothing to fill', wine: { site: 'Vaulorent', designation: 'AOC' }, want: null },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(fillFromCode(c.wine, byCode('1181812'))).toEqual(c.want)
+    })
+  }
+
+  it('gives nothing when the wine in LWIN has neither', () => {
+    expect(fillFromCode({ site: '', designation: '' }, byCode('1100002'))).toBeNull()
   })
 })

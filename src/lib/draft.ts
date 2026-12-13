@@ -13,6 +13,8 @@ export interface WineDraft {
   grapeShares: GrapeShares
   region: string
   appellation: string
+  site: string
+  designation: string
   country: string
   color: WineColor
   sizeCl: number
@@ -30,6 +32,8 @@ export function emptyDraft(): WineDraft {
     grapeShares: {},
     region: '',
     appellation: '',
+    site: '',
+    designation: '',
     country: '',
     color: 'red',
     sizeCl: STANDARD_SIZE_CL,
@@ -56,10 +60,11 @@ export function wineKey(w: Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'si
   return JSON.stringify([identity(w.name), identity(w.producer), w.vintage ?? 'nv', w.sizeCl])
 }
 
-/** A wine as matchWine sees it; `name` is its nameKey. */
+/** A wine as matchWine sees it; `name` is its nameKey and `site` its site's identity. */
 export interface MatchRow {
   lwin: string | null
   name: string
+  site: string
   vintage: number | null
   sizeCl: number
   /** Its vintage, size or code was not understood, so they may not be its own. */
@@ -70,21 +75,23 @@ export interface MatchRow {
 export interface MatchCandidate {
   lwin: string | null
   names: string[]
+  site: string
   vintage: number | null
   sizeCl: number
   unsure?: boolean
 }
 
-type Matchable = Pick<WineDraft, 'name' | 'producer' | 'vintage' | 'sizeCl' | 'lwin'>
+/** What matchWine compares of a wine or draft. */
+export type Matchable = Pick<WineDraft, 'name' | 'producer' | 'site' | 'vintage' | 'sizeCl' | 'lwin'>
 
 /** The MatchRow of a wine or draft. */
 export function matchRow(w: Matchable): MatchRow {
-  return { lwin: w.lwin, name: nameKey(w), vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, name: nameKey(w), site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
 /** The MatchCandidate of a wine or draft, known by its own name only. */
 export function matchCandidate(w: Matchable): MatchCandidate {
-  return { lwin: w.lwin, names: [nameKey(w)], vintage: w.vintage, sizeCl: w.sizeCl }
+  return { lwin: w.lwin, names: [nameKey(w)], site: identity(w.site), vintage: w.vintage, sizeCl: w.sizeCl }
 }
 
 /**
@@ -102,13 +109,14 @@ export function matchCandidate(w: Matchable): MatchCandidate {
  *   none     | any code, same name        | earliest such candidate
  *   any      | other code or other name   | new wine
  *
- * After a match, the caller sets a claimed code on the candidate and adds
- * `row.name` to its names, so later rows see both.
+ * "Same name" also needs a site that does not differ: an empty site is unknown, so it fits any.
+ * After a match, the caller sets a claimed code and site on the candidate and adds
+ * `row.name` to its names, so later rows see them.
  */
 export function matchWine<C extends MatchCandidate>(row: MatchRow, candidates: readonly C[]): C | undefined {
   if (row.unsure) return undefined
   const fits = candidates.filter((c) => !c.unsure && c.vintage === row.vintage && c.sizeCl === row.sizeCl)
-  const named = fits.filter((c) => c.names.includes(row.name))
+  const named = fits.filter((c) => c.names.includes(row.name) && (!c.site || !row.site || c.site === row.site))
   if (row.lwin !== null) return fits.find((c) => c.lwin === row.lwin) ?? named.find((c) => c.lwin === null)
   return named.find((c) => c.lwin === null) ?? named[0]
 }

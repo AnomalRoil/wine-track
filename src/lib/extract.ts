@@ -3,6 +3,8 @@ import { ask, describeBlock, searchAndParse, type Auth, type FailureKind, type R
 import type { Completion } from './csvImport'
 import { changedFields, emptyDraft, type WineDraft } from './draft'
 import { toShare, type GrapeShares } from './grapes'
+import { labelTextSection, MAX_PHOTO_TEXT, type PhotoTexts } from './photoText'
+import { MAX_PHOTOS } from './photos'
 import { shownAppellation } from './place'
 import type { Model } from './settings.svelte'
 import { STANDARD_SIZE_CL, type Aging } from './types'
@@ -17,12 +19,22 @@ const WineExtraction = z.object({
   vintage: z.number().int().nullable(),
   grapes: z.array(z.string()),
   appellation: z.string().nullable(),
+  // Defaults keep answers recorded before these fields existed readable.
+  site: z.string().nullable().default(null),
+  designation: z.string().nullable().default(null),
   region: z.string().nullable(),
   country: z.string().nullable(),
   color: z.enum(['red', 'white', 'rose', 'orange', 'sparkling', 'sweet', 'fortified', 'unknown']),
   volumeCl: z.number().nullable(),
 })
 export type WineExtraction = z.infer<typeof WineExtraction>
+
+/** One text per photo, in the order sent. */
+const PhotoTexts = z.object({ texts: z.array(z.string()) })
+
+const LabelRead = WineExtraction.extend(PhotoTexts.shape)
+/** A label extraction with the text of each photo. */
+export type LabelRead = z.infer<typeof LabelRead>
 
 const GrapeLookup = z.object({
   grapes: z.array(z.object({ name: z.string(), percent: z.number().nullable() })),
@@ -71,6 +83,8 @@ export function toWineDraft(e: WineExtraction | null): WineDraft {
     grapeShares: {},
     region,
     appellation: shownAppellation({ appellation: e.appellation ?? '', region }),
+    site: e.site?.trim() ?? '',
+    designation: e.designation?.trim() ?? '',
     country: e.country?.trim() ?? '',
     color: e.color === 'unknown' ? 'other' : e.color,
     sizeCl,
@@ -80,7 +94,7 @@ export function toWineDraft(e: WineExtraction | null): WineDraft {
 }
 
 /** Draft fields a label can supply. */
-const LABEL_FIELDS = ['name', 'producer', 'vintage', 'grapes', 'grapeShares', 'region', 'appellation', 'country', 'color', 'sizeCl'] as const
+const LABEL_FIELDS = ['name', 'producer', 'vintage', 'grapes', 'grapeShares', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'sizeCl'] as const
 
 /**
  * Fills the fields of `draft` not in `touched` with what the label reads.
@@ -91,6 +105,13 @@ export function mergeExtraction(draft: WineDraft, e: WineExtraction, touched: Re
   return { ...draft, ...Object.fromEntries(LABEL_FIELDS.filter((f) => !touched.has(f)).map((f) => [f, label[f]])) }
 }
 
+const TRANSCRIBE_RULE = `- texts: one entry per photo, in the order sent: all the text visible on it, transcribed as
+  written in its own language, without translating or correcting it, one line per label line,
+  at most ${MAX_PHOTO_TEXT} characters; an empty string when the photo shows no text.`
+
+/** Room for the longest texts of the most photos, at a pessimistic two characters a token: a cut answer fails whole. */
+const TEXTS_TOKENS = (MAX_PHOTOS * MAX_PHOTO_TEXT) / 2
+
 const EXTRACT_PROMPT = `These photos show the labels of one wine bottle: front, back, or both.
 Extract the wine's details, combining what every photo shows. Use null for any field that
 is not legible or not present.
@@ -99,27 +120,53 @@ is not legible or not present.
   (e.g. Chablis implies Chardonnay); otherwise an empty list.
 - appellation: the appellation (AOC, AOP, DOC, AVA…) or sub-region as printed, e.g.
   "Pauillac" or "Chablis Premier Cru"; null when none is printed, or when it names
-  the whole region (Champagne): then it is the region.
+  the whole region (Champagne): then it is the region. Leave out the designation:
+  "Barolo DOCG" → "Barolo".
+- site: the climat, lieu-dit or named vineyard within the appellation as printed, e.g.
+  "Les Perrières" for "Meursault 1er Cru Les Perrières"; null when none is printed.
+- designation: the kind of appellation as printed: AOP, AOC, DOCG, DOC, DO, DOCa, AVA, IGP,
+  IGT, GI, Prädikatswein…; null when none is printed.
 - region: the wider wine region, e.g. "Bordeaux" or "Burgundy": as printed, or the
   region the appellation belongs to.
 - color: infer from the label and your knowledge of the appellation; "sweet" means
   dessert wine; use "unknown" if you cannot tell.
-- volumeCl: the bottle volume printed on the label, in centiliters (75 cl → 75, 1.5 L → 150).`
+- volumeCl: the bottle volume printed on the label, in centiliters (75 cl → 75, 1.5 L → 150).
+${TRANSCRIBE_RULE}`
 
-/** Reads a wine from the JPEG photos of its labels, all sent in one request. */
-export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[], signal?: AbortSignal): Promise<Result<WineExtraction>> {
+function images(jpegsBase64: string[]) {
+  return jpegsBase64.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } }))
+}
+
+/**
+ * Reads a wine, and the text of each photo, from the JPEG photos of its labels, all sent in one
+ * request. `texts` are those already known for these photos, maybe corrected by the user.
+ */
+export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[], signal?: AbortSignal, texts: PhotoTexts = []): Promise<Result<LabelRead>> {
   return ask({
     task: 'label',
     auth,
     model,
-    content: [
-      ...jpegsBase64.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })),
-      { type: 'text', text: EXTRACT_PROMPT },
-    ],
-    schema: WineExtraction,
-    maxTokens: 2000,
+    content: [...images(jpegsBase64), { type: 'text', text: EXTRACT_PROMPT + labelTextSection(texts) }],
+    schema: LabelRead,
+    maxTokens: 1000 + TEXTS_TOKENS,
     timeoutMs: 90_000,
     signal,
+  })
+}
+
+const TRANSCRIBE_PROMPT = `These photos show a wine bottle and its labels. Transcribe the text on each photo.
+${TRANSCRIBE_RULE}`
+
+/** Reads the text of each JPEG photo of a wine, all sent in one request. */
+export function transcribePhotos(auth: Auth, model: Model, jpegsBase64: string[]): Promise<Result<z.infer<typeof PhotoTexts>>> {
+  return ask({
+    task: 'transcribe',
+    auth,
+    model,
+    content: [...images(jpegsBase64), { type: 'text', text: TRANSCRIBE_PROMPT }],
+    schema: PhotoTexts,
+    maxTokens: 500 + TEXTS_TOKENS,
+    timeoutMs: 90_000,
   })
 }
 
@@ -132,7 +179,7 @@ const MAX_QUERY_FIELD = 120
  * and cannot close the tags that delimit them in prompts.
  */
 export function wineQuery(draft: WineDraft): string {
-  return [draft.producer, draft.name, draft.vintage ?? '', draft.appellation, draft.region, draft.country]
+  return [draft.producer, draft.name, draft.vintage ?? '', draft.appellation, draft.site, draft.region, draft.country]
     .map((field) => String(field).replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_QUERY_FIELD))
     .filter(Boolean)
     .join(' ')
@@ -156,10 +203,10 @@ export function canLookupGrapes(draft: WineDraft): boolean {
   return Boolean(draft.name.trim() || draft.producer.trim() || draft.appellation.trim() || draft.region.trim())
 }
 
-export function grapePrompt(draft: WineDraft): string {
+export function grapePrompt(draft: WineDraft, texts: PhotoTexts = []): string {
   return `What grape varieties (encépagement) is this wine made from, and in what proportions?
 <wine>${wineTag(draft)}</wine>
-${DATA_ONLY}
+${DATA_ONLY}${labelTextSection(texts)}
 Search the web for this exact wine and vintage: the producer's technical sheet first, then
 merchants and critics. Blends often change from one vintage to the next.
 - grapes: each variety with its percent of the blend as the source states it for this wine
@@ -194,15 +241,16 @@ export function readGrapeLookup(data: GrapeLookup): GrapesFound {
   return { grapes, grapeShares, sourceUrl: printed ? webUrl(data.sourceUrl) : null }
 }
 
-export function lookupGrapes(auth: Auth, model: Model, draft: WineDraft): Promise<Result<GrapeLookup>> {
-  return searchAndParse('grapes', auth, model, grapePrompt(draft), GrapeLookup)
+/** `texts`: the text read on the wine's photos. */
+export function lookupGrapes(auth: Auth, model: Model, draft: WineDraft, texts: PhotoTexts = []): Promise<Result<GrapeLookup>> {
+  return searchAndParse('grapes', auth, model, grapePrompt(draft, texts), GrapeLookup)
 }
 
 /** The drinking-window question for `draft`, preferring windows published for this exact wine and vintage. */
-export function agingPrompt(draft: WineDraft): string {
+export function agingPrompt(draft: WineDraft, texts: PhotoTexts = []): string {
   return `Give the drinking window and serving advice for this exact wine and vintage.
 <wine>${wineTag(draft)}</wine>
-${DATA_ONLY}
+${DATA_ONLY}${labelTextSection(texts)}
 Search the web for the drinking window, and take it from the first of these sources that gives one:
 1. "producer": the producer's own window for this wine and vintage (technical sheet, website, newsletter).
 2. "merchant": a wine merchant's published window for this wine and vintage.
@@ -225,8 +273,8 @@ longer than a quick estimate suggests: allow for the full ageing potential of th
 // Someone is waiting on the form: a third search can reach a merchant or critic, with some judgment between sources.
 const AGING_SEARCH: SearchOptions = { maxUses: 3, effort: 'medium', maxTokens: 8000, timeoutMs: 120_000 }
 
-export function lookupAging(auth: Auth, model: Model, draft: WineDraft): Promise<Result<AgingLookup>> {
-  return searchAndParse('aging', auth, model, agingPrompt(draft), AgingLookup, AGING_SEARCH)
+export function lookupAging(auth: Auth, model: Model, draft: WineDraft, texts: PhotoTexts = []): Promise<Result<AgingLookup>> {
+  return searchAndParse('aging', auth, model, agingPrompt(draft, texts), AgingLookup, AGING_SEARCH)
 }
 
 const WineCompletions = z.object({
@@ -284,6 +332,8 @@ const DetailsLookupSchema = z.object({
   grapes: GrapeLookup,
   region: z.string().nullable(),
   appellation: z.string().nullable(),
+  site: z.string().nullable().default(null),
+  designation: z.string().nullable().default(null),
   country: z.string().nullable(),
   color: WineExtraction.shape.color,
   aging: AgingLookup.omit({ profile: true }),
@@ -300,10 +350,10 @@ export type DetailsLookup = Omit<DetailsLookupData, 'aging'> & {
 }
 
 /** One question for everything a wine entered by hand lacks: grapes, place, color, drinking window and market value. */
-export function detailsPrompt(draft: WineDraft, currency: string): string {
+export function detailsPrompt(draft: WineDraft, currency: string, texts: PhotoTexts = []): string {
   return `Find the details of this exact wine and vintage, in a ${draft.sizeCl} cl bottle.
 <wine>${wineTag(draft)}</wine>
-${DATA_ONLY}
+${DATA_ONLY}${labelTextSection(texts)}
 Search the web: the producer's technical sheet first, then merchants, critics and auction results.
 Use null, an empty list or "unknown" for anything you cannot establish; never guess.
 - grapes: the varieties and their percent of the blend as a source states them for this wine
@@ -313,6 +363,9 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
   when nothing reliable was found (empty list). grapes.sourceUrl: the page that states them.
 - region: the wider wine region, e.g. "Bordeaux"; appellation: the appellation or sub-region,
   e.g. "Pauillac", null when it would only repeat the region; country: the country.
+- site: the climat, lieu-dit or named vineyard within the appellation, e.g. "Les Perrières", when
+  the wine comes from one and a source states it; null otherwise.
+- designation: the kind of appellation, e.g. AOP, DOCG, DOC, DO, AVA, IGP; null when no source states it.
 - color: "sweet" means dessert wine; "unknown" if you cannot tell. Keep the color given with the wine
   unless a source shows it is wrong.
 - aging: the drinking window and serving advice. Take the window from the first of these sources
@@ -330,6 +383,6 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
 
 const DETAILS_SEARCH: SearchOptions = { maxUses: 5, effort: 'medium', maxTokens: 12_000, timeoutMs: 180_000 }
 
-export function lookupDetails(auth: Auth, model: Model, draft: WineDraft, currency: string): Promise<Result<DetailsLookup>> {
-  return searchAndParse('details', auth, model, detailsPrompt(draft, currency), DetailsLookupSchema, DETAILS_SEARCH)
+export function lookupDetails(auth: Auth, model: Model, draft: WineDraft, currency: string, texts: PhotoTexts = []): Promise<Result<DetailsLookup>> {
+  return searchAndParse('details', auth, model, detailsPrompt(draft, currency, texts), DetailsLookupSchema, DETAILS_SEARCH)
 }

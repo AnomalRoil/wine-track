@@ -3,6 +3,7 @@ import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
 import { racksOf, slotName } from './racks'
+import { identity } from './text'
 import { aromaFamily, type ScaleName } from './tasting'
 import { BOTTLE_SIZES, type Aging, type Placement, type Rack, type Wine } from './types'
 
@@ -27,9 +28,26 @@ export function aromaLabel(id: string): string {
   return aromaFamily(id) ? t(`tasting.aroma.${id}` as MessageKey) : id
 }
 
-/** "Name 2015", falling back to the producer when the wine has no name. */
-export function wineLabel(w: Wine): string {
-  return [w.name || w.producer, w.vintage].filter(Boolean).join(' ')
+type Named = Pick<Wine, 'name' | 'producer' | 'vintage'>
+
+/** Whole words only, so producer "Ott" stays visible next to "Cuvée Lotti". */
+function words(s: string): string {
+  return ` ${identity(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+}
+
+/** The producer to show beside the name: '' when the name is empty or already contains the producer's words. */
+export function shownProducer(w: Named): string {
+  return w.name && !words(w.name).includes(words(w.producer)) ? w.producer : ''
+}
+
+/** A wine as two lines for lists: the name (the producer when unnamed), then "Producer · 2015". */
+export function wineLines(w: Named): { name: string; detail: string } {
+  return { name: w.name || w.producer, detail: [shownProducer(w), w.vintage].filter(Boolean).join(' · ') }
+}
+
+/** A wine on one line: "Name 2015 · Producer", so a truncated row keeps the name and vintage. */
+export function wineLabel(w: Named): string {
+  return [[w.name || w.producer, w.vintage].filter(Boolean).join(' '), shownProducer(w)].filter(Boolean).join(' · ')
 }
 
 export function rackName(rack: Rack): string {

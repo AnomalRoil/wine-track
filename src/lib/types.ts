@@ -95,6 +95,10 @@ export interface Wine extends Aging {
   region: string
   /** Appellation or sub-region within the region, e.g. Pauillac; free text, '' when unknown. */
   appellation: string
+  /** Climat or lieu-dit within the appellation, e.g. Les Perrières; '' when unknown. */
+  site: string
+  /** Kind of appellation, e.g. AOP, DOCG, AVA; '' when unknown. */
+  designation: string
   country: string
   color: WineColor
   sizeCl: number
@@ -242,4 +246,6 @@ export interface Photo {
   /** The uncropped image, kept with `crop` so the crop can change or be reset. */
   original?: Blob
   crop?: Crop
+  /** The text visible on the photo, one line per label line; '' when none was found, absent until read. */
+  text?: string
 }

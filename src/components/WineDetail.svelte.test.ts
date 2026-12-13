@@ -1,12 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { parseImport } from '../lib/csvImport'
 import * as db from '../lib/db'
 import { cropPhoto, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
+import { SHEET_DEBOUNCE_MS } from '../lib/sheetFile.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
-import { makeMovement, makeTasting, makeWine } from '../lib/testing'
+import { fakeJpeg, makeMovement, makeTasting, makeWine } from '../lib/testing'
+import { transcribeWine } from '../lib/transcribe'
 import WineDetail from './WineDetail.svelte'
 
 vi.mock('../lib/db')
@@ -14,6 +17,7 @@ vi.mock('../lib/store.svelte', async (original) => {
   const store = await original<typeof import('../lib/store.svelte')>()
   return { ...store, patchWine: vi.fn(store.patchWine) }
 })
+vi.mock('../lib/transcribe')
 vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
   processPhoto: vi.fn(async () => new Blob(['resized'], { type: 'image/jpeg' })),
@@ -188,6 +192,25 @@ it('shows the appellation before the region and saves an edited one', async () =
 
   await vi.waitFor(() => expect(store.wines[0].appellation).toBe('Saint-Julien'))
   expect(store.wines[0].region).toBe('Bordeaux')
+})
+
+it('shows the site below the place and the designation as a chip, and saves an edited site', async () => {
+  store.wines = [makeWine({ vintage: 2019, appellation: 'Meursault', site: 'Les Perrières', designation: 'AOC', region: 'Burgundy' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect([...document.querySelectorAll('.where')].map((e) => e.textContent)).toEqual(['2019 · Meursault · Burgundy', 'Les Perrières'])
+  expect([...document.querySelectorAll('.tags .chip')].map((e) => e.textContent)).toContain('AOC')
+  await fireEvent.click(button('Edit wine'))
+  const site = screen.getByLabelText<HTMLInputElement>('Site')
+  expect(site.value).toBe('Les Perrières')
+  expect(screen.getByLabelText<HTMLInputElement>('Designation').value).toBe('AOC')
+  await fireEvent.input(site, { target: { value: 'Les Charmes' } })
+
+  await fireEvent.click(button('Save'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].site).toBe('Les Charmes'))
+  expect(store.wines[0].designation).toBe('AOC')
 })
 
 const pickPhoto = (input: HTMLInputElement) =>
@@ -713,7 +736,7 @@ it('opens the cover in the viewer and closes it on Escape', async () => {
   await vi.waitFor(() => expect(dialog.querySelector('.stage img')).not.toBeNull())
 
   await fireEvent.keyDown(dialog, { key: 'Escape' })
-  expect(screen.queryByRole('dialog')).toBeNull()
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
 it('keeps adding and editing a tasting mutually exclusive', async () => {
@@ -748,4 +771,117 @@ it('crops a photo of a stored tasting from its summary', async () => {
 
   await vi.waitFor(() => expect(store.tastings[0].sheet?.photoIds).toEqual(['p1', 'c1']))
   expect(vi.mocked(db.putTasting).mock.calls[0].slice(1)).toEqual([[cropped], ['p2']])
+})
+
+it('reads the photo text in the background, again once the photos change', async () => {
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(transcribeWine).toHaveBeenCalledExactlyOnceWith('w1')
+
+  store.wines[0] = { ...store.wines[0], photoIds: ['added'] }
+  await vi.waitFor(() => expect(transcribeWine).toHaveBeenCalledTimes(2))
+  store.wines[0] = { ...store.wines[0], name: 'Renamed' }
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(transcribeWine).toHaveBeenCalledTimes(2)
+})
+
+it('saves a text edited in the viewer on the stored photo', async () => {
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([id]), text: 'MUSAR' }))
+  vi.mocked(db.putPhotos).mockResolvedValue()
+  store.wines = [makeWine({ photoIds: ['front', 'back'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+
+  await fireEvent.click(thumbs()[1])
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await vi.waitFor(() => expect(text.value).toBe('MUSAR'))
+  await fireEvent.input(text, { target: { value: 'Château Musar\nGaston Hochar' } })
+  await fireEvent.change(text)
+
+  await vi.waitFor(() => expect(db.putPhotos).toHaveBeenCalledWith([{ id: 'back', blob: expect.any(Blob), text: 'Château Musar\nGaston Hochar' }]))
+})
+
+/** Waits until the sheet the page shows is built, past the debounce. */
+const sheetBuilt = () => new Promise((resolve) => setTimeout(resolve, SHEET_DEBOUNCE_MS + 50))
+
+function stubShare() {
+  const share = vi.fn(async (_: { files: File[] }) => {})
+  vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share })
+  return share
+}
+
+it('shares the wine as a PDF named after it', async () => {
+  const share = stubShare()
+  store.tastings = [makeTasting({ notes: 'Ripe plums' })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
+  await fireEvent.click(button('Share as PDF'))
+  expect(share).toHaveBeenCalledOnce()
+  const [file] = share.mock.calls[0][0].files
+  expect(file).toMatchObject({ name: 'producer-wine-2020.pdf', type: 'application/pdf' })
+  const text = await file.text()
+  expect(text.startsWith('%PDF-1.4')).toBe(true)
+  expect(text).toContain('(Ripe plums) Tj')
+  expect(button('Share as PDF').disabled).toBe(false)
+})
+
+it('shares a prepared sheet within the tap, with no await before', async () => {
+  const share = stubShare()
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
+  button('Share as PDF').click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('asks for a second tap when the sheet is not built yet', async () => {
+  const share = stubShare()
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(button('Share as PDF'))
+  const dialog = await screen.findByRole('dialog', { name: 'Your PDF is ready.' })
+  expect(share).not.toHaveBeenCalled()
+  within(dialog).getByRole('button', { name: 'Share' }).click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(share.mock.calls[0][0].files[0].name).toBe('producer-wine-2020.pdf')
+})
+
+const changes = [
+  { name: 'a wine field', change: () => (store.wines[0] = { ...store.wines[0], name: 'Clos' }), shows: '(Clos 2020) Tj' },
+  { name: 'a tasting', change: () => (store.tastings = [makeTasting({ notes: 'Smoky' })]), shows: '(Smoky) Tj' },
+  { name: 'the language', change: () => (settings.locale = 'fr'), shows: '(Un vin rouge.) Tj' },
+  { name: 'the temperature unit', change: () => (settings.tempUnit = 'F'), shows: '(61' },
+  { name: 'the cover photo', change: () => (store.wines[0] = { ...store.wines[0], photoIds: ['p'] }), shows: '/Width 30' },
+]
+it.each(changes)('rebuilds the sheet after $name changes', async ({ change, shows }) => {
+  const share = stubShare()
+  settings.tempUnit = 'C'
+  store.wines = [makeWine({ servingMinC: 16, servingMaxC: 18 })]
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([fakeJpeg(30, 40)]) }))
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await sheetBuilt()
+  change()
+  await tick()
+  button(/Share as PDF|Partager en PDF/).click()
+  expect(share).not.toHaveBeenCalled()
+  await fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' })
+
+  await sheetBuilt()
+  button(/Share as PDF|Partager en PDF/).click()
+  expect(share).toHaveBeenCalledOnce()
+  expect(await share.mock.calls[0][0].files[0].text()).toContain(shows)
+})
+
+it('dates the sheet anew after midnight', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 2, 1, 23, 59))
+    const share = stubShare()
+    render(WineDetail, { wineId: 'w1', onclose: () => {} })
+    await vi.advanceTimersByTimeAsync(SHEET_DEBOUNCE_MS + 50)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await vi.advanceTimersByTimeAsync(SHEET_DEBOUNCE_MS + 50)
+    button('Share as PDF').click()
+    expect(share).toHaveBeenCalledOnce()
+    expect(await share.mock.calls[0][0].files[0].text()).toContain('March 2, 2026')
+  } finally {
+    vi.useRealTimers()
+  }
 })

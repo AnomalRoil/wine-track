@@ -6,9 +6,10 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   import { applyRows, readDetails, reviewRows, type Extras, type ReviewRow } from '../lib/details'
   import { canLookupDetails, lookupDetails, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
+  import type { PhotoTexts } from '../lib/photoText'
   import { failureText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
-  import { matchLwin } from '../lib/lwinData.svelte'
+  import { findLwin, matchLwin } from '../lib/lwinData.svelte'
   import { suggestions } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
   import LookupReview from './LookupReview.svelte'
@@ -21,6 +22,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     commitTyped = () => {},
     dropGrapeLookup = () => {},
     disabled = false,
+    photoTexts = async () => [],
   }: {
     draft: WineDraft
     extras: Extras
@@ -31,6 +33,8 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     /** Drops the form's pending grape lookup, whose answer would change the draft under the review. */
     dropGrapeLookup?: () => void
     disabled?: boolean
+    /** The text read on the wine's photos, sent with the lookup. */
+    photoTexts?: () => Promise<PhotoTexts>
   } = $props()
 
   let online = $state(navigator.onLine)
@@ -61,15 +65,14 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     message = null
     const asking = ++lookups
     const sent = $state.snapshot(draft)
-    const [result, matches] = await Promise.all([
-      lookupDetails(settings, settings.model, sent, settings.currency),
-      sent.lwin ? Promise.resolve([]) : matchLwin([sent], 2),
+    const [result, match] = await Promise.all([
+      photoTexts().then((texts) => lookupDetails(settings, settings.model, sent, settings.currency, texts)),
+      sent.lwin ? findLwin([sent.lwin]).then(([wine]) => wine) : matchLwin([sent], 2).then(([results]) => confidentMatch(results ?? [])),
     ])
     if (asking !== lookups) return
     lookingUp = false
     // Compared with the form as it is now, so a field typed meanwhile is not proposed again.
     const now = typed()
-    const match = matches[0] && confidentMatch(matches[0])
     const lwin = match ? suggestions(now, completeFromLwin(now, match), 'lwin') : []
     const found = result.ok ? readDetails(now, result.data, settings.currency) : { suggestions: [], aging: null, value: null }
     // A value the user cannot see is never applied unasked.

@@ -2,6 +2,7 @@
   import { tick } from 'svelte'
   import { cleanAging, lastYear, mergeAging, NO_AGING, phaseOf, profileAxes, timeline as timelineOf, WINDOW_KEYS } from '../lib/aging'
   import { thisYear } from '../lib/due'
+  import { photoTexts } from '../lib/photoDraft.svelte'
   import { t } from '../lib/i18n.svelte'
   import { patchWine, store, storeGeneration, type Patched } from '../lib/store.svelte'
   import type { Aging, Wine } from '../lib/types'
@@ -77,7 +78,7 @@
   {#if editing}
     <form onsubmit={save}>
       <fieldset disabled={saving || store.restoring}>
-        <AgingFields bind:aging={draft} {wine} />
+        <AgingFields bind:aging={draft} {wine} photoTexts={() => photoTexts(wine.photoIds)} />
         {#if problem}<p class="error">{t(problem === 'stale' ? 'form.stale' : 'form.saveFailed')}</p>{/if}
 
         <div class="row actions">

@@ -15,6 +15,7 @@ import {
   backupSnapshot,
   currentStock,
   drink,
+  fillWines,
   initStore,
   moveBottle,
   patchCellar,
@@ -24,6 +25,9 @@ import {
   removeRack,
   removeTasting,
   removeWine,
+  photoTextRevision,
+  savePhotoTexts,
+  saveThumb,
   replaceTastingPhoto,
   restore,
   patchWine,
@@ -44,10 +48,12 @@ vi.mock('./db', () => ({
   deleteRack: vi.fn(),
   deleteTasting: vi.fn(),
   deleteWine: vi.fn(),
+  getPhoto: vi.fn(),
   loadAll: vi.fn(),
   putCellars: vi.fn(),
   putImport: vi.fn(),
   putMovements: vi.fn(),
+  putPhotos: vi.fn(),
   putRacks: vi.fn(),
   putTasting: vi.fn(),
   putWine: vi.fn(),
@@ -78,7 +84,7 @@ const rack: Rack = { id: 'r', cellarId: 'home', name: '', columns: 2, rows: 3, d
 
 beforeEach(() => {
   pending = []
-  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putRacks, db.putTasting, db.putWine, db.putWineTasting, db.replaceAll, db.updatePlacements])
+  for (const write of [db.deleteCellar, db.deleteMovement, db.deleteRack, db.deleteTasting, db.deleteWine, db.putCellars, db.putImport, db.putMovements, db.putPhotos, db.putRacks, db.putTasting, db.putWine, db.putWineTasting, db.replaceAll, db.updatePlacements])
     vi.mocked(write).mockReset().mockImplementation(deferred)
   vi.mocked(db.loadAll).mockReset()
   Object.assign(store, {
@@ -371,6 +377,26 @@ it('stores the code an import gives to an uncoded wine', async () => {
   expect(vi.mocked(db.putImport).mock.calls.at(-2)?.[0].wines).toEqual([store.wines[0]])
 })
 
+it('stores the site an import gives to a wine without one', async () => {
+  store.wines = [makeWine({ id: 'old', name: 'Pommard 1er Cru', producer: 'Domaine X', vintage: 2018 })]
+  const ctx = { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() }
+  const rows = (site: string) => {
+    const parsed = parseImport(`name,producer,vintage,site,quantity\nPommard 1er Cru,Domaine X,2018,${site},1`, 2026)
+    if (!parsed.ok) throw new Error(parsed.error)
+    return parsed.rows
+  }
+
+  const first = applyImport(rows('Les Rugiens'), ctx)
+  const second = applyImport(rows('Les Epenots'), ctx)
+  await release(first, second)
+
+  expect(store.wines.map((w) => [w.id === 'old', w.site])).toEqual([
+    [true, 'Les Rugiens'],
+    [false, 'Les Epenots'],
+  ])
+  expect(vi.mocked(db.putImport).mock.calls.at(-2)?.[0].wines).toEqual([store.wines[0]])
+})
+
 it('keeps every field of overlapping wine edits', async () => {
   const aging = patchWine('w1', () => ({ drinkFrom: 2028, drinkUntil: 2040 }))
   const value = patchWine('w1', (w) => ({ value: 30, valueHistory: [...w.valueHistory, { date: '2026-01-01', value: 30 }] }))
@@ -379,6 +405,22 @@ it('keeps every field of overlapping wine edits', async () => {
 
   expect(store.wines[0]).toMatchObject({ drinkFrom: 2028, drinkUntil: 2040, value: 30, valueHistory: [{ date: '2026-01-01', value: 30 }], wished: true })
   expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[0]).toEqual(store.wines[0])
+})
+
+it('fills wines on the edits before it without marking them recent', async () => {
+  store.wines = [makeWine({ id: 'a', lwin: '1' }), makeWine({ id: 'b' })]
+  recent.touches = {}
+  const edit = patchWine('a', () => ({ site: 'Typed' }))
+  const filled = fillWines((w) => (w.lwin ? { site: w.site || 'Les Clos', designation: 'AOP' } : null))
+  await release(edit, filled)
+
+  expect(await filled).toBe(1)
+  expect(store.wines.map((w) => [w.site, w.designation])).toEqual([
+    ['Typed', 'AOP'],
+    ['', ''],
+  ])
+  expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[0]).toEqual(store.wines[0])
+  expect(Object.keys(recent.touches)).toEqual(['a'])
 })
 
 it('drops the share of a grape an edit removed', async () => {
@@ -531,8 +573,8 @@ it('appends the photo of a capture after the photos a duplicate gained meanwhile
 
 it('gives an uncoded duplicate the code of the capture added to it', async () => {
   store.wines = [makeWine({ lwin: null }), makeWine({ id: 'w2', lwin: '1066553' })]
-  const coded = addToWine('w1', [], '1066540', [], storeGeneration())
-  const kept = addToWine('w2', [], '1066540', [], storeGeneration())
+  const coded = addToWine('w1', [], makeWine({ lwin: '1066540' }), [], storeGeneration())
+  const kept = addToWine('w2', [], makeWine({ lwin: '1066540' }), [], storeGeneration())
   await release(coded, kept)
 
   expect(await kept).toBeNull()
@@ -540,12 +582,23 @@ it('gives an uncoded duplicate the code of the capture added to it', async () =>
   expect(vi.mocked(db.putWine).mock.calls.map(([w]) => [w.id, w.lwin])).toEqual([['w1', '1066540']])
 })
 
+it('gives a duplicate without a site the site of the capture added to it', async () => {
+  store.wines = [makeWine({ site: '' }), makeWine({ id: 'w2', site: 'Les Epenots' })]
+  const sited = addToWine('w1', [], makeWine({ site: ' Les Rugiens ' }), [], storeGeneration())
+  const kept = addToWine('w2', [], makeWine({ site: 'Les Rugiens' }), [], storeGeneration())
+  await release(sited, kept)
+
+  expect(await kept).toBeNull()
+  expect(store.wines.map((w) => w.site)).toEqual(['Les Rugiens', 'Les Epenots'])
+  expect(vi.mocked(db.putWine).mock.calls.map(([w]) => [w.id, w.site])).toEqual([['w1', 'Les Rugiens']])
+})
+
 it('adds nothing to a duplicate an earlier import gave another code', async () => {
   store.wines = [makeWine({ lwin: null })]
   const parsed = parseImport('name,producer,vintage,lwin\nWine,Producer,2020,1066553\n', 2026)
   if (!parsed.ok) throw new Error(parsed.error)
   const imported = applyImport(parsed.rows, { defaultCellarName: 'Home', date: '2026-01-01', now: 0, newId: () => crypto.randomUUID() })
-  const added = addToWine('w1', [], '1066540', [mv({ id: 'm', wineId: 'w1', cellarId: 'home', quantity: 2 })], storeGeneration())
+  const added = addToWine('w1', [], makeWine({ lwin: '1066540' }), [mv({ id: 'm', wineId: 'w1', cellarId: 'home', quantity: 2 })], storeGeneration())
   await release(imported, added)
 
   expect(await added).toBeNull()
@@ -903,5 +956,59 @@ describe('tasted-only wines', () => {
     expect(vi.mocked(db.deleteWine).mock.calls[0][0].id).toBe('w1')
     expect(store.wines).toEqual([])
     expect(store.tastings).toEqual([])
+  })
+})
+
+describe('photo text', () => {
+  const blob = new Blob(['jpeg'])
+  const stored = (id: string, text?: string) => ({ id, blob, ...(text === undefined ? {} : { text }) })
+
+  beforeEach(() => {
+    store.wines = [makeWine({ id: 'w1', photoIds: ['a', 'b', 'c'] })]
+    vi.mocked(db.getPhoto).mockReset().mockImplementation(async (id) => ({ a: stored('a'), b: stored('b', 'typed'), c: stored('c', '') })[id])
+  })
+
+  it('saves texts on the stored photos, replacing what they had', async () => {
+    const saved = savePhotoTexts({ a: 'MUSAR', b: 'Bekaa', gone: 'x' })
+    await release(saved)
+
+    expect(await saved).toBe(true)
+    expect(db.putPhotos).toHaveBeenCalledWith([stored('a', 'MUSAR'), stored('b', 'Bekaa')])
+  })
+
+  it('fills only the photos not read yet', async () => {
+    const saved = savePhotoTexts({ a: 'MUSAR', b: 'read', c: 'read' }, { fill: true })
+    await release(saved)
+
+    expect(db.putPhotos).toHaveBeenCalledWith([stored('a', 'MUSAR')])
+  })
+
+  it('counts the saves that change a photo', async () => {
+    const before = photoTextRevision()
+    await release(savePhotoTexts({ b: 'read' }, { fill: true }))
+    expect(photoTextRevision()).toBe(before)
+
+    await release(savePhotoTexts({ a: 'MUSAR' }))
+    expect(photoTextRevision()).toBe(before + 1)
+  })
+
+  it('writes nothing after a restore', async () => {
+    const since = storeGeneration() - 1
+    expect(await savePhotoTexts({ a: 'MUSAR' }, { since })).toBe(false)
+    expect(db.putPhotos).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed write', async () => {
+    vi.mocked(db.putPhotos).mockRejectedValueOnce(new Error('quota'))
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    expect(await savePhotoTexts({ a: 'MUSAR' })).toBe(false)
+  })
+
+  it('keeps the text when a thumbnail is saved', async () => {
+    const thumb = new Blob(['thumb'])
+    const saved = saveThumb({ id: 'b', blob, thumb }, storeGeneration())
+    await release(saved)
+
+    expect(db.putPhotos).toHaveBeenCalledWith([{ ...stored('b', 'typed'), thumb }])
   })
 })

@@ -26,6 +26,8 @@ const lesClos: LwinWine = {
   subType: 'Still',
   firstVintage: null,
   finalVintage: null,
+  site: '',
+  designation: '',
 }
 
 beforeEach(() => {
@@ -59,7 +61,7 @@ async function load(csv: string) {
 
 it('completes a coded row from its own code and keeps that code', async () => {
   vi.mocked(findLwin).mockImplementation(async (codes) => codes.map((c) => (c === '1066553' ? lesClos : null)))
-  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], codes: new Map(), cellars: [], movements: [] })
+  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   render(ImportPanel)
 
   await load('name,producer,vintage,lwin\nLes Clos,Dauvissat,2019,1066553\nChablis,Dauvissat,2019,')
@@ -71,6 +73,19 @@ it('completes a coded row from its own code and keeps that code', async () => {
   expect(vi.mocked(matchLwin).mock.calls.map(([drafts]) => drafts.map((d) => d.name))).toEqual([['Chablis']])
   const [rows] = vi.mocked(applyImport).mock.calls[0]
   expect(rows[0].draft).toMatchObject({ lwin: '1066553', region: 'Burgundy', appellation: 'Chablis', country: 'France' })
+})
+
+it('proposes the site and designation for a row whose place is complete', async () => {
+  vi.mocked(findLwin).mockImplementation(async (codes) => codes.map(() => ({ ...lesClos, site: 'Les Clos', designation: 'AOP' })))
+  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
+  render(ImportPanel)
+
+  await load('name,producer,vintage,region,appellation,country,lwin\nLes Clos,Dauvissat,2019,Burgundy,Chablis,France,1066553')
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept line' }))
+  await fireEvent.click(screen.getByRole('button', { name: /^Import/ }))
+
+  const [rows] = vi.mocked(applyImport).mock.calls[0]
+  expect(rows[0].draft).toMatchObject({ site: 'Les Clos', designation: 'AOP' })
 })
 
 it('matches by name a coded row whose code is unknown', async () => {
@@ -152,7 +167,7 @@ it('starts no further batch after leaving the screen', async () => {
 })
 
 it('imports rows with values it does not understand, listing what it emptied', async () => {
-  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], codes: new Map(), cellars: [], movements: [] })
+  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   render(ImportPanel)
 
   await load('name,vintage,quantity,purchase price\nClos,20x9,six,cheap\nPlain,2019,1,10\n,2019,1,')
@@ -194,7 +209,7 @@ async function loadCompleted() {
     ok: true,
     data: drafts.map(() => ({ grapes: ['Merlot'], region: 'Bordeaux', appellation: null, country: 'France' })),
   }))
-  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], codes: new Map(), cellars: [], movements: [] })
+  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   await load('name,country\nPetrus,\nLe Pin,Frankreich')
   await fireEvent.click(await screen.findByRole('button', { name: 'Complete with Claude (2)' }))
   await screen.findByText('5 completed fields await review. Only accepted fields are imported.')
@@ -286,7 +301,7 @@ it('keeps the region Claude found behind a pending LWIN one and sends Claude no 
     ok: true,
     data: drafts.map(() => ({ grapes: ['Chardonnay'], region: 'Chablis', appellation: null, country: 'France' })),
   }))
-  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], codes: new Map(), cellars: [], movements: [] })
+  vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   render(ImportPanel)
   await load('name,producer,vintage,lwin\nLes Clos,Dauvissat,2019,1066553')
   await fireEvent.click(await screen.findByRole('button', { name: 'Complete with Claude (1)' }))

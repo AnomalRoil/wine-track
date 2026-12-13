@@ -8,9 +8,10 @@ export type LwinRequest =
   | { kind: 'search'; query: string; limit: number }
   | { kind: 'match'; drafts: WineDraft[]; limit: number }
   | { kind: 'codes'; codes: string[] }
+  | { kind: 'designations' }
 
-/** Answer to a request, by kind: wines loaded (0 when none), search results, results per draft, wine per code. */
-export type LwinResult = { load: number; search: Scored[]; match: Scored[][]; codes: (LwinWine | null)[] }
+/** Answer to a request, by kind: wines loaded (0 when none), search results, results per draft, wine per code, designations. */
+export type LwinResult = { load: number; search: Scored[]; match: Scored[][]; codes: (LwinWine | null)[]; designations: string[] }
 
 let index: Promise<LwinIndex | null> | null = null
 
@@ -36,6 +37,8 @@ async function answer(request: LwinRequest): Promise<LwinResult[LwinRequest['kin
       return request.drafts.map((d) => (current ? match(current, d, request.limit) : []))
     case 'codes':
       return current ? findCodes(current, request.codes) : request.codes.map(() => null)
+    case 'designations':
+      return current?.designations ?? []
   }
 }
 
