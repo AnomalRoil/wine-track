@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { readJpeg } from './pdf'
+import { settings } from './settings.svelte'
+import { checkStructure, fakeJpeg, makeTasting, makeWine } from './testing'
+import { emptySheet } from './tasting'
+import { pdfName, sheetPdf, wineSheet, type Sheet } from './winePdf'
+
+beforeEach(() => {
+  settings.locale = 'en'
+})
+
+const NOW = new Date(2026, 11, 13, 12)
+
+const conterno = makeWine({
+  producer: 'Paolo Conterno',
+  name: 'Ginestra',
+  vintage: 2022,
+  appellation: 'Barolo',
+  region: 'Piedmont',
+  country: 'Italy',
+  grapes: ['Nebbiolo'],
+  drinkFrom: 2027,
+  drinkUntil: 2039,
+  servingMinC: 16,
+  servingMaxC: 16,
+  decantMinutes: 120,
+  profile: { body: 8, tannin: 9, sweetness: 0, acidity: 7, fizz: 0 },
+  tags: ['gift', 'cellar'],
+})
+
+function texts(sheet: Sheet): Record<string, string> {
+  return Object.fromEntries(sheet.blocks.flatMap((b) => (b.kind === 'text' ? [[b.label, b.text]] : [])))
+}
+
+describe('wineSheet', () => {
+  it('lists every known field after the latest tasting notes', () => {
+    const tastings = [
+      makeTasting({ id: 'a', date: '2026-03-02', rating: 4, notes: 'Older notes' }),
+      makeTasting({ id: 'b', date: '2026-05-10', rating: 5, notes: 'Black cherry, roses.', sheet: { ...emptySheet(), conclusion: 'Keep five years.' } }),
+      makeTasting({ id: 'c', date: '2026-06-01', rating: 4.5, notes: '  ' }),
+    ]
+    const sheet = wineSheet(conterno, tastings, 'C', NOW)
+    expect(sheet).toMatchObject({ title: 'Paolo Conterno 2022', subtitle: 'Ginestra', place: 'Barolo · Piedmont, Italy', heading: 'Ginestra 2022', date: 'December 13, 2026' })
+    expect(sheet.blocks.map((b) => b.label)).toEqual([
+      'Tasted on May 10, 2026',
+      'Appellation',
+      'Origin',
+      'Grapes',
+      'Type',
+      'Bottle size',
+      'Drinking window',
+      'Serve at',
+      'Decanting',
+      'Taste profile',
+      'Rating',
+      'Tags',
+    ])
+    expect(texts(sheet)).toMatchObject({
+      'Tasted on May 10, 2026': 'Black cherry, roses.\nKeep five years.',
+      Origin: 'Piedmont, Italy',
+      Grapes: 'Nebbiolo 100%',
+      Type: 'Red',
+      'Bottle size': 'Standard · 75 cl',
+      'Drinking window': '2027–2039',
+      'Serve at': '16 °C',
+      Decanting: 'Decant 120 min',
+      Rating: '4.5/5 · 3 tastings',
+      Tags: 'gift, cellar',
+    })
+    expect(sheet.blocks.find((b) => b.kind === 'profile')).toMatchObject({
+      axes: [
+        { low: 'Light', high: 'Bold', value: 8 },
+        { low: 'Smooth', high: 'Tannic', value: 9 },
+        { low: 'Dry', high: 'Sweet', value: 0 },
+        { low: 'Soft', high: 'Acidic', value: 7 },
+      ],
+    })
+  })
+
+  it('describes a wine without tasting notes and omits unknown fields', () => {
+    const sheet = wineSheet(makeWine({ name: 'Red', producer: 'Château Musar', vintage: null, country: 'Lebanon', color: 'red' }), [], 'C', NOW)
+    expect(sheet).toMatchObject({ title: 'Château Musar', subtitle: 'Red', heading: 'Red' })
+    expect(sheet.blocks).toEqual([
+      { kind: 'text', label: '', text: 'A red wine from Lebanon.' },
+      { kind: 'text', label: 'Origin', text: 'Lebanon' },
+      { kind: 'text', label: 'Type', text: 'Red' },
+      { kind: 'text', label: 'Bottle size', text: 'Standard · 75 cl' },
+    ])
+  })
+
+  it('uses the name alone as the title when it repeats the producer', () => {
+    const sheet = wineSheet(makeWine({ name: 'Domaine X', producer: 'Domaine X', vintage: 2019, color: 'other' }), [], 'C', NOW)
+    expect(sheet).toMatchObject({ title: 'Domaine X 2019', subtitle: '' })
+    expect(sheet.blocks[0]).toMatchObject({ text: 'A wine.' })
+  })
+
+  it('follows the temperature unit and the UI language', () => {
+    settings.locale = 'fr'
+    const sheet = wineSheet({ ...conterno, grapes: ['Merlot', 'Cabernet Franc'], grapeShares: { Merlot: 60, 'Cabernet Franc': 40 } }, [makeTasting({ rating: 3.5 })], 'F', NOW)
+    const fields = texts(sheet)
+    expect(sheet.date).toBe('13 décembre 2026')
+    expect(fields['Servir à']).toBe('61 °F')
+    expect(fields['Cépages']).toMatch(/^Merlot 60\s%, Cabernet Franc 40\s%$/)
+    expect(fields['Note']).toBe('3,5/5 · 1 dégustation')
+    expect(sheet.blocks[0]).toMatchObject({ label: '', text: 'Un vin rouge de Barolo · Piedmont, Italy.' })
+  })
+})
+
+describe('pdfName', () => {
+  const cases = [
+    { name: 'producer, name and vintage', wine: { producer: 'Paolo Conterno', name: 'Ginestra', vintage: 2022 }, want: 'paolo-conterno-ginestra-2022.pdf' },
+    { name: 'accents and punctuation', wine: { producer: 'Château Musar', name: 'Rouge!', vintage: null }, want: 'chateau-musar-rouge.pdf' },
+    { name: 'name repeating the producer', wine: { producer: 'Krug', name: 'Krug', vintage: null }, want: 'krug.pdf' },
+    { name: 'nothing usable', wine: { producer: '', name: '葡萄酒', vintage: null }, want: 'wine.pdf' },
+  ]
+  it.each(cases)('$name', ({ wine, want }) => {
+    expect(pdfName(makeWine(wine))).toBe(want)
+  })
+})
+
+describe('sheetPdf', () => {
+  it('draws the sheet with its photo on one page', () => {
+    const sheet = wineSheet(conterno, [makeTasting({ notes: 'Black cherry, roses.' })], 'C', NOW)
+    const { text } = checkStructure(sheetPdf(sheet, readJpeg(fakeJpeg(600, 800))))
+    expect(text).toContain('/Count 1')
+    expect(text).toContain('/Filter /DCTDecode')
+    for (const shown of ['Paolo Conterno 2022', 'Ginestra', 'Ginestra 2022', 'Black cherry, roses.', 'Barolo', 'Nebbiolo 100%', 'Cave Man', 'December 13, 2026', '1/1']) {
+      expect(text).toContain(`(${shown}) Tj`)
+    }
+  })
+
+  it('keeps every line on the page when the notes are very long', () => {
+    const notes = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ')
+    const sheet = wineSheet(conterno, [makeTasting({ notes })], 'C', NOW)
+    const { text } = checkStructure(sheetPdf(sheet, null))
+    const baselines = [...text.matchAll(/ ([\d.]+) ([\d.]+) Td \(/g)].map((m) => Number(m[2]))
+    expect(Math.min(...baselines)).toBeGreaterThan(0)
+    // The notes end with an ellipsis, and the fields still follow.
+    expect(text).toMatch(/\x85\) Tj/)
+    expect(text).toContain('(Tags) Tj')
+  })
+})

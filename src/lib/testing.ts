@@ -81,7 +81,7 @@ export function sse(message: FakeMessage): Response {
 }
 
 /** A JPEG header: SOI, an APP0 segment, then a baseline frame header. */
-export function fakeJpeg(width: number, height: number, components = 3): Uint8Array {
+export function fakeJpeg(width: number, height: number, components = 3): Uint8Array<ArrayBuffer> {
   return new Uint8Array([
     0xff, 0xd8,
     0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
