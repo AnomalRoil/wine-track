@@ -2,6 +2,7 @@
   import { phaseOf } from '../lib/aging'
   import { thisYear } from '../lib/date'
   import { t } from '../lib/i18n.svelte'
+  import { wineLines } from '../lib/labels'
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import type { Wine } from '../lib/types'
   import BottleGlyph from './BottleGlyph.svelte'
@@ -19,7 +20,7 @@
 
   const photo = usePhotoUrl(() => wine.photoIds[0], { thumb: true })
   const phase = $derived(phaseOf(wine, thisYear()))
-  const sub = $derived([wine.name ? wine.producer : '', wine.vintage].filter(Boolean).join(' · '))
+  const lines = $derived(wineLines(wine))
 </script>
 
 <button class="group-item wine" onclick={() => onopen(wine)}>
@@ -31,8 +32,8 @@
     {/if}
   </span>
   <span class="info">
-    <span class="name">{wine.name || wine.producer}</span>
-    {#if sub}<span class="sub">{sub}</span>{/if}
+    <span class="name">{lines.name}</span>
+    {#if lines.detail}<span class="sub">{lines.detail}</span>{/if}
     {#if phase || rating !== null || wine.wished}
       <span class="meta">
         {#if phase}<PhaseBadge {phase} />{/if}

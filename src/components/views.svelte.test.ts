@@ -14,9 +14,11 @@ import Journal from './Journal.svelte'
 import LineChart from './LineChart.svelte'
 import Overview from './Overview.svelte'
 import Settings from './Settings.svelte'
+import SlotSheet from './SlotSheet.svelte'
 import Stars from './Stars.svelte'
 import StorageOverview from './StorageOverview.svelte'
 import WineCard from './WineCard.svelte'
+import WineHero from './WineHero.svelte'
 
 vi.mock('../lib/db')
 
@@ -142,7 +144,7 @@ describe('CellarView', () => {
     store.placements = [{ id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' }]
 
     const { container } = render(CellarView, { onopen: () => {}, focus: 'w1' })
-    const chip = screen.getByRole('button', { name: /Showing Margaux 2015/ })
+    const chip = screen.getByRole('button', { name: /Showing Margaux 2015 · Producer/ })
     expect(chip.classList.contains('input')).toBe(true)
     expect(chip.classList.contains('active')).toBe(false)
     expect(screen.getByText('1 matching bottle')).toBeTruthy()
@@ -154,6 +156,30 @@ describe('CellarView', () => {
       expect(screen.queryByText(/matching bottle/)).toBeNull()
       expect(container.querySelectorAll('.slot.dim')).toHaveLength(0)
     })
+  })
+})
+
+describe('SlotSheet', () => {
+  it('shows the producer and vintage under each name and searches by producer', async () => {
+    const musar = makeWine({ id: 'musar', name: 'Red', producer: 'Château Musar', vintage: 2015 })
+    const others = [1, 2, 3, 4, 5].map((i) => makeWine({ id: `w${i}`, name: 'Red', producer: `Domaine ${i}`, vintage: 2020 }))
+    const placeable = [musar, ...others].map((wine) => ({ wine, n: 1 }))
+    const { container } = render(SlotSheet, { title: 'A1', placeable, onnew: () => {}, onpick: () => {}, onclose: () => {} })
+    expect(container.querySelector('.pick .detail')?.textContent).toBe('Château Musar · 2015')
+
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Search wines…' }), { target: { value: 'musar' } })
+    const picks = [...container.querySelectorAll('.pick')]
+    expect(picks.map((p) => p.querySelector('.detail')?.textContent)).toEqual(['Château Musar · 2015'])
+  })
+})
+
+describe('WineHero', () => {
+  it('shows the producer unless the name already contains it as whole words', () => {
+    const { container, unmount } = render(WineHero, { wine: makeWine({ name: 'Cuvée Lotti', producer: 'Ott' }), photoUrl: null, onopen: () => {} })
+    expect(container.querySelector('.producer')?.textContent).toBe('Ott')
+    unmount()
+    const named = render(WineHero, { wine: makeWine({ name: 'Domaine Ott Rosé', producer: 'Ott' }), photoUrl: null, onopen: () => {} })
+    expect(named.container.querySelector('.producer')).toBeNull()
   })
 })
 
