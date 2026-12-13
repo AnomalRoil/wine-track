@@ -474,8 +474,8 @@ describe('planImport', () => {
 })
 
 describe('matchWine', () => {
-  const row: MatchRow = { lwin: null, name: 'clos', vintage: 2019, sizeCl: 75 }
-  const wine = (id: string, c: Partial<MatchCandidate> = {}) => ({ id, lwin: null, names: ['clos'], vintage: 2019, sizeCl: 75, ...c })
+  const row: MatchRow = { lwin: null, name: 'clos', site: '', vintage: 2019, sizeCl: 75 }
+  const wine = (id: string, c: Partial<MatchCandidate> = {}) => ({ id, lwin: null, names: ['clos'], site: '', vintage: 2019, sizeCl: 75, ...c })
 
   // Each case also runs with the candidate's vintage or size changed, which must give a new wine.
   const single: { name: string; row: Partial<MatchRow>; candidate: Partial<MatchCandidate>; match: boolean }[] = [
@@ -495,6 +495,12 @@ describe('matchWine', () => {
     { name: 'unsure row', row: { unsure: true }, candidate: {}, match: false },
     { name: 'unsure candidate', row: {}, candidate: { unsure: true }, match: false },
     { name: 'unsure row, same code', row: { lwin: '1', unsure: true }, candidate: { lwin: '1' }, match: false },
+    { name: 'no code, same site', row: { site: 'rugiens' }, candidate: { site: 'rugiens' }, match: true },
+    { name: 'no code, other site', row: { site: 'rugiens' }, candidate: { site: 'epenots' }, match: false },
+    { name: 'no code, site on the row only', row: { site: 'rugiens' }, candidate: {}, match: true },
+    { name: 'no code, site on the candidate only', row: {}, candidate: { site: 'epenots' }, match: true },
+    { name: 'code, uncoded with other site', row: { lwin: '1', site: 'rugiens' }, candidate: { site: 'epenots' }, match: false },
+    { name: 'code, same code, other site', row: { lwin: '1', site: 'rugiens' }, candidate: { lwin: '1', site: 'epenots' }, match: true },
   ]
   for (const c of single) {
     const candidate = wine('a', c.candidate)
@@ -529,6 +535,63 @@ describe('matchWine', () => {
 
   it('finds nothing among no candidates', () => {
     expect(matchWine(row, [])).toBeUndefined()
+  })
+})
+
+describe('planImport by site', () => {
+  const header = 'name,producer,vintage,site'
+  const pommard = (site: string) => `Pommard 1er Cru,Domaine X,2018,${site}`
+  const cases: { name: string; rows: string[]; existing: string[]; want: RowMatch[] }[] = [
+    {
+      name: 'keeps rows apart that differ only by site',
+      rows: [pommard('Les Rugiens'), pommard('Les Epenots')],
+      existing: [],
+      want: [{ kind: 'new' }, { kind: 'new' }],
+    },
+    {
+      name: 'merges rows of the same site across accents and case',
+      rows: [pommard('Les Épenots'), pommard('les epenots')],
+      existing: [],
+      want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }],
+    },
+    {
+      name: 'adds a row without a site to an earlier row with one',
+      rows: [pommard('Les Rugiens'), pommard('')],
+      existing: [],
+      want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }],
+    },
+    {
+      name: 'gives a row without a site the site of the first row it joins',
+      rows: [pommard(''), pommard('Les Rugiens'), pommard('Les Epenots')],
+      existing: [],
+      want: [{ kind: 'new' }, { kind: 'repeat', line: 2 }, { kind: 'new' }],
+    },
+    {
+      name: 'keeps a row apart from a stored wine of another site',
+      rows: [pommard('Les Rugiens')],
+      existing: ['Les Epenots'],
+      want: [{ kind: 'new' }],
+    },
+    {
+      name: 'adds a row to the stored wine of its site',
+      rows: [pommard('LES RUGIENS')],
+      existing: ['Les Epenots', 'Les Rugiens'],
+      want: [{ kind: 'existing', wineId: 'old2' }],
+    },
+    {
+      name: 'adds a row to a stored wine without a site',
+      rows: [pommard('Les Rugiens')],
+      existing: [''],
+      want: [{ kind: 'existing', wineId: 'old1' }],
+    },
+  ]
+  it.each(cases)('$name', ({ rows, existing, want }) => {
+    const p = parseImport([header, ...rows].join('\n'), 2026)
+    if (!p.ok) throw new Error(p.error)
+    const wines = existing.map((site, i) => makeWine({ id: `old${i + 1}`, name: 'Pommard 1er Cru', producer: 'Domaine X', vintage: 2018, site }))
+    let n = 0
+    const plan = planImport(p.rows, wines, { cellars: [], defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
+    expect(plan.matches).toEqual(want)
   })
 })
 

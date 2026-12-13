@@ -101,8 +101,8 @@
   let allowedDuplicateId: string | null = null
   let form = $state<WineForm>()
 
-  // A duplicate found for another name, producer, vintage, size or code no longer applies.
-  const identity = $derived(`${wineKey(draft)} ${draft.lwin}`)
+  // A duplicate found for another name, producer, vintage, size, site or code no longer applies.
+  const identity = $derived(`${wineKey(draft)} ${draft.lwin} ${draft.site}`)
   $effect(() => {
     void identity
     untrack(() => (duplicate = null))

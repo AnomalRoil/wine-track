@@ -408,6 +408,7 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     if (same) {
       wineId = same.wineId
       if (!same.names.includes(wanted.name)) same.names.push(wanted.name)
+      same.site ||= wanted.site
       if (same.lwin === null && wanted.lwin !== null) {
         same.lwin = wanted.lwin
         if (same.planned) same.planned.wine.lwin = wanted.lwin
