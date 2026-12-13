@@ -8,7 +8,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   import { t } from '../lib/i18n.svelte'
   import { failureText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
-  import { matchLwin } from '../lib/lwinData.svelte'
+  import { findLwin, matchLwin } from '../lib/lwinData.svelte'
   import { suggestions } from '../lib/review'
   import { settings } from '../lib/settings.svelte'
   import LookupReview from './LookupReview.svelte'
@@ -61,15 +61,14 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     message = null
     const asking = ++lookups
     const sent = $state.snapshot(draft)
-    const [result, matches] = await Promise.all([
+    const [result, match] = await Promise.all([
       lookupDetails(settings, settings.model, sent, settings.currency),
-      sent.lwin ? Promise.resolve([]) : matchLwin([sent], 2),
+      sent.lwin ? findLwin([sent.lwin]).then(([wine]) => wine) : matchLwin([sent], 2).then(([results]) => confidentMatch(results ?? [])),
     ])
     if (asking !== lookups) return
     lookingUp = false
     // Compared with the form as it is now, so a field typed meanwhile is not proposed again.
     const now = typed()
-    const match = matches[0] && confidentMatch(matches[0])
     const lwin = match ? suggestions(now, completeFromLwin(now, match), 'lwin') : []
     const found = result.ok ? readDetails(now, result.data, settings.currency) : { suggestions: [], aging: null, value: null }
     // A value the user cannot see is never applied unasked.
