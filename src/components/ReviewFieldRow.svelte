@@ -7,6 +7,8 @@
     grapes: 'form.grapes',
     region: 'form.region',
     appellation: 'form.appellation',
+    site: 'form.site',
+    designation: 'form.designation',
     country: 'form.country',
     color: 'form.color',
     lwin: 'io.review.field.lwin',

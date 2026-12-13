@@ -19,6 +19,8 @@ const answer: DetailsLookup = {
   grapes: { grapes: [], confidence: 'unknown', sourceUrl: null },
   region: 'Beaujolais',
   appellation: 'Morgon',
+  site: null,
+  designation: null,
   country: 'France',
   color: 'unknown',
   aging: {
@@ -59,6 +61,8 @@ const morgon: LwinWine = {
   subType: 'Still',
   firstVintage: null,
   finalVintage: null,
+  site: '',
+  designation: '',
 }
 
 beforeEach(() => {

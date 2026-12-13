@@ -4,7 +4,7 @@ import { parseLwinCode } from './lwin'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
-export const REVIEW_FIELDS = ['grapes', 'region', 'appellation', 'country', 'color', 'lwin'] as const
+export const REVIEW_FIELDS = ['grapes', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'lwin'] as const
 export type ReviewField = (typeof REVIEW_FIELDS)[number]
 
 export type SuggestionSource = 'claude' | 'lwin'
