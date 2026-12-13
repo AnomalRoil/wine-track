@@ -3,6 +3,7 @@
   import { fromUnit, handSource, isWindowOrdered, mergeAging, neutralProfile, profileAxes, toUnit, WINDOW_KEYS } from '../lib/aging'
   import { canLookupGrapes, foundAging, lookupAging, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
+  import type { PhotoTexts } from '../lib/photoText'
   import { failureText } from '../lib/labels'
   import { settings } from '../lib/settings.svelte'
   import type { Aging } from '../lib/types'
@@ -20,7 +21,7 @@
     /** Another request is filling the wine, so the lookup waits for it and drops a pending answer. */
     busy?: boolean
     /** The text read on the wine's photos, sent with the lookup. */
-    photoTexts?: () => Promise<string[]>
+    photoTexts?: () => Promise<PhotoTexts>
   } = $props()
 
   let lookingUp = $state(false)

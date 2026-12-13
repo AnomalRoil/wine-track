@@ -241,5 +241,5 @@ it('sends the text read on the wine photos with the lookup', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Look up online' }))
 
   await vi.waitFor(() => expect(lookupAging).toHaveBeenCalledOnce())
-  expect(vi.mocked(lookupAging).mock.calls[0][3]).toEqual(['MUSAR', 'Mis en bouteille en 2018'])
+  expect(vi.mocked(lookupAging).mock.calls[0][3]).toEqual(['MUSAR', 'Mis en bouteille en 2018', undefined])
 })

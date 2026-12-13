@@ -5,6 +5,7 @@
   import { sourceHost } from '../lib/aging'
   import { sharesTotal } from '../lib/grapes'
   import { t } from '../lib/i18n.svelte'
+  import type { PhotoTexts } from '../lib/photoText'
   import { failureText, sizeLabel } from '../lib/labels'
   import { applyLwin, displayName, lwinFields, type LwinWine, type Scored } from '../lib/lwin'
   import { initLwin, searchLwin } from '../lib/lwinData.svelte'
@@ -53,7 +54,7 @@
     /** Extra fields rendered above the actions. */
     extra?: Snippet
     /** The text read on the wine's photos, sent with the grape lookup. */
-    photoTexts?: () => Promise<string[]>
+    photoTexts?: () => Promise<PhotoTexts>
   } = $props()
 
   let lookingUp = $state(false)

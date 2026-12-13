@@ -6,6 +6,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
   import { applyRows, readDetails, reviewRows, type Extras, type ReviewRow } from '../lib/details'
   import { canLookupDetails, lookupDetails, lookupKey, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
+  import type { PhotoTexts } from '../lib/photoText'
   import { failureText } from '../lib/labels'
   import { completeFromLwin, confidentMatch } from '../lib/lwin'
   import { matchLwin } from '../lib/lwinData.svelte'
@@ -33,7 +34,7 @@ Apply writes the accepted rows into `draft` and `extras`, which the form saves l
     dropGrapeLookup?: () => void
     disabled?: boolean
     /** The text read on the wine's photos, sent with the lookup. */
-    photoTexts?: () => Promise<string[]>
+    photoTexts?: () => Promise<PhotoTexts>
   } = $props()
 
   let online = $state(navigator.onLine)

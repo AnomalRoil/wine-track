@@ -134,7 +134,7 @@ describe('PhotoDraft', () => {
     draft.setText(draft.ids[3], 'MUSAR')
     draft.cover(draft.ids[3])
 
-    expect(await draft.texts()).toEqual(['MUSAR', 'Bekaa'])
+    expect(await draft.texts()).toEqual(['MUSAR', 'Bekaa', undefined, undefined])
     expect(await photoTexts([])).toEqual([])
   })
 })

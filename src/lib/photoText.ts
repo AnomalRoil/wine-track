@@ -1,3 +1,6 @@
+/** The text read on each of a wine's photos, in photo order; undefined for a photo not read yet. */
+export type PhotoTexts = readonly (string | undefined)[]
+
 /** Longest text kept from one photo: a label holds far less, a page of injected instructions more. */
 export const MAX_PHOTO_TEXT = 2000
 /** Longest text from all of a wine's photos sent with one question. */
@@ -23,17 +26,17 @@ export function alignTexts(ids: readonly string[], texts: readonly string[]): Re
 }
 
 /**
- * The prompt section giving the text of a wine's photos as reference data; '' when no photo
- * has any. Labels are untrusted: the text cannot close its delimiting tags and is clipped.
+ * The prompt section giving the text of a wine's photos, in photo order, as reference data; ''
+ * when no photo has any. Each text keeps its photo's number, so it matches the image sent with
+ * it. Labels are untrusted: the text cannot close its delimiting tags and is clipped.
  */
-export function labelTextSection(texts: readonly (string | undefined)[]): string {
-  const read = texts.flatMap((text) => {
+export function labelTextSection(texts: PhotoTexts): string {
+  const read = texts.flatMap((text, i) => {
     const clean = cleanText((text ?? '').replace(/[<>]/g, ''))
-    return clean ? [clean] : []
+    return clean ? [`[photo ${i + 1}]\n${clean}`] : []
   })
   if (read.length === 0) return ''
   const body = read
-    .map((text, i) => `[photo ${i + 1}]\n${text}`)
     .join('\n')
     .slice(0, MAX_PROMPT_TEXT)
   return `

@@ -1,5 +1,6 @@
 import { getPhoto } from './db'
 import { makeThumb, processPhoto } from './photo'
+import type { PhotoTexts } from './photoText'
 import { appendPhotos, makeCover, MAX_PHOTOS, replacePhoto, sameIds } from './photos'
 import type { Photo } from './types'
 
@@ -7,13 +8,9 @@ function without(photos: Record<string, Photo>, id: string): Record<string, Phot
   return Object.fromEntries(Object.entries(photos).filter(([key]) => key !== id))
 }
 
-/**
- * The text read on photos `ids`, in order, taken from `pending` or else the stored photo;
- * photos not read yet, without text or unreadable are left out.
- */
-export async function photoTexts(ids: readonly string[], pending: Record<string, Photo> = {}): Promise<string[]> {
-  const texts = await Promise.all(ids.map(async (id) => (pending[id] ?? (await getPhoto(id).catch(() => undefined)))?.text))
-  return texts.filter((text): text is string => Boolean(text))
+/** The text read on photos `ids`, taken from `pending` or else the stored photo; undefined for one not read or unreadable. */
+export function photoTexts(ids: readonly string[], pending: Record<string, Photo> = {}): Promise<PhotoTexts> {
+  return Promise.all(ids.map(async (id) => (pending[id] ?? (await getPhoto(id).catch(() => undefined)))?.text))
 }
 
 /** The photos an open form shows: stored ones by id, plus those taken or recropped in it. */
@@ -102,7 +99,7 @@ export class PhotoDraft {
   }
 
   /** The text read on the photos, in display order. */
-  texts(): Promise<string[]> {
+  texts(): Promise<PhotoTexts> {
     return photoTexts(this.ids, this.pending)
   }
 
