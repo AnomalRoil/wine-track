@@ -13,10 +13,11 @@
     wine,
     rating,
     bottles,
+    tastedOnly = false,
     onopen,
-  }: { wine: Wine; rating: number | null; bottles: number; onopen: (wine: Wine) => void } = $props()
+  }: { wine: Wine; rating: number | null; bottles: number; tastedOnly?: boolean; onopen: (wine: Wine) => void } = $props()
 
-  const photo = usePhotoUrl(() => wine.photoId, { thumb: true })
+  const photo = usePhotoUrl(() => wine.photoIds[0], { thumb: true })
   const phase = $derived(phaseOf(wine, thisYear()))
   const sub = $derived([wine.name ? wine.producer : '', wine.vintage].filter(Boolean).join(' · '))
 </script>
@@ -42,6 +43,8 @@
   </span>
   {#if bottles > 0}
     <span class="count" title={t('list.bottles', { n: bottles })}>{bottles}</span>
+  {:else if tastedOnly}
+    <span class="count" title={t('list.tastedOnly')}><Icon name="wine" size={20} label={t('list.tastedOnly')} /></span>
   {/if}
 </button>
 

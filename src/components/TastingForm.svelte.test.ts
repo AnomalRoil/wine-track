@@ -157,3 +157,60 @@ it('shows the photo error even if the detailed sheet was collapsed before proces
   await fireEvent.click(toggle)
   expect(screen.getByText('The photo could not be read. Try another one.')).toBeTruthy()
 })
+
+it('saves a cropped photo in place of the stored one and deletes the old one', async () => {
+  const sheet = { ...emptySheet(), photoIds: ['p1', 'p2'] }
+  store.tastings = [makeTasting({ sheet })]
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => photo(id))
+  vi.mocked(photoLib.renderCrop).mockImplementation(async (blob) => blob)
+  const cropped = { id: 'c1', blob: new Blob(['crop']) }
+  vi.mocked(photoLib.cropPhoto).mockResolvedValue(cropped)
+  URL.createObjectURL = () => 'blob:photo'
+  URL.revokeObjectURL = () => {}
+  const ondone = vi.fn()
+  render(TastingForm, { wineId: 'w1', color: 'red', tasting: store.tastings[0], ondone })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  const crop = screen.getByRole<HTMLButtonElement>('button', { name: 'Crop' })
+  await vi.waitFor(() => expect(crop.disabled).toBe(false))
+  await fireEvent.click(crop)
+  await vi.waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Apply' }).disabled).toBe(false))
+  await fireEvent.click(screen.getByRole('button', { name: 'Rotate' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull())
+  await fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Save tasting' }))
+
+  await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
+  const [saved, added, removed] = vi.mocked(db.putTasting).mock.lastCall!
+  expect(saved.sheet?.photoIds).toEqual(['c1', 'p2'])
+  // jsdom blobs do not survive $state.snapshot, so the photo is matched by id.
+  expect(added?.map((p) => p.id)).toEqual(['c1'])
+  expect(removed).toEqual(['p1'])
+})
+
+it('saves place and people without opening the detailed sheet', async () => {
+  const ondone = vi.fn()
+  render(TastingForm, { wineId: 'w1', color: 'red', ondone })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('false')
+  await fireEvent.input(screen.getByLabelText('Place'), { target: { value: 'Chez Paul' } })
+  await fireEvent.input(screen.getByLabelText('Who was there'), { target: { value: 'Ana' } })
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save tasting' }))
+
+  await vi.waitFor(() => expect(ondone).toHaveBeenCalledOnce())
+  expect(vi.mocked(db.putTasting).mock.lastCall?.[0].sheet).toMatchObject({ place: 'Chez Paul', people: ['Ana'] })
+})
+
+it('keeps the detailed sheet closed when editing a tasting with only place and people', async () => {
+  store.tastings = [makeTasting({ sheet: { ...emptySheet(), place: 'Chez Paul', people: ['Ana'] } })]
+  render(TastingForm, { wineId: 'w1', color: 'red', tasting: store.tastings[0], ondone: vi.fn() })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('false')
+  expect(screen.getByLabelText<HTMLInputElement>('Place').value).toBe('Chez Paul')
+})
+
+it('opens the detailed sheet when editing a tasting with sheet details', async () => {
+  store.tastings = [makeTasting({ sheet: { ...emptySheet(), place: 'Chez Paul', acidity: 'high' } })]
+  render(TastingForm, { wineId: 'w1', color: 'red', tasting: store.tastings[0], ondone: vi.fn() })
+  expect(screen.getByRole('button', { name: /Detailed tasting sheet/ }).getAttribute('aria-expanded')).toBe('true')
+})

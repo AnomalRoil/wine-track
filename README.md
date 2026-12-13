@@ -6,11 +6,13 @@ Live at [cave-man.wouaib.ch](https://cave-man.wouaib.ch/).
 
 ## Features
 
-- Snap a bottle photo; the Claude API extracts name, producer, vintage, grapes, appellation, region, and color for you to confirm.
+- Snap a bottle photo, and its back label if you like; the Claude API reads both in one request and extracts name, producer, vintage, grapes, appellation, region, and color for you to confirm.
+- Up to six photos per wine, one of them the cover shown in lists. Open any wine or tasting photo full screen to pinch, double-tap or drag to zoom and swipe between photos; crop and turn a photo at any time, as the original is kept.
 - Optional percentage per grape, with a warning when the blend doesn't total 100%; an optional online lookup finds the varieties and, when a source states them, their percentages, with a link to that source.
 - Optional offline wine names database (LWIN, about 185,000 wines): name suggestions while typing, a proposed match after reading a label, region and appellation completion in CSV imports (reviewed field by field), and a hint when a new wine is already in the collection.
-- Tasting notes with half-star ratings; filter the collection by vintage, grape, region or appellation, color, rating, or free text (accents and case ignored).
-- Optional detailed tasting sheet: who, where and what you ate, photos, appearance, nose with an aroma picker by family, palate and conclusion; summarized on the wine page and in the journal.
+- Tasting notes with half-star ratings, place and who was there; filter the collection by vintage, grape, region or appellation, color, rating, or free text (accents and case ignored).
+- Wines tasted elsewhere: when adding a wine, choose **Just tasted** to save it with a tasting and no bottle. It stays in the collection marked "Tasted only", with a filter chip, and buying it later turns it into a cellar wine.
+- Optional detailed tasting sheet: what you ate, photos, appearance, nose with an aroma picker by family, palate and conclusion; summarized on the wine page and in the journal.
 - Cellars: several named cellars, bottle sizes, additions with purchase price and place, removals (drunk, gifted, stock adjustment) and transfers between cellars.
 - Cellar view: racks drawn as grids of bottle slots (lying, standing or shifted rows, optional back layer). Place, move and drink bottles, highlight them with the search and filters, and photograph a new bottle straight into an empty slot.
 - Storage-conditions checklist per cellar (temperature, humidity, light, …) with a 0–100 score, advice for each weak point, and a hint to drink earlier when a wine sits in poor storage.
@@ -20,7 +22,7 @@ Live at [cave-man.wouaib.ch](https://cave-man.wouaib.ch/).
 - Optional "Hide prices" setting that masks every amount.
 - Tags and a wishlist, usable as filters; sort by value or purchase price.
 - Drinking window per wine (ready, peak, decline) with a phase badge, a timeline, and a phase filter and "drink first" sort; serving temperature in °C or °F, decanting time and a taste profile, all fillable by an online lookup that prefers the producer's own window, then merchants' and critics', and links to its source; windows you edit show as set by you.
-- Drink-before dates and "taste again in N years" reminders, with a due view that also lists wines reaching peak or decline this year, and `.ics` calendar export.
+- Drink-before dates and "taste again in N years" reminders, with a due view that also lists wines in stock reaching peak or decline this year, and `.ics` calendar export.
 - English, French and German UI.
 - All data stays in the browser (IndexedDB). One-file JSON backup export/import.
 - CSV import with a template (drinking-window years included), per-line validation (values not understood are left empty and listed before you import) and duplicate detection (matching wines get the bottles), optional batched completion of grapes and regions by Claude or the LWIN database, with each completed field highlighted to accept, reject or edit before importing; CSV export in the same columns. Grapes read and write as "Merlot 60%, Cabernet Franc 40%" or a plain list.

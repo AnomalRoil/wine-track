@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { extractFromLabel, lookupAging, lookupGrapes, type AgingLookup, type GrapeLookup, type Result, type WineExtraction } from '../lib/extract'
 import { matchLwin, searchLwin } from '../lib/lwinData.svelte'
 import * as db from '../lib/db'
-import { blobToBase64, processPhoto } from '../lib/photo'
+import { labelBase64, processPhoto } from '../lib/photo'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
 import { makeWine } from '../lib/testing'
@@ -21,7 +21,7 @@ vi.mock('../lib/lwinData.svelte', async (original) => ({
 vi.mock('../lib/photo', async (original) => ({
   ...(await original<typeof import('../lib/photo')>()),
   processPhoto: vi.fn(),
-  blobToBase64: vi.fn(async () => 'jpeg'),
+  labelBase64: vi.fn(async () => 'jpeg'),
   makeThumb: vi.fn(async (blob: Blob) => blob),
 }))
 vi.mock('../lib/extract', async (original) => ({
@@ -242,7 +242,7 @@ it('Reading the label offers no match once an LWIN wine is linked', async () => 
 
 it('A photo that cannot be read shows an error and frees Save', async () => {
   await formWithPhoto()
-  vi.mocked(blobToBase64).mockRejectedValueOnce(new Error('NotReadableError'))
+  vi.mocked(labelBase64).mockRejectedValueOnce(new Error('NotReadableError'))
   await fireEvent.click(screen.getByRole('button', { name: 'Read the label' }))
 
   await screen.findByText('Extraction failed: NotReadableError')
@@ -252,7 +252,7 @@ it('A photo that cannot be read shows an error and frees Save', async () => {
 it('A photo that cannot be read before extraction opens the form with an error', async () => {
   settings.apiKey = 'key'
   vi.mocked(processPhoto).mockResolvedValue(new Blob(['jpeg'], { type: 'image/jpeg' }))
-  vi.mocked(blobToBase64).mockRejectedValueOnce(new Error('NotReadableError'))
+  vi.mocked(labelBase64).mockRejectedValueOnce(new Error('NotReadableError'))
   render(CaptureFlow, { onsaved: () => {}, photo: new File(['jpeg'], 'label.jpg') })
 
   await screen.findByText('Extraction failed: NotReadableError')
@@ -296,6 +296,182 @@ it('The label read waits for adding to the duplicate', async () => {
   expect(extractFromLabel).not.toHaveBeenCalled()
 
   written()
-  await waitFor(() => expect(onsaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'w1', photoId: expect.any(String) })))
+  await waitFor(() => expect(onsaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'w1', photoIds: [expect.any(String)] })))
   expect(store.movements).toHaveLength(1)
+})
+
+/** Starts a capture with a key on `front`, its label read held until the test answers it. */
+async function readingFront() {
+  settings.apiKey = 'key'
+  vi.mocked(processPhoto).mockImplementation(async (file) => new Blob([await file.text()], { type: 'image/jpeg' }))
+  vi.mocked(labelBase64).mockImplementation(async (blob) => blob.text())
+  const answers: ((result: Result<WineExtraction>) => void)[] = []
+  vi.mocked(extractFromLabel).mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+  render(CaptureFlow, { onsaved: () => {}, photo: new File(['front'], 'front.jpg') })
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(1))
+  return answers
+}
+
+const backLabelInput = () => screen.getByText('Add back label').querySelector<HTMLInputElement>('input[type=file]')!
+
+it('Reads a single photo right away', async () => {
+  await readingFront()
+  expect(vi.mocked(extractFromLabel).mock.calls[0][2]).toEqual(['front'])
+})
+
+it('Reads the front and back labels in one request once the back is taken', async () => {
+  const answers = await readingFront()
+  const front = vi.mocked(extractFromLabel).mock.calls[0][3]!
+  expect(front.aborted).toBe(false)
+  const input = backLabelInput()
+  await fireEvent.click(input)
+  expect(front.aborted).toBe(true)
+  answers[0]({ ok: true, data: { ...label, name: 'Front only' } })
+  await fireEvent.change(input, { target: { files: [new File(['back'], 'back.jpg')] } })
+
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(extractFromLabel).mock.calls[1][2]).toEqual(['front', 'back'])
+  expect(name()).toBeNull()
+  answers[1]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(db.putWine).toHaveBeenCalled())
+  const [wine, photos] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(photos!.map((p) => p.id))
+  expect(await Promise.all(photos!.map((p) => p.blob.text()))).toEqual(['front', 'back'])
+})
+
+it('Reads the front alone when no back label is taken', async () => {
+  const answers = await readingFront()
+  const input = backLabelInput()
+  await fireEvent.click(input)
+  await fireEvent.click(screen.getByRole('button', { name: 'Read the label' }))
+
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
+  expect(vi.mocked(extractFromLabel).mock.calls[1][2]).toEqual(['front'])
+  answers[1]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+})
+
+it('Offers to read the label again once another photo is added in the form', async () => {
+  const answers = await readingFront()
+  answers[0]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  expect(screen.queryByRole('button', { name: 'Read the label' })).toBeNull()
+
+  const add = screen.getByText('Add picture').querySelector<HTMLInputElement>('input[type=file]')!
+  await fireEvent.change(add, { target: { files: [new File(['back'], 'back.jpg')] } })
+
+  await screen.findByRole('button', { name: 'Read the label' })
+  expect(screen.getAllByRole('button', { name: /^Open photo/ })).toHaveLength(2)
+})
+
+/** Opens a manual Just tasted capture of `wine` with a sheet photo still being resized. */
+async function tastedWithSlowPhoto(wine: string, onsaved: (wine: Wine) => void) {
+  let resize: (blob: Blob) => void = () => {}
+  vi.mocked(processPhoto).mockReturnValue(new Promise((resolve) => (resize = resolve)))
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+  await fireEvent.input(name(), { target: { value: wine } })
+  await fireEvent.input(document.querySelector('#producer')!, { target: { value: 'Dauvissat' } })
+  await fireEvent.click(screen.getByRole('button', { name: /Detailed tasting sheet/ }))
+  return { resize: (blob: Blob) => resize(blob) }
+}
+
+async function addSheetPhoto() {
+  const input = screen.getByText('Choose from gallery').querySelector('input[type="file"]') as HTMLInputElement
+  await fireEvent.change(input, { target: { files: [new File(['raw'], 'glass.jpg', { type: 'image/jpeg' })] } })
+}
+
+it('Saving a just tasted wine waits for its sheet photo and keeps it', async () => {
+  const onsaved = vi.fn()
+  const { resize } = await tastedWithSlowPhoto('Other', onsaved)
+  await addSheetPhoto()
+
+  const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  await fireEvent.submit(save.form!)
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(onsaved).not.toHaveBeenCalled()
+
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await waitFor(() => expect(save.disabled).toBe(false))
+  await fireEvent.click(save)
+
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  const [, tasting, photos] = vi.mocked(db.putWineTasting).mock.lastCall!
+  expect(photos).toHaveLength(1)
+  expect(tasting.sheet?.photoIds).toEqual([photos[0].id])
+})
+
+it('Adding the tasting to a duplicate waits for its sheet photo and keeps it', async () => {
+  store.wines = [makeWine({ name: 'Les Clos', producer: 'Dauvissat', vintage: null })]
+  const onsaved = vi.fn()
+  const { resize } = await tastedWithSlowPhoto('Les Clos', onsaved)
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const addTo = screen.getByRole('button', { name: 'Add the tasting to it' }) as HTMLButtonElement
+  await addSheetPhoto()
+
+  expect(addTo.disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Save as a new wine' }) as HTMLButtonElement).disabled).toBe(true)
+  await fireEvent.click(addTo)
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(db.putTasting).not.toHaveBeenCalled()
+
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await waitFor(() => expect(addTo.disabled).toBe(false))
+  await fireEvent.click(addTo)
+
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  const [tasting, added] = vi.mocked(db.putTasting).mock.lastCall!
+  expect(tasting).toMatchObject({ wineId: 'w1', sheet: { photoIds: [added!.at(0)!.id] } })
+  expect(store.movements).toEqual([])
+})
+
+it('A sheet photo resized after Cancel does not block the next capture', async () => {
+  const { resize } = await tastedWithSlowPhoto('Other', vi.fn())
+  await addSheetPhoto()
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  resize(new Blob(['glass'], { type: 'image/jpeg' }))
+  await new Promise((resolve) => setTimeout(resolve))
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Enter manually' }))
+  expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false)
+})
+
+it('Just tasted keeps the front and back labels on the wine', async () => {
+  const answers = await readingFront()
+  const input = backLabelInput()
+  await fireEvent.click(input)
+  await fireEvent.change(input, { target: { files: [new File(['back'], 'back.jpg')] } })
+  await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(2))
+  answers[1]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(db.putWineTasting).toHaveBeenCalled())
+  const [wine, tasting, photos] = vi.mocked(db.putWineTasting).mock.calls[0]
+  expect(wine.photoIds).toEqual(photos.map((p) => p.id))
+  expect(await Promise.all(photos.map((p) => p.blob.text()))).toEqual(['front', 'back'])
+  expect(tasting.wineId).toBe(wine.id)
+  expect(db.putWine).not.toHaveBeenCalled()
+})
+
+it('Adding the tasting to a duplicate appends the label photos to it', async () => {
+  store.wines = [makeWine({ name: 'Chablis', producer: 'Dauvissat', vintage: 2020, sizeCl: 150, photoIds: ['old'] })]
+  const answers = await readingFront()
+  answers[0]({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  await fireEvent.click(screen.getByRole('button', { name: 'Just tasted' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  await fireEvent.click(await screen.findByRole('button', { name: 'Add the tasting to it' }))
+  await waitFor(() => expect(db.putTasting).toHaveBeenCalled())
+  const [wine, added, movements] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(['old', added![0].id])
+  expect(movements).toEqual([])
+  expect(vi.mocked(db.putTasting).mock.calls[0][0].wineId).toBe('w1')
 })

@@ -6,23 +6,29 @@
   import { t } from '../lib/i18n.svelte'
   import { cellarName, rackName, slotLabel, wineLabel } from '../lib/labels'
   import { money } from '../lib/money'
+  import { makeThumb, processPhoto } from '../lib/photo'
+  import { makeCover, MAX_PHOTOS, replacePhoto } from '../lib/photos'
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { placementsOf } from '../lib/racks'
   import { settings } from '../lib/settings.svelte'
-  import { averageBuyPrice, bottlesOf } from '../lib/stock'
+  import { averageBuyPrice, bottlesOf, tastedOnly } from '../lib/stock'
   import {
+    addToWine,
     currentStock,
     movementsFor,
     patchWine,
     removeWine,
     sortedCellars,
     store,
+    storeGeneration,
     tastingsFor,
   } from '../lib/store.svelte'
-  import type { Placement, Wine } from '../lib/types'
+  import type { Photo, Placement, Wine } from '../lib/types'
   import AgingPanel from './AgingPanel.svelte'
   import Icon from './Icon.svelte'
   import MovementHistory from './MovementHistory.svelte'
+  import PhotoPicker from './PhotoPicker.svelte'
+  import PhotoStrip from './PhotoStrip.svelte'
   import StockPanel from './StockPanel.svelte'
   import StorageHint from './StorageHint.svelte'
   import TastingsSection from './TastingsSection.svelte'
@@ -44,11 +50,15 @@
   let menu = $state(false)
   /** The summary row or tile whose editor is open. */
   let open = $state<'value' | 'drinkBy' | 'tasteAgain' | 'history' | null>(null)
-  const photo = usePhotoUrl(() => wine?.photoId)
+  const photo = usePhotoUrl(() => wine?.photoIds[0])
+  let strip = $state<PhotoStrip>()
+  let addingPhoto = $state(false)
+  let addPhotoFailed = $state(false)
   let aging = $state<AgingPanel>()
 
   const stock = $derived(currentStock())
   const total = $derived(bottlesOf(stock, wineId))
+  const tasted = $derived(tastedOnly(stock, tastings).has(wineId))
   const perCellar = $derived(
     sortedCellars()
       .map((c) => ({ id: c.id, n: bottlesOf(stock, wineId, c.id) }))
@@ -86,6 +96,51 @@
     return true
   }
 
+  /**
+   * Saves the wine's photos as `next` makes them from the current ones, with `added` among them,
+   * and reports whether it did. A change queued behind another photo write applies to the list
+   * that write left.
+   */
+  async function changePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<boolean> {
+    if (!wine) return false
+    const id = wine.id
+    const since = storeGeneration()
+    for (;;) {
+      const replaces = $state.snapshot(store.wines.find((w) => w.id === id)?.photoIds)
+      const photoIds = replaces && next(replaces)
+      // Gone, restored, or the photo it changes was removed meanwhile.
+      if (!photoIds || since !== storeGeneration() || !added.every((p) => photoIds.includes(p.id))) break
+      const result = await patchWine(id, () => ({}), since, { photoIds, added, replaces })
+      if (result === 'saved') return true
+      if (result === 'failed') {
+        alert(t('form.saveFailed'))
+        return false
+      }
+    }
+    alert(t('form.stale'))
+    return false
+  }
+
+  function removePhoto(id: string) {
+    if (confirm(t('photos.removeConfirm'))) void changePhotos((ids) => ids.filter((x) => x !== id))
+  }
+
+  async function addPhoto(file: File) {
+    if (!wine) return
+    const id = wine.id
+    const since = storeGeneration()
+    addingPhoto = true
+    addPhotoFailed = false
+    try {
+      const blob = await processPhoto(file)
+      addPhotoFailed = !(await addToWine(id, [{ id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }], null, [], since))
+    } catch {
+      addPhotoFailed = true
+    } finally {
+      addingPhoto = false
+    }
+  }
+
   async function del() {
     if (!wine) return
     if (!confirm(t('detail.deleteConfirm', { n: tastings.length }))) return
@@ -116,7 +171,7 @@
 {#if !wine}
   <p class="muted">…</p>
 {:else if editing}
-  <WineEditView {wine} photoUrl={photo.url} ondone={() => (editing = false)} />
+  <WineEditView {wine} ondone={() => (editing = false)} />
 {:else}
   <header class="bar">
     <button type="button" class="icon" aria-label={t('nav.back')} onclick={onclose}><Icon name="back" /></button>
@@ -147,7 +202,24 @@
     {/if}
   </header>
 
-  <WineHero {wine} photoUrl={photo.url} />
+  <WineHero {wine} photoUrl={photo.url} onopen={() => strip?.open(0)} />
+
+  <section class="wine-photos">
+    <PhotoStrip
+      bind:this={strip}
+      ids={wine.photoIds}
+      cover
+      thumbs={wine.photoIds.length > 1}
+      onremove={removePhoto}
+      oncover={(id) => changePhotos((ids) => makeCover(ids, id))}
+      oncrop={(id, cropped) => changePhotos((ids) => replacePhoto(ids, id, cropped.id), [cropped])}
+    />
+    {#if wine.photoIds.length < MAX_PHOTOS}
+      <PhotoPicker onpick={addPhoto} disabled={addingPhoto || store.restoring} />
+    {/if}
+    {#if addingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
+    {#if addPhotoFailed}<p class="error">{t('photos.addFailed')}</p>{/if}
+  </section>
 
   <StockPanel wineId={wine.id} />
 
@@ -155,8 +227,8 @@
 
   <div class="tiles">
     <div class="tile">
-      <span class="label">{t('detail.inStock')}</span>
-      <span class="big">{total}</span>
+      <span class="label">{tasted ? t('list.tastedOnly') : t('detail.inStock')}</span>
+      <span class="big">{tasted ? '—' : total}</span>
       {#if perCellar.length > 0}
         <span class="label">{perCellar.map((c) => (perCellar.length > 1 ? `${cellarName(c.id)}: ${c.n}` : cellarName(c.id))).join(' · ')}</span>
       {/if}
@@ -239,6 +311,17 @@
 {/if}
 
 <style>
+  .wine-photos {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin: 0.25rem 0 1rem;
+  }
+
+  .wine-photos p {
+    margin: 0.4rem 0 0;
+  }
+
   .bar {
     position: relative;
     display: flex;

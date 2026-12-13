@@ -53,6 +53,29 @@ describe('normalizeWine window source', () => {
   })
 })
 
+describe('normalizeWine photos', () => {
+  const { photoIds: _, ...unlisted } = makeWine()
+  const cases = [
+    { name: 'lists the single photo of a wine stored before several were allowed', stored: { ...unlisted, photoId: 'p1' }, want: ['p1'] },
+    { name: 'gives a wine stored without a photo an empty list', stored: { ...unlisted, photoId: null }, want: [] },
+    { name: 'keeps a stored list', stored: { ...unlisted, photoIds: ['a', 'b'] }, want: ['a', 'b'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      const wine = normalizeWine(c.stored)
+      expect(wine.photoIds).toEqual(c.want)
+      expect(wine).not.toHaveProperty('photoId')
+    })
+  }
+
+  it('lists the photo of a version 1 wine', () => {
+    const { wines } = migrateWinesV1([
+      { id: 'w1', name: 'Chablis', producer: '', vintage: null, grapes: [], region: '', country: '', color: 'white', photoId: 'p1', bottlesOwned: 0, drinkBy: null, tasteAgainOn: null, createdAt: 0 },
+    ])
+    expect(normalizeData({ wines, tastings: [], cellars: [], movements: [] }).wines[0].photoIds).toEqual(['p1'])
+  })
+})
+
 describe('legacyLayout', () => {
   // Before rows counted from the bottom, odd rows from the top were drawn half a slot to the right.
   for (let rows = 1; rows <= 6; rows++) {

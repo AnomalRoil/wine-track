@@ -15,7 +15,7 @@
   import { formatMoney } from '../lib/money'
   import { settings } from '../lib/settings.svelte'
   import { totals } from '../lib/stats'
-  import { averageBuyPrices, bottlesOf } from '../lib/stock'
+  import { averageBuyPrices, bottlesOf, tastedOnly } from '../lib/stock'
   import { currentStock, store, tastingsFor } from '../lib/store.svelte'
   import type { Wine } from '../lib/types'
   import FilterBar from './FilterBar.svelte'
@@ -36,6 +36,7 @@
   const grapes = $derived(distinctGrapes(store.wines))
   const regions = $derived(regionTree(store.wines))
   const tags = $derived(distinctTags(store.wines))
+  const tasted = $derived(tastedOnly(ctx.stock, store.tastings))
   const sum = $derived(totals(store.wines, store.movements, ctx.stock))
 </script>
 
@@ -57,7 +58,7 @@
 {:else}
   <div class="group">
     {#each visible as wine (wine.id)}
-      <WineCard {wine} rating={avgRating(tastingsFor(wine.id))} bottles={bottlesOf(ctx.stock, wine.id)} {onopen} />
+      <WineCard {wine} rating={avgRating(tastingsFor(wine.id))} bottles={bottlesOf(ctx.stock, wine.id)} tastedOnly={tasted.has(wine.id)} {onopen} />
     {/each}
   </div>
 {/if}

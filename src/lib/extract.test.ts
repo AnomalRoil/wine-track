@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { alignCompletions, changedFields, completeWines, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { alignCompletions, changedFields, completeWines, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
 import { makeWine, sse, type FakeMessage } from './testing'
 
 describe('toWineDraft', () => {
@@ -253,6 +253,28 @@ describe('grapePrompt', () => {
 
   it('omits color when other', () => {
     expect(grapePrompt({ ...emptyDraft(), producer: 'Dom', name: 'Clos', vintage: 2019, color: 'other' })).toContain('<wine>Dom Clos 2019</wine>')
+  })
+})
+
+describe('extractFromLabel', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('sends every label photo in one request', async () => {
+    const bodies: { messages: { content: { type: string; source?: { data: string } }[] }[] }[] = []
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string))
+      const label = { name: 'Chablis', producer: null, vintage: null, grapes: [], appellation: null, region: null, country: null, color: 'white', volumeCl: null }
+      return sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(label) }] })
+    })
+
+    const result = await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front', 'back'])
+
+    expect(result).toMatchObject({ ok: true, data: { name: 'Chablis' } })
+    expect(bodies).toHaveLength(1)
+    const content = bodies[0].messages[0].content
+    expect(content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
+    expect(content.slice(0, 2).map((b) => b.source?.data)).toEqual(['front', 'back'])
   })
 })
 

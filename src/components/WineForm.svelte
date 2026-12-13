@@ -24,6 +24,7 @@
     oncancel,
     saving = false,
     busy = false,
+    saveBlocked = false,
     photoNote,
     lookup,
     extra,
@@ -39,6 +40,8 @@
     saving?: boolean
     /** Another request is filling the draft, so saving and the grape lookup wait for it, and a pending lookup answer is dropped. */
     busy?: boolean
+    /** Disables only the Save button, for a wait that must not drop a grape lookup. */
+    saveBlocked?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
     /**
@@ -283,7 +286,7 @@
 
     <div class="row actions">
       <button type="button" disabled={saving} onclick={oncancel}>{t('form.cancel')}</button>
-      <button type="submit" class="primary grow" disabled={saving || busy}>{t('form.save')}</button>
+      <button type="submit" class="primary grow" disabled={saving || busy || saveBlocked}>{t('form.save')}</button>
     </div>
   </fieldset>
 </form>

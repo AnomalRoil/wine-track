@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MAX_YEAR, MIN_YEAR, webUrl } from './aging'
+import { fitCrop, ROTATIONS } from './crop'
 import { ISO_DATE } from './date'
 import type { Data } from './db'
 import { defaultCellar, migrateRacksV2, migrateWinesV1, normalizeData } from './migrate'
@@ -29,7 +30,7 @@ const WineV1Schema = z.object({
   createdAt: z.number(),
 })
 
-const WineSchema = WineV1Schema.omit({ bottlesOwned: true }).extend({
+const WineV3Schema = WineV1Schema.omit({ bottlesOwned: true }).extend({
   sizeCl: z.number().positive(),
   tags: z.array(z.string()),
   wished: z.boolean(),
@@ -56,6 +57,8 @@ const WineSchema = WineV1Schema.omit({ bottlesOwned: true }).extend({
     .nullable()
     .default(null),
 })
+
+const WineSchema = WineV3Schema.omit({ photoId: true }).extend({ photoIds: z.array(z.string()) })
 
 function answer<K extends keyof typeof SCALES>(name: K) {
   return z.enum(SCALES[name]).nullable().default(null)
@@ -136,7 +139,28 @@ const PlacementSchema = z.object({
   // The grid finds bottles by slot id; any other id would hide the bottle.
   .refine((p) => p.id === slotId(p))
 
-const PhotoSchema = z.object({ id: z.string(), mediaType: z.string(), data: z.string() })
+// Crops saved before fitCrop existed may be off by a rounding error, e.g. a y of -1e-17.
+const EPSILON = 1e-9
+const share = z.number().min(-EPSILON).max(1 + EPSILON)
+
+const CropSchema = z
+  .object({
+    x: share,
+    y: share,
+    width: share.positive(),
+    height: share.positive(),
+    rotation: z.union(ROTATIONS.map((r) => z.literal(r))),
+  })
+  .refine((c) => c.x + c.width <= 1 + EPSILON && c.y + c.height <= 1 + EPSILON)
+
+const ImageSchema = z.object({ mediaType: z.string(), data: z.string() })
+
+// Version 3 photos carry the image alone; the original and crop arrived in version 4.
+const PhotoSchema = ImageSchema.extend({
+  id: z.string(),
+  original: ImageSchema.optional(),
+  crop: CropSchema.optional(),
+})
 
 const BackupV1Schema = z.object({
   app: z.literal('wine-track'),
@@ -152,7 +176,7 @@ const BackupV2Schema = z.object({
   app: z.literal('wine-track'),
   version: z.literal(2),
   exportedAt: z.string(),
-  wines: z.array(WineSchema),
+  wines: z.array(WineV3Schema),
   tastings: z.array(TastingSchema),
   cellars: z.array(CellarSchema).min(1),
   movements: z.array(MovementSchema),
@@ -161,23 +185,45 @@ const BackupV2Schema = z.object({
   photos: z.array(PhotoSchema),
 })
 
-const BackupSchema = BackupV2Schema.extend({
+// One photo per wine.
+const BackupV3Schema = BackupV2Schema.extend({
   version: z.literal(3),
   racks: z.array(RackSchema).default([]),
+})
+
+const BackupSchema = BackupV3Schema.extend({
+  version: z.literal(4),
+  wines: z.array(WineSchema),
 })
 
 export type Backup = z.infer<typeof BackupSchema>
 export type BackupPhoto = Backup['photos'][number]
 
 export function serializeBackup(data: Data, photos: BackupPhoto[], exportedAt: string): string {
-  const backup: Backup = { app: 'wine-track', version: 3, exportedAt, ...data, photos }
+  const backup: Backup = { app: 'wine-track', version: 4, exportedAt, ...data, photos }
   return JSON.stringify(backup)
 }
 
-/** Serializes a snapshot, encoding its photos with `encode`. */
+/** Serializes a snapshot, encoding its photos with `encode`. Thumbnails stay out: they are made again on demand. */
 export async function encodeBackup(data: Data, photos: Photo[], encode: (blob: Blob) => Promise<string>, exportedAt: string): Promise<string> {
-  const encoded = await Promise.all(photos.map(async (p) => ({ id: p.id, mediaType: p.blob.type || 'image/jpeg', data: await encode(p.blob) })))
+  const image = async (blob: Blob) => ({ mediaType: blob.type || 'image/jpeg', data: await encode(blob) })
+  const encoded = await Promise.all(
+    photos.map(async (p) => ({
+      id: p.id,
+      ...(await image(p.blob)),
+      ...(p.original && p.crop && { original: await image(p.original), crop: fitCrop(p.crop) }),
+    })),
+  )
   return serializeBackup(data, encoded, exportedAt)
+}
+
+/** The photos of a parsed backup, decoding images with `decode`; a crop without its original is dropped. */
+export function decodePhotos(photos: BackupPhoto[], decode: (data: string, mediaType: string) => Blob): Photo[] {
+  return photos.map(({ id, mediaType, data, original, crop }) => ({
+    id,
+    blob: decode(data, mediaType),
+    ...(original && crop && { original: decode(original.data, original.mediaType), crop: fitCrop(crop) }),
+  }))
 }
 
 /** Parses a backup of any known version, upgraded to the current format; null if invalid. */
@@ -190,10 +236,12 @@ export function parseBackup(json: string): Backup | null {
   }
   const current = BackupSchema.safeParse(raw)
   if (current.success) return normalizeData(current.data)
+  const v3 = BackupV3Schema.safeParse(raw)
+  if (v3.success) return normalizeData({ ...v3.data, version: 4 as const })
   const v2 = BackupV2Schema.safeParse(raw)
-  if (v2.success) return normalizeData({ ...v2.data, version: 3 as const, ...migrateRacksV2(v2.data.racks, v2.data.placements) })
+  if (v2.success) return normalizeData({ ...v2.data, version: 4 as const, ...migrateRacksV2(v2.data.racks, v2.data.placements) })
   const v1 = BackupV1Schema.safeParse(raw)
   if (!v1.success) return null
   const { wines, movements } = migrateWinesV1(v1.data.wines)
-  return normalizeData({ ...v1.data, version: 3 as const, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] })
+  return normalizeData({ ...v1.data, version: 4 as const, wines, movements, cellars: [defaultCellar()], racks: [], placements: [] })
 }

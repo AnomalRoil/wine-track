@@ -142,3 +142,104 @@ it('blocks invalid prices, steps quantity by 1, sets aria-pressed on color chips
   store.restoring = true
   await vi.waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Wine name').matches(':disabled')).toBe(true))
 })
+
+it('adds one bottle by default when adding to the cellar', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  expect(button('Add to my cellar').getAttribute('aria-pressed')).toBe('true')
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  await fireEvent.click(button('Save'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.movements).toEqual([expect.objectContaining({ kind: 'add', quantity: 1, cellarId: 'home' })])
+})
+
+it('saves a just tasted wine with its tasting and no bottle', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  expect(screen.queryByLabelText('Bottles')).toBeNull()
+  expect(screen.getByText('Saved with a tasting. No bottle goes into your cellar.')).toBeTruthy()
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  await fireEvent.input(screen.getByLabelText('Notes'), { target: { value: 'Bright' } })
+  await fireEvent.click(button('Save'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  const wine = store.wines[1]
+  expect(onsaved).toHaveBeenCalledWith(wine)
+  expect(store.tastings).toEqual([expect.objectContaining({ wineId: wine.id, rating: 3.5, notes: 'Bright' })])
+  expect(store.tastings[0].sheet).toBeUndefined()
+  expect(store.movements).toEqual([])
+  expect(db.putWine).not.toHaveBeenCalled()
+})
+
+it('saves where a just tasted wine was tasted', async () => {
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: 'Other' } })
+  await fireEvent.input(screen.getByLabelText('Place'), { target: { value: 'Chez Paul' } })
+  await fireEvent.input(screen.getByLabelText('Who was there'), { target: { value: 'Ana' } })
+  await fireEvent.click(button('Save'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.tastings[0].sheet).toMatchObject({ place: 'Chez Paul', people: ['Ana'] })
+})
+
+it('starts the next capture in Just tasted', async () => {
+  render(CaptureFlow, { onsaved: vi.fn() })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  await fireEvent.click(button('Cancel'))
+  await fireEvent.click(button('Enter manually'))
+  expect(button('Just tasted').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('adds the tasting to a duplicate without touching its bottles', async () => {
+  store.movements = [{ id: 'm', wineId: store.wines[0].id, date: '2026-01-01', kind: 'add', quantity: 2, cellarId: 'home', toCellarId: null, unitPrice: null, place: '', note: '' }]
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: lesClos.label } })
+  await fireEvent.input(screen.getByLabelText('Producer'), { target: { value: lesClos.producer } })
+  await fireEvent.click(button('Save'))
+  await fireEvent.click(button('Add the tasting to it'))
+
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.wines).toHaveLength(1)
+  expect(store.tastings).toEqual([expect.objectContaining({ wineId: store.wines[0].id })])
+  expect(store.movements.map((m) => m.id)).toEqual(['m'])
+})
+
+it('keeps the draft when the tasting of a duplicate fails to write, and saves it on retry', async () => {
+  vi.mocked(db.putTasting).mockRejectedValueOnce(new Error('quota'))
+  const onsaved = vi.fn()
+  render(CaptureFlow, { onsaved })
+  await fireEvent.click(button('Enter manually'))
+  await fireEvent.click(button('Just tasted'))
+  await fireEvent.input(screen.getByLabelText('Wine name'), { target: { value: lesClos.label } })
+  await fireEvent.input(screen.getByLabelText('Producer'), { target: { value: lesClos.producer } })
+  await fireEvent.input(screen.getByLabelText('Notes'), { target: { value: 'Saline' } })
+  await fireEvent.click(button('Save'))
+  await fireEvent.click(button('Add the tasting to it'))
+
+  expect(await screen.findByText('Something changed in the meantime. Check and try again.')).toBeTruthy()
+  expect(onsaved).not.toHaveBeenCalled()
+  expect(store.tastings).toEqual([])
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Notes').value).toBe('Saline')
+
+  await fireEvent.click(button('Add the tasting to it'))
+  await vi.waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(store.tastings).toEqual([expect.objectContaining({ notes: 'Saline' })])
+})
+
+it('shows no mode choice when capturing into a cellar', async () => {
+  render(CaptureFlow, { onsaved: vi.fn(), intoCellar: 'home' })
+  expect(screen.queryByText('What are you adding?')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Just tasted' })).toBeNull()
+  expect(screen.getByLabelText<HTMLInputElement>('Bottles').value).toBe('1')
+})
