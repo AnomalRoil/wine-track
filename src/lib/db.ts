@@ -194,9 +194,24 @@ export function deleteWine(wine: Wine): Promise<void> {
   })
 }
 
-/** Records movements, empties the slots of the bottles that left and fills `placed`, atomically. */
-export function putMovements(movements: Movement[], freed: string[] = [], placed: Placement[] = []): Promise<void> {
-  return write(['movements', 'placements'], (tx) => {
+/** Thrown by putMovements when a slot it must find empty holds a bottle, written by another tab. */
+export class SlotTaken extends Error {
+  constructor() {
+    super('slot already filled')
+    this.name = 'SlotTaken'
+  }
+}
+
+/**
+ * Records movements, empties the slots of the bottles that left and fills `placed`, atomically.
+ * With `vacant`, writes nothing and throws SlotTaken when a slot of `placed` is already filled.
+ */
+export function putMovements(movements: Movement[], freed: string[] = [], placed: Placement[] = [], vacant = false): Promise<void> {
+  return write(['movements', 'placements'], async (tx) => {
+    if (vacant) {
+      const held = await Promise.all(placed.map((p) => req(tx.objectStore('placements').getKey(p.id))))
+      if (held.some((key) => key !== undefined)) throw new SlotTaken()
+    }
     for (const m of movements) tx.objectStore('movements').put(m)
     for (const id of freed) tx.objectStore('placements').delete(id)
     for (const p of placed) tx.objectStore('placements').put(p)

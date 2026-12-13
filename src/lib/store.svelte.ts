@@ -427,10 +427,10 @@ export function addMovements(movements: Movement[], chosen: string[] = [], since
   })
 }
 
-async function recordMovements(movements: Movement[], freed: string[], placed: Placement[]): Promise<boolean> {
+async function recordMovements(movements: Movement[], freed: string[], placed: Placement[], vacant = false): Promise<boolean> {
   const wineIds = new Set(store.wines.map((w) => w.id))
   if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
-  await db.putMovements($state.snapshot(movements), freed, $state.snapshot(placed))
+  await db.putMovements($state.snapshot(movements), freed, $state.snapshot(placed), vacant)
   store.movements.push(...movements)
   touchWines(...movements.map((m) => m.wineId))
   applyPlacements(placed, freed)
@@ -484,12 +484,21 @@ export function moveBottle(from: Placement, to: Slot, since = generation): Promi
   })
 }
 
-/** Adds a bottle of `wineId` in each of the `slots`, bought like its latest addition. False when a slot is filled or gone, or the wine is gone. */
+/**
+ * Adds a bottle of `wineId` in each of the `slots`, bought like its latest addition. False, writing
+ * nothing, when a slot is filled (here or in another tab) or gone, or the wine is gone.
+ */
 export function copyBottle(wineId: string, slots: Slot[], since = generation): Promise<boolean> {
   return writes(async () => {
     if (since !== generation) return false
     const copy = planCopy(wineId, slots, store.racks, store.placements, latestAddition(store.movements, wineId), today(), () => crypto.randomUUID())
-    return copy !== null && recordMovements(copy.movements, [], copy.placed)
+    if (!copy) return false
+    try {
+      return await recordMovements(copy.movements, [], copy.placed, true)
+    } catch (e) {
+      if (e instanceof db.SlotTaken) return false
+      throw e
+    }
   })
 }
 
