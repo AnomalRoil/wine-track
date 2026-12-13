@@ -14,9 +14,10 @@ export function parseLwinCode(raw: string): string | null {
  * Wine names from the LWIN database (Liv-ex, CC BY 4.0), as written by
  * scripts/build-lwin.mjs: a JSON header line with string tables, then one
  * tab-separated line per wine: lwin, title index, producer name, label,
- * country, region, sub-region, colour and sub-type indexes, first and final vintage.
+ * country, region, sub-region, colour and sub-type indexes, first and final vintage,
+ * then (from format 2) site and designation indexes. Format 1 files still load, without them.
  */
-export const LWIN_FORMAT = 1
+export const LWIN_FORMAT = 2
 
 /** Describes the published data file; also stored with the downloaded copy. */
 export interface LwinMeta {
@@ -42,6 +43,10 @@ export interface LwinWine {
   colour: string
   /** Still, Sparkling, Port, Sherry… or empty. */
   subType: string
+  /** Climat or lieu-dit, e.g. "Les Perrieres", or empty. */
+  site: string
+  /** AOP, DOCG, AVA… or empty. */
+  designation: string
   firstVintage: number | null
   finalVintage: number | null
 }
@@ -84,8 +89,8 @@ function year(s: string): number | null {
 export function parseLwin(text: string): LwinIndex {
   const newline = text.indexOf('\n')
   const header = JSON.parse(text.slice(0, newline)) as { format: number; tables: Record<string, string[]> }
-  if (header.format !== LWIN_FORMAT) throw new Error(`unknown LWIN format ${header.format}`)
-  const { title, country, region, subRegion, colour, subType } = header.tables
+  if (header.format !== 1 && header.format !== LWIN_FORMAT) throw new Error(`unknown LWIN format ${header.format}`)
+  const { title, country, region, subRegion, colour, subType, site = [''], designation = [''] } = header.tables
   const generic = new Set([...ARTICLES, ...title.flatMap(words)])
   const wines: LwinWine[] = []
   const hays: string[] = []
@@ -105,6 +110,8 @@ export function parseLwin(text: string): LwinIndex {
       subRegion: subRegion[+f[6]],
       colour: colour[+f[7]],
       subType: subType[+f[8]],
+      site: site[+(f[11] ?? 0)] ?? '',
+      designation: designation[+(f[12] ?? 0)] ?? '',
       firstVintage: year(f[9]),
       finalVintage: year(f[10]),
     }
@@ -220,7 +227,7 @@ function sameColor(a: WineColor, b: WineColor): boolean {
 export function match(index: LwinIndex, draft: WineDraft, limit: number): Scored[] {
   const meaningful = (ws: string[]) => ws.filter((w) => !index.generic.has(w))
   const named = meaningful(words(`${draft.producer} ${draft.name}`))
-  const mentioned = new Set([...named, ...words(`${draft.appellation} ${draft.region}`)])
+  const mentioned = new Set([...named, ...words(`${draft.appellation} ${draft.site} ${draft.region}`)])
   const producerKey = meaningful(words(draft.producer)).join(' ')
   const name = words(draft.name).join(' ')
   // Only the name classifies the wine: "Gran" in a producer's name is no Gran Reserva.
@@ -233,7 +240,7 @@ export function match(index: LwinIndex, draft: WineDraft, limit: number): Scored
     const wine = index.wines[i]
     const label = words(wine.label)
     const producer = meaningful(words(wine.producer))
-    const known = new Set([...producer, ...label, ...words(`${wine.subRegion} ${wine.region}`)])
+    const known = new Set([...producer, ...label, ...words(`${wine.subRegion} ${wine.site} ${wine.region}`)])
     let score =
       0.45 * share(producer, mentioned) +
       0.3 * share(meaningful(label).filter((w) => !RANKS.has(w)), mentioned) +
@@ -297,6 +304,8 @@ export function lwinFields(wine: LwinWine): (keyof WineDraft)[] {
     ['producer', wine.producer],
     ['region', wine.region],
     ['appellation', appellationOf(wine)],
+    ['site', wine.site],
+    ['designation', wine.designation],
     ['country', wine.country],
     ['color', lwinColor(wine) !== 'other'],
   ]
@@ -314,16 +323,20 @@ export function applyLwin(draft: WineDraft, wine: LwinWine): WineDraft {
     ...withPlace(draft, wine.region || draft.region, appellationOf(wine) || draft.appellation),
     name: wine.label || draft.name,
     producer: wine.producer || draft.producer,
+    site: wine.site || draft.site,
+    designation: wine.designation || draft.designation,
     country: wine.country || draft.country,
     color: keep ? draft.color : color,
     lwin: wine.lwin,
   }
 }
 
-/** Fills the region, appellation, country, colour and code a file left empty. */
+/** Fills the region, appellation, site, designation, country, colour and code a file left empty. */
 export function completeFromLwin(draft: WineDraft, wine: LwinWine): WineDraft {
   return {
     ...withPlace(draft, draft.region || wine.region, draft.appellation || appellationOf(wine)),
+    site: draft.site || wine.site,
+    designation: draft.designation || wine.designation,
     country: draft.country || wine.country,
     color: draft.color === 'other' ? lwinColor(wine) : draft.color,
     lwin: draft.lwin ?? wine.lwin,

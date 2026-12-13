@@ -26,6 +26,8 @@ const lesClos: LwinWine = {
   subType: 'Still',
   firstVintage: null,
   finalVintage: null,
+  site: '',
+  designation: '',
 }
 
 beforeEach(() => {

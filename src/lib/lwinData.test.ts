@@ -2,7 +2,7 @@ import { gzipSync } from 'node:zlib'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LwinCache } from './db'
 import { emptyDraft } from './extract'
-import { downloadLwin, initLwin, lwin, matchLwin, removeLwin, searchLwin } from './lwinData.svelte'
+import { checkRemote, downloadLwin, initLwin, lwin, matchLwin, removeLwin, searchLwin, updateAvailable } from './lwinData.svelte'
 
 let stored: LwinCache | undefined
 vi.mock('./db', () => ({
@@ -152,4 +152,35 @@ describe('initLwin', () => {
     await initLwin()
     expect(lwin.installed).toEqual(meta('2026-01-01'))
   })
+})
+
+describe('updateAvailable', () => {
+  const cases = [
+    { name: 'same copy', installed: meta('2026-02-01'), remote: meta('2026-02-01'), want: false },
+    { name: 'newer date', installed: meta('2026-01-01'), remote: meta('2026-02-01'), want: true },
+    { name: 'newer format, same date', installed: meta('2026-02-01'), remote: { ...meta('2026-02-01'), format: 2 }, want: true },
+    { name: 'nothing installed', installed: null, remote: meta('2026-02-01'), want: false },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      Object.assign(lwin, { installed: c.installed, remote: c.remote })
+      expect(updateAvailable()).toBe(c.want)
+    })
+  }
+})
+
+describe('checkRemote', () => {
+  const cases = [
+    { name: 'format 1', format: 1, want: true },
+    { name: 'format 2', format: 2, want: true },
+    { name: 'unknown format', format: 3, want: false },
+  ]
+  for (const c of cases) {
+    it(c.name, async () => {
+      const published = { ...meta('2026-02-01'), format: c.format }
+      serve(JSON.stringify(published))
+      await checkRemote()
+      expect(lwin.remote).toEqual(c.want ? published : null)
+    })
+  }
 })

@@ -77,14 +77,16 @@ export async function checkRemote(): Promise<void> {
       return
     }
     const meta = (await response.json()) as LwinMeta
-    lwin.remote = meta.format === LWIN_FORMAT ? meta : null
+    lwin.remote = meta.format >= 1 && meta.format <= LWIN_FORMAT ? meta : null
   } catch {
     lwin.remote = undefined
   }
 }
 
+/** Whether the published copy is newer, or in a newer format that holds more fields. */
 export function updateAvailable(): boolean {
-  return Boolean(lwin.installed && lwin.remote && lwin.remote.date > lwin.installed.date)
+  const { installed, remote } = lwin
+  return Boolean(installed && remote && (remote.date > installed.date || remote.format > installed.format))
 }
 
 /** Downloads the published copy, stores it and loads it into the worker. */
