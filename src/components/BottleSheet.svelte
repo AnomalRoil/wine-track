@@ -14,6 +14,7 @@
     onopen,
     ondrink,
     onmove,
+    oncopy,
     onunplace,
     onclose,
   }: {
@@ -22,6 +23,7 @@
     onopen: (wine: Wine) => void
     ondrink: () => void
     onmove: () => void
+    oncopy: () => void
     onunplace: () => void
     onclose: () => void
   } = $props()
@@ -35,7 +37,7 @@
     <button class="primary" onclick={ondrink}><Icon name="wine" size={20} />{t('rack.drink')}</button>
     <button class="tonal" onclick={onmove}><Icon name="move" size={20} />{t('rack.move')}</button>
     <button class="tonal" onclick={onunplace}>{t('rack.unplace')}</button>
-    <button class="tonal" onclick={() => onopen(wine)}>{t('rack.open')}</button>
+    <button class="tonal" onclick={oncopy}><Icon name="copy" size={20} />{t('rack.copy')}</button>
   </div>
 </Sheet>
 

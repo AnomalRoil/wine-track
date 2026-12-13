@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { averageBuyPrice, averageBuyPrices, bottlesOf, canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, tastedOnly, withinStock } from './stock'
+import { averageBuyPrice, averageBuyPrices, latestAddition, bottlesOf, canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, tastedOnly, withinStock } from './stock'
 import { makeMovement as mv, makeTasting } from './testing'
 
 const movements = [
@@ -161,6 +161,21 @@ describe('tastedOnly', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect([...tastedOnly(computeStock(c.movements), c.tastings)]).toEqual(c.want)
+    })
+  }
+})
+
+describe('latestAddition', () => {
+  const cases = [
+    { name: 'none', movements: [mv({ kind: 'consume' })], want: null },
+    { name: 'latest date wins', movements: [mv({ id: 'b', date: '2026-02-01' }), mv({ id: 'a', date: '2025-01-01' })], want: 'b' },
+    { name: 'a tie goes to the higher id', movements: [mv({ id: 'a' }), mv({ id: 'b' })], want: 'b' },
+    { name: 'a tie ignores the load order', movements: [mv({ id: 'b' }), mv({ id: 'a' })], want: 'b' },
+    { name: 'other wines and kinds ignored', movements: [mv({ id: 'a' }), mv({ id: 'b', wineId: 'w2', date: '2027-01-01' }), mv({ id: 'c', kind: 'gift', date: '2027-01-01' })], want: 'a' },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(latestAddition(c.movements, 'w1')?.id ?? null).toBe(c.want)
     })
   }
 })

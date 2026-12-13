@@ -13,6 +13,7 @@ import FilterBar from './FilterBar.svelte'
 import Journal from './Journal.svelte'
 import LineChart from './LineChart.svelte'
 import Overview from './Overview.svelte'
+import RackGrid from './RackGrid.svelte'
 import Settings from './Settings.svelte'
 import SlotSheet from './SlotSheet.svelte'
 import Stars from './Stars.svelte'
@@ -164,6 +165,208 @@ describe('CellarView', () => {
   })
 })
 
+describe('CellarView copy', () => {
+  const rack: Rack = { id: 'r1', cellarId: 'home', name: 'Wall', columns: 3, rows: 1, depth: 2, layout: 'lying', position: 0 }
+  const second: Rack = { ...rack, id: 'r2', name: 'Door', position: 1, depth: 1 }
+
+  function setup() {
+    store.wines = [makeWine({ id: 'w1', name: 'Margaux', vintage: 2015 }), makeWine({ id: 'w2' })]
+    store.racks = [rack, second]
+    store.movements = [
+      makeMovement({ id: 'a', wineId: 'w1', cellarId: 'home', unitPrice: 30, place: 'Lavinia' }),
+      makeMovement({ id: 'b', wineId: 'w2', cellarId: 'home' }),
+    ]
+    store.placements = [
+      { id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' },
+      { id: 'r1/0/0/1', rackId: 'r1', layer: 0, row: 0, column: 1, wineId: 'w2' },
+    ]
+    vi.mocked(db.putMovements).mockResolvedValue()
+    const view = render(CellarView, { onopen: () => {} })
+    const slot = (id: string) => view.container.querySelector(`[data-slot="${id}"]`) as HTMLElement
+    return { ...view, slot }
+  }
+
+  async function startCopy(slot: (id: string) => HTMLElement) {
+    await fireEvent.click(slot('r1/0/0/0'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(screen.getByText('Tap empty slots to add bottles of Margaux 2015 · Producer.')).toBeTruthy()
+  }
+
+  it('toggles empty slots across racks and layers and counts them', async () => {
+    const { slot } = setup()
+    await startCopy(slot)
+    const confirm = screen.getByRole('button', { name: 'Add 0 bottles' }) as HTMLButtonElement
+    expect(confirm.disabled).toBe(true)
+    expect(slot('r1/0/0/0').classList.contains('selected')).toBe(true)
+
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(slot('r2/0/0/0'))
+    await fireEvent.click(slot('r1/0/0/1'))
+    expect(screen.getByRole('button', { name: 'Add 2 bottles' })).toBeTruthy()
+    expect(slot('r1/0/0/2').getAttribute('aria-pressed')).toBe('true')
+    expect(slot('r1/0/0/1').getAttribute('aria-pressed')).toBe('false')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    await fireEvent.click(slot('r1/1/0/1'))
+    await fireEvent.click(slot('r2/0/0/0'))
+    expect(screen.getByRole('button', { name: 'Add 2 bottles' })).toBeTruthy()
+    expect(slot('r2/0/0/0').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('writes nothing on Cancel or Escape', async () => {
+    const { slot } = setup()
+    await startCopy(slot)
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByText(/Tap empty slots/)).toBeNull()
+    expect(slot('r1/0/0/2').hasAttribute('aria-pressed')).toBe(false)
+
+    await startCopy(slot)
+    await fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByText(/Tap empty slots/)).toBeNull()
+    expect(db.putMovements).not.toHaveBeenCalled()
+    expect(store.movements).toHaveLength(2)
+  })
+
+  it('adds the picked bottles to the stock in one write', async () => {
+    const { slot } = setup()
+    await startCopy(slot)
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(slot('r2/0/0/1'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Add 2 bottles' }))
+
+    await vi.waitFor(() => expect(screen.queryByText(/Tap empty slots/)).toBeNull())
+    expect(db.putMovements).toHaveBeenCalledTimes(1)
+    const [movements, freed, placed] = vi.mocked(db.putMovements).mock.calls[0]
+    expect(movements).toEqual([expect.objectContaining({ wineId: 'w1', kind: 'add', quantity: 2, cellarId: 'home', unitPrice: 30, place: 'Lavinia', note: '' })])
+    expect(freed).toEqual([])
+    expect(placed!.map((p) => [p.id, p.wineId])).toEqual([['r1/0/0/2', 'w1'], ['r2/0/0/1', 'w1']])
+    expect(slot('r2/0/0/1').getAttribute('aria-label')).toBe('A2: Margaux 2015 · Producer')
+  })
+
+  it('keeps the selection when a picked slot was filled meanwhile', async () => {
+    const { slot } = setup()
+    await startCopy(slot)
+    await fireEvent.click(slot('r1/0/0/2'))
+    store.placements.push({ id: 'r1/0/0/2', rackId: 'r1', layer: 0, row: 0, column: 2, wineId: 'w2' })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add 1 bottle' }))
+
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())
+    expect(db.putMovements).not.toHaveBeenCalled()
+    expect(slot('r1/0/0/2').getAttribute('aria-pressed')).toBe('true')
+    await fireEvent.click(slot('r1/0/0/2'))
+    expect(screen.getByRole('button', { name: 'Add 0 bottles' })).toBeTruthy()
+  })
+})
+
+describe('CellarView copy, interrupted', () => {
+  const rack: Rack = { id: 'r1', cellarId: 'home', name: 'Wall', columns: 3, rows: 1, depth: 1, layout: 'lying', position: 0 }
+
+  function setup() {
+    store.wines = [makeWine({ id: 'w1', name: 'Margaux', vintage: 2015 }), makeWine({ id: 'w2', name: 'Musar' })]
+    store.racks = [rack]
+    store.movements = [makeMovement({ id: 'a', wineId: 'w1', cellarId: 'home' }), makeMovement({ id: 'b', wineId: 'w2', cellarId: 'home' })]
+    store.placements = [
+      { id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' },
+      { id: 'r1/0/0/1', rackId: 'r1', layer: 0, row: 0, column: 1, wineId: 'w2' },
+    ]
+    const view = render(CellarView, { onopen: () => {} })
+    const slot = (id: string) => view.container.querySelector(`[data-slot="${id}"]`) as HTMLElement
+    const copyFrom = async (id: string) => {
+      await fireEvent.click(slot(id))
+      await fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    }
+    return { ...view, slot, copyFrom }
+  }
+
+  it('shows the error and keeps the picks when the write fails', async () => {
+    vi.mocked(db.putMovements).mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    const { slot, copyFrom } = setup()
+    await copyFrom('r1/0/0/0')
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Add 1 bottle' }))
+
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The changes could not be saved. Try again.'))
+    expect((screen.getByRole('button', { name: 'Add 1 bottle' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(slot('r1/0/0/2').getAttribute('aria-pressed')).toBe('true')
+    expect(store.movements).toHaveLength(2)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await copyFrom('r1/0/0/1')
+    await fireEvent.click(slot('r1/0/0/2'))
+    expect((screen.getByRole('button', { name: 'Add 1 bottle' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('leaves a newer copy alone when an earlier write finishes', async () => {
+    let finish = () => {}
+    vi.mocked(db.putMovements).mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    const { slot, copyFrom } = setup()
+    await copyFrom('r1/0/0/0')
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Add 1 bottle' }))
+    await vi.waitFor(() => expect(db.putMovements).toHaveBeenCalledTimes(1))
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await copyFrom('r1/0/0/1')
+    finish()
+
+    await vi.waitFor(() => expect(store.placements).toHaveLength(3))
+    expect(screen.getByText('Tap empty slots to add bottles of Musar 2020 · Producer.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add 0 bottles' })).toBeTruthy()
+  })
+
+  it('drops the picks a rack resize cut off', async () => {
+    const { slot, copyFrom } = setup()
+    await copyFrom('r1/0/0/0')
+    await fireEvent.click(slot('r1/0/0/2'))
+    expect(screen.getByText('1 slot picked')).toBeTruthy()
+
+    store.racks = [{ ...rack, columns: 2 }]
+
+    await vi.waitFor(() => expect(screen.getByText('0 slots picked')).toBeTruthy())
+    expect((screen.getByRole('button', { name: 'Add 0 bottles' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('ends on switching cellar and on leaving the view', async () => {
+    store.cellars.push({ id: 'cave', name: 'Cave', position: 1, storage: {} })
+    const { slot, copyFrom, unmount } = setup()
+    await copyFrom('r1/0/0/0')
+    await fireEvent.click(slot('r1/0/0/2'))
+    await fireEvent.click(screen.getByRole('button', { name: 'Cave' }))
+    await fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    expect(screen.queryByText(/Tap empty slots/)).toBeNull()
+    expect(slot('r1/0/0/2').hasAttribute('aria-pressed')).toBe(false)
+
+    await copyFrom('r1/0/0/0')
+    unmount()
+    render(CellarView, { onopen: () => {} })
+    expect(screen.queryByText(/Tap empty slots/)).toBeNull()
+    expect(db.putMovements).not.toHaveBeenCalled()
+  })
+})
+
+describe('RackGrid', () => {
+  it('does not dim picked slots under a highlight', () => {
+    const rack: Rack = { id: 'r1', cellarId: 'home', name: '', columns: 2, rows: 1, depth: 1, layout: 'lying', position: 0 }
+    const { container } = render(RackGrid, {
+      rack,
+      placements: new Map(),
+      wines: new Map(),
+      highlight: new Set(['w1']),
+      selected: null,
+      picked: { ids: new Set(['r1/0/0/0']), color: 'red' },
+      layer: 0,
+      onlayer: () => {},
+      onslot: () => {},
+      onedit: () => {},
+      onup: null,
+    })
+    const slot = (id: string) => container.querySelector(`[data-slot="${id}"]`)!
+    expect(slot('r1/0/0/0').classList.contains('dim')).toBe(false)
+    expect(slot('r1/0/0/1').classList.contains('dim')).toBe(true)
+  })
+})
+
 describe('SlotSheet', () => {
   it('shows the producer and vintage under each name and searches by producer', async () => {
     const musar = makeWine({ id: 'musar', name: 'Red', producer: 'Château Musar', vintage: 2015 })
@@ -308,6 +511,7 @@ describe('Sheet and Settings', () => {
       onopen: () => {},
       ondrink: () => {},
       onmove: () => {},
+      oncopy: () => {},
       onunplace: () => {},
       onclose,
     })

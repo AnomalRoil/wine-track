@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, matchesPerLayer, moveTransfers, outside, place, placementsOf, planMove, rowOffset, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
+import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, matchesPerLayer, moveTransfers, outside, place, placementsOf, planCopy, planMove, rowOffset, slotName, slotsFreed, stalePlacements, unplaced, type Slot } from './racks'
 import { computeStock } from './stock'
 import { makeMovement as mv } from './testing'
 import type { Rack } from './types'
@@ -286,6 +286,55 @@ describe('freedSlots', () => {
   for (const c of cases) {
     it(c.name, () => {
       expect(freedSlots(c.losses, c.chosen, racks, c.placements, stock)).toEqual(c.want)
+    })
+  }
+})
+
+describe('planCopy', () => {
+  const a1 = { rackId: 'r1', layer: 0, row: 0, column: 0 }
+  const back = { rackId: 'r2', layer: 1, row: 2, column: 3 }
+  const cave = { rackId: 'r3', layer: 0, row: 1, column: 1 }
+  const bought = mv({ unitPrice: 12.5, place: 'Lavinia' })
+  const cases = [
+    {
+      name: 'one cellar, front and back',
+      slots: [a1, back],
+      latest: bought,
+      want: { movements: [['home', 2, 12.5, 'Lavinia']], placed: ['r1/0/0/0', 'r2/1/2/3'] },
+    },
+    {
+      name: 'two cellars',
+      slots: [a1, cave, back],
+      latest: bought,
+      want: { movements: [['home', 2, 12.5, 'Lavinia'], ['cave', 1, 12.5, 'Lavinia']], placed: ['r1/0/0/0', 'r3/0/1/1', 'r2/1/2/3'] },
+    },
+    {
+      name: 'no previous addition',
+      slots: [cave],
+      latest: null,
+      want: { movements: [['cave', 1, null, '']], placed: ['r3/0/1/1'] },
+    },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      let n = 0
+      const copy = planCopy('w1', c.slots, racks, [], c.latest, '2026-12-13', () => `id${n++}`)!
+      expect(copy.movements.map((m) => [m.cellarId, m.quantity, m.unitPrice, m.place])).toEqual(c.want.movements)
+      for (const m of copy.movements) expect(m).toMatchObject({ wineId: 'w1', kind: 'add', date: '2026-12-13', toCellarId: null, note: '' })
+      expect(new Set(copy.movements.map((m) => m.id)).size).toBe(copy.movements.length)
+      expect(copy.placed.map((p) => p.id)).toEqual(c.want.placed)
+      expect(copy.placed).toEqual(c.slots.map((s) => place(s, 'w1')))
+    })
+  }
+
+  const refused = [
+    { name: 'filled slot', slots: [a1, back], placements: [place(back, 'w2')] },
+    { name: 'outside the rack', slots: [{ ...a1, row: 3 }], placements: [] },
+    { name: 'rack gone', slots: [{ ...a1, rackId: 'gone' }], placements: [] },
+  ]
+  for (const c of refused) {
+    it(`refuses a ${c.name}`, () => {
+      expect(planCopy('w1', c.slots, racks, c.placements, null, '2026-12-13', () => 'id')).toBeNull()
     })
   }
 })
