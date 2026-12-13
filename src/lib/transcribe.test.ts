@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPhoto } from './db'
+import { labelBase64 } from './photo'
 import { transcribePhotos } from './extract'
 import { settings } from './settings.svelte'
 import { savePhotoTexts, store } from './store.svelte'
@@ -24,11 +25,14 @@ const photos: Record<string, Photo> = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubGlobal('navigator', { onLine: true })
   settings.apiKey = 'key'
   store.wines = [makeWine({ id: 'w1', photoIds: ['front', 'back', 'side'] })]
   vi.mocked(getPhoto).mockImplementation(async (id) => photos[id])
   vi.mocked(transcribePhotos).mockResolvedValue({ ok: true, data: { texts: ['MUSAR', ''] } })
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('transcribeWine', () => {
   it('reads the photos without text in one request and fills their text', async () => {
@@ -62,10 +66,34 @@ describe('transcribeWine', () => {
     expect(savePhotoTexts).toHaveBeenCalledTimes(1)
   })
 
-  it('saves nothing when the answer does not match the photos sent', async () => {
-    vi.mocked(transcribePhotos).mockResolvedValueOnce({ ok: true, data: { texts: ['MUSAR'] } })
+  it('does nothing offline, not even encoding the photos', async () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    await transcribeWine('w1')
+    expect(getPhoto).not.toHaveBeenCalled()
+    expect(labelBase64).not.toHaveBeenCalled()
+  })
+
+  // Each case uses its own photos: the module remembers the unusable ones.
+  it.each([
+    { name: 'another number of texts', answer: { ok: true as const, data: { texts: ['MUSAR', 'Bekaa'] } } },
+    { name: 'a refusal', answer: { ok: false as const, kind: 'refusal' as const } },
+    { name: 'an unparseable answer', answer: { ok: false as const, kind: 'unparseable' as const } },
+  ])('after $name, saves nothing and sends only photos added since', async ({ name, answer }) => {
+    const [a, b] = [`${name}-a`, `${name}-b`]
+    photos[a] = { id: a, blob: new Blob([a]) }
+    photos[b] = { id: b, blob: new Blob([b]) }
+    store.wines = [makeWine({ id: 'w1', photoIds: [a] })]
+    vi.mocked(transcribePhotos).mockResolvedValueOnce(answer).mockResolvedValueOnce({ ok: true, data: { texts: ['Bekaa'] } })
+
+    await transcribeWine('w1')
     await transcribeWine('w1')
     expect(savePhotoTexts).not.toHaveBeenCalled()
+    expect(transcribePhotos).toHaveBeenCalledTimes(1)
+
+    store.wines = [makeWine({ id: 'w1', photoIds: [a, b] })]
+    await transcribeWine('w1')
+    expect(vi.mocked(transcribePhotos).mock.calls[1][2]).toEqual([b])
+    expect(savePhotoTexts).toHaveBeenCalledWith({ [b]: 'Bekaa' }, { since: 3, fill: true })
   })
 
   it('runs once at a time per wine, then again for a call made meanwhile', async () => {
