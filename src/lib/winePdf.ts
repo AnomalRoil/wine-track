@@ -8,7 +8,7 @@ import { placeLine } from './place'
 import { settings } from './settings.svelte'
 import type { Tasting, Wine } from './types'
 
-export const APP_NAME = 'Cave Man'
+const APP_NAME = 'Cave Man'
 
 export type SheetBlock =
   | { kind: 'text'; label: string; text: string }
