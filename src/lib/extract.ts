@@ -3,7 +3,8 @@ import { ask, describeBlock, searchAndParse, type Auth, type FailureKind, type R
 import type { Completion } from './csvImport'
 import { changedFields, emptyDraft, type WineDraft } from './draft'
 import { toShare, type GrapeShares } from './grapes'
-import { labelTextSection } from './photoText'
+import { labelTextSection, MAX_PHOTO_TEXT, type PhotoTexts } from './photoText'
+import { MAX_PHOTOS } from './photos'
 import { shownAppellation } from './place'
 import type { Model } from './settings.svelte'
 import { STANDARD_SIZE_CL, type Aging } from './types'
@@ -100,8 +101,11 @@ export function mergeExtraction(draft: WineDraft, e: WineExtraction, touched: Re
 }
 
 const TRANSCRIBE_RULE = `- texts: one entry per photo, in the order sent: all the text visible on it, transcribed as
-  written in its own language, without translating or correcting it, one line per label line;
-  an empty string when the photo shows no text.`
+  written in its own language, without translating or correcting it, one line per label line,
+  at most ${MAX_PHOTO_TEXT} characters; an empty string when the photo shows no text.`
+
+/** Room for the longest texts of the most photos, at a pessimistic two characters a token: a cut answer fails whole. */
+const TEXTS_TOKENS = (MAX_PHOTOS * MAX_PHOTO_TEXT) / 2
 
 const EXTRACT_PROMPT = `These photos show the labels of one wine bottle: front, back, or both.
 Extract the wine's details, combining what every photo shows. Use null for any field that
@@ -127,14 +131,14 @@ function images(jpegsBase64: string[]) {
  * Reads a wine, and the text of each photo, from the JPEG photos of its labels, all sent in one
  * request. `texts` are those already known for these photos, maybe corrected by the user.
  */
-export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[], signal?: AbortSignal, texts: string[] = []): Promise<Result<LabelRead>> {
+export function extractFromLabel(auth: Auth, model: Model, jpegsBase64: string[], signal?: AbortSignal, texts: PhotoTexts = []): Promise<Result<LabelRead>> {
   return ask({
     task: 'label',
     auth,
     model,
     content: [...images(jpegsBase64), { type: 'text', text: EXTRACT_PROMPT + labelTextSection(texts) }],
     schema: LabelRead,
-    maxTokens: 4000,
+    maxTokens: 1000 + TEXTS_TOKENS,
     timeoutMs: 90_000,
     signal,
   })
@@ -151,7 +155,7 @@ export function transcribePhotos(auth: Auth, model: Model, jpegsBase64: string[]
     model,
     content: [...images(jpegsBase64), { type: 'text', text: TRANSCRIBE_PROMPT }],
     schema: PhotoTexts,
-    maxTokens: 4000,
+    maxTokens: 500 + TEXTS_TOKENS,
     timeoutMs: 90_000,
   })
 }
@@ -189,7 +193,7 @@ export function canLookupGrapes(draft: WineDraft): boolean {
   return Boolean(draft.name.trim() || draft.producer.trim() || draft.appellation.trim() || draft.region.trim())
 }
 
-export function grapePrompt(draft: WineDraft, texts: string[] = []): string {
+export function grapePrompt(draft: WineDraft, texts: PhotoTexts = []): string {
   return `What grape varieties (encépagement) is this wine made from, and in what proportions?
 <wine>${wineTag(draft)}</wine>
 ${DATA_ONLY}${labelTextSection(texts)}
@@ -228,12 +232,12 @@ export function readGrapeLookup(data: GrapeLookup): GrapesFound {
 }
 
 /** `texts`: the text read on the wine's photos. */
-export function lookupGrapes(auth: Auth, model: Model, draft: WineDraft, texts: string[] = []): Promise<Result<GrapeLookup>> {
+export function lookupGrapes(auth: Auth, model: Model, draft: WineDraft, texts: PhotoTexts = []): Promise<Result<GrapeLookup>> {
   return searchAndParse('grapes', auth, model, grapePrompt(draft, texts), GrapeLookup)
 }
 
 /** The drinking-window question for `draft`, preferring windows published for this exact wine and vintage. */
-export function agingPrompt(draft: WineDraft, texts: string[] = []): string {
+export function agingPrompt(draft: WineDraft, texts: PhotoTexts = []): string {
   return `Give the drinking window and serving advice for this exact wine and vintage.
 <wine>${wineTag(draft)}</wine>
 ${DATA_ONLY}${labelTextSection(texts)}
@@ -259,7 +263,7 @@ longer than a quick estimate suggests: allow for the full ageing potential of th
 // Someone is waiting on the form: a third search can reach a merchant or critic, with some judgment between sources.
 const AGING_SEARCH: SearchOptions = { maxUses: 3, effort: 'medium', maxTokens: 8000, timeoutMs: 120_000 }
 
-export function lookupAging(auth: Auth, model: Model, draft: WineDraft, texts: string[] = []): Promise<Result<AgingLookup>> {
+export function lookupAging(auth: Auth, model: Model, draft: WineDraft, texts: PhotoTexts = []): Promise<Result<AgingLookup>> {
   return searchAndParse('aging', auth, model, agingPrompt(draft, texts), AgingLookup, AGING_SEARCH)
 }
 
@@ -334,7 +338,7 @@ export type DetailsLookup = Omit<DetailsLookupData, 'aging'> & {
 }
 
 /** One question for everything a wine entered by hand lacks: grapes, place, color, drinking window and market value. */
-export function detailsPrompt(draft: WineDraft, currency: string, texts: string[] = []): string {
+export function detailsPrompt(draft: WineDraft, currency: string, texts: PhotoTexts = []): string {
   return `Find the details of this exact wine and vintage, in a ${draft.sizeCl} cl bottle.
 <wine>${wineTag(draft)}</wine>
 ${DATA_ONLY}${labelTextSection(texts)}
@@ -364,6 +368,6 @@ Use null, an empty list or "unknown" for anything you cannot establish; never gu
 
 const DETAILS_SEARCH: SearchOptions = { maxUses: 5, effort: 'medium', maxTokens: 12_000, timeoutMs: 180_000 }
 
-export function lookupDetails(auth: Auth, model: Model, draft: WineDraft, currency: string, texts: string[] = []): Promise<Result<DetailsLookup>> {
+export function lookupDetails(auth: Auth, model: Model, draft: WineDraft, currency: string, texts: PhotoTexts = []): Promise<Result<DetailsLookup>> {
   return searchAndParse('details', auth, model, detailsPrompt(draft, currency, texts), DetailsLookupSchema, DETAILS_SEARCH)
 }

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { alignCompletions, changedFields, completeWines, extractFromLabel, completionPrompt, emptyDraft, grapePrompt, lookupKey, mergeExtraction, readGrapeLookup, toWineDraft, transcribePhotos, wineQuery, wineTag, type GrapeLookup, type GrapesFound, type WineDraft, type WineExtraction } from './extract'
+import { MAX_PHOTO_TEXT } from './photoText'
+import { MAX_PHOTOS } from './photos'
 import { makeWine, sse, type FakeMessage } from './testing'
 
 describe('toWineDraft', () => {
@@ -266,7 +268,7 @@ describe('extractFromLabel', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('sends every label photo in one request', async () => {
-    const bodies: { messages: { content: { type: string; source?: { data: string } }[] }[] }[] = []
+    const bodies: { max_tokens: number; messages: { content: { type: string; source?: { data: string } }[] }[] }[] = []
     vi.stubGlobal('navigator', { onLine: true })
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(init.body as string))
@@ -283,6 +285,9 @@ describe('extractFromLabel', () => {
     expect(content.slice(0, 2).map((b) => b.source?.data)).toEqual(['front', 'back'])
     expect(content[2].text).toContain('- texts: one entry per photo, in the order sent')
     expect(content[2].text).not.toContain('label-text')
+    // The longest texts of the most photos fit, so a full transcription cannot cut the wine fields.
+    expect(content[2].text).toContain(`at most ${MAX_PHOTO_TEXT} characters`)
+    expect(bodies[0].max_tokens).toBeGreaterThanOrEqual(1000 + (MAX_PHOTOS * MAX_PHOTO_TEXT) / 2)
   })
 
   it('sends the text already known for the photos', async () => {
@@ -303,7 +308,7 @@ describe('transcribePhotos', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('reads the text of every photo in one request', async () => {
-    const bodies: { messages: { content: { type: string; text?: string }[] }[] }[] = []
+    const bodies: { max_tokens: number; messages: { content: { type: string; text?: string }[] }[] }[] = []
     vi.stubGlobal('navigator', { onLine: true })
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       bodies.push(JSON.parse(init.body as string))
@@ -316,6 +321,7 @@ describe('transcribePhotos', () => {
     expect(bodies).toHaveLength(1)
     expect(bodies[0].messages[0].content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
     expect(bodies[0].messages[0].content[2].text).toContain('without translating or correcting it')
+    expect(bodies[0].max_tokens).toBeGreaterThanOrEqual((MAX_PHOTOS * MAX_PHOTO_TEXT) / 2)
   })
 
   it('makes no call without a key', async () => {
