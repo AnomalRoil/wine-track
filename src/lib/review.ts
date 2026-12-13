@@ -1,6 +1,7 @@
 import type { WineDraft } from './draft'
 import { formatGrapes, parseGrapes, sameShares, type GrapeShares } from './grapes'
 import { parseLwinCode } from './lwin'
+import { nameWithSite } from './place'
 import { WINE_COLORS, type WineColor } from './types'
 
 /** Draft fields an import completion can fill, in display order. */
@@ -55,10 +56,14 @@ export function active(list: readonly Suggestion[]): Suggestion[] {
   })
 }
 
-/** Applies `applied` suggestions to `draft`, including grape shares; returns `draft` itself when empty. */
+/**
+ * Applies `applied` suggestions to `draft`, including grape shares; returns `draft` itself when empty.
+ * A site filling an empty one also leads the name.
+ */
 export function applySuggestions(draft: WineDraft, applied: readonly Suggestion[]): WineDraft {
   if (applied.length === 0) return draft
   const next: WineDraft = { ...draft, ...Object.fromEntries(applied.map((s) => [s.field, s.value])) }
+  if (!draft.site.trim()) next.name = nameWithSite(next.name, next.site)
   const grapes = applied.findLast((s) => s.field === 'grapes')
   if (grapes) next.grapeShares = grapes.grapeShares ?? {}
   return next

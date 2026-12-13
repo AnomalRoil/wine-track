@@ -1,5 +1,5 @@
 import { duplicateOf, type WineDraft } from './draft'
-import { shownAppellation } from './place'
+import { namesSite, nameWithSite, shownAppellation, splitSite } from './place'
 import type { Wine, WineColor } from './types'
 
 export { duplicateOf }
@@ -287,9 +287,13 @@ export function displayName(wine: Pick<LwinWine, 'producer' | 'label'>): string 
   return wine.producer ? `${wine.producer}, ${wine.label}` : wine.label
 }
 
-/** The wine's sub-region, or '' when it only repeats the region (Champagne, Champagne). */
-function appellationOf(wine: Pick<LwinWine, 'region' | 'subRegion'>): string {
-  return shownAppellation({ appellation: wine.subRegion, region: wine.region })
+/**
+ * The wine's sub-region as its appellation, '' when it only repeats the region (Champagne, Champagne),
+ * and its site, with a village joined to the sub-region moved to the site.
+ */
+function placeOf(wine: Pick<LwinWine, 'region' | 'subRegion' | 'site'>): { appellation: string; site: string } {
+  const place = splitSite({ appellation: wine.subRegion, site: wine.site })
+  return { appellation: shownAppellation({ appellation: place.appellation, region: wine.region }), site: place.site }
 }
 
 /** `draft` with the region and appellation taken in turn, dropping an appellation that repeats the region. */
@@ -303,12 +307,13 @@ function withPlace(draft: WineDraft, region: string, appellation: string): WineD
 
 /** Draft fields applyLwin(draft, wine, replaced) takes from `wine`, which a label read then keeps. */
 export function lwinFields(wine: LwinWine, replaced: LwinWine | null = null): (keyof WineDraft)[] {
+  const place = placeOf(wine)
   const given: [keyof WineDraft, unknown][] = [
     ['name', wine.label],
     ['producer', wine.producer],
     ['region', wine.region],
-    ['appellation', appellationOf(wine)],
-    ['site', wine.site || replaced?.site],
+    ['appellation', place.appellation],
+    ['site', place.site || (replaced && placeOf(replaced).site)],
     ['designation', wine.designation || replaced?.designation],
     ['country', wine.country],
     ['color', lwinColor(wine) !== 'other'],
@@ -320,17 +325,25 @@ export function lwinFields(wine: LwinWine, replaced: LwinWine | null = null): (k
  * The draft named after `wine`: its producer, label, place and code. The colour
  * changes only when the draft's does not fit the wine (a sweet white stays sweet).
  * A site or designation that `replaced`, the wine picked before, gave is cleared
- * when `wine` has none.
+ * when `wine` has none; one the draft has otherwise stays. The name leads with the site `wine` gives, or with the draft's when
+ * its name led with it, unless the name already names it.
  */
 export function applyLwin(draft: WineDraft, wine: LwinWine, replaced: LwinWine | null = null): WineDraft {
   const color = lwinColor(wine)
   const keep = color === 'other' || (draft.color !== 'other' && sameColor(draft.color, color))
-  const taken = (field: 'site' | 'designation') => wine[field] || (replaced?.[field] && draft[field] === replaced[field] ? '' : draft[field])
+  // A village joined to the sub-region stays there when the draft names another site.
+  const own = placeOf(wine)
+  const place = placeOf({ ...wine, site: wine.site || draft.site })
+  const before = replaced && { site: placeOf(replaced).site, designation: replaced.designation }
+  const found = { site: own.site && place.appellation === own.appellation ? place.site : '', designation: wine.designation }
+  const taken = (field: 'site' | 'designation') => found[field] || (before?.[field] && draft[field] === before[field] ? '' : draft[field])
+  const site = taken('site')
+  const named = found.site || (namesSite(draft.name, site) ? site : '')
   return {
-    ...withPlace(draft, wine.region || draft.region, appellationOf(wine) || draft.appellation),
-    name: wine.label || draft.name,
+    ...withPlace(draft, wine.region || draft.region, place.appellation || draft.appellation),
+    name: nameWithSite(wine.label || draft.name, named),
     producer: wine.producer || draft.producer,
-    site: taken('site'),
+    site,
     designation: taken('designation'),
     country: wine.country || draft.country,
     color: keep ? draft.color : color,
@@ -340,9 +353,11 @@ export function applyLwin(draft: WineDraft, wine: LwinWine, replaced: LwinWine |
 
 /** Fills the region, appellation, site, designation, country, colour and code a file left empty. */
 export function completeFromLwin(draft: WineDraft, wine: LwinWine): WineDraft {
+  // A village joined to the sub-region stays there when the file names another site.
+  const place = placeOf({ ...wine, site: draft.site || wine.site })
   return {
-    ...withPlace(draft, draft.region || wine.region, draft.appellation || appellationOf(wine)),
-    site: draft.site || wine.site,
+    ...withPlace(draft, draft.region || wine.region, draft.appellation || place.appellation),
+    site: draft.site || place.site,
     designation: draft.designation || wine.designation,
     country: draft.country || wine.country,
     color: draft.color === 'other' ? lwinColor(wine) : draft.color,
