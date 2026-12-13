@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { NO_AGING } from './aging'
-import { windowText } from './labels'
+import { wineLabel, wineLines, windowText } from './labels'
 import { settings } from './settings.svelte'
 import type { Aging } from './types'
 
@@ -26,5 +26,19 @@ describe('windowText', () => {
   ]
   it.each(cases)('$name', ({ aging, unit, want }) => {
     expect(windowText({ ...NO_AGING, ...aging }, unit)).toBe(want)
+  })
+})
+
+describe('wineLines and wineLabel', () => {
+  const cases = [
+    { name: 'producer and name', wine: { name: 'Red', producer: 'Château Musar', vintage: 2015 }, lines: { name: 'Red', detail: 'Château Musar · 2015' }, label: 'Château Musar, Red 2015' },
+    { name: 'no name', wine: { name: '', producer: 'Domaine Tempier', vintage: 2020 }, lines: { name: 'Domaine Tempier', detail: '2020' }, label: 'Domaine Tempier 2020' },
+    { name: 'no producer', wine: { name: 'Margaux', producer: '', vintage: null }, lines: { name: 'Margaux', detail: '' }, label: 'Margaux' },
+    { name: 'name contains the producer', wine: { name: 'Chateau Musar Red', producer: 'Château  Musar', vintage: null }, lines: { name: 'Chateau Musar Red', detail: '' }, label: 'Chateau Musar Red' },
+    { name: 'non-vintage', wine: { name: 'Brut', producer: 'Krug', vintage: null }, lines: { name: 'Brut', detail: 'Krug' }, label: 'Krug, Brut' },
+  ]
+  it.each(cases)('$name', ({ wine, lines, label }) => {
+    expect(wineLines(wine)).toEqual(lines)
+    expect(wineLabel(wine)).toBe(label)
   })
 })
