@@ -325,9 +325,31 @@ describe('named village from LWIN', () => {
 
   it('keeps the site the label gave when the wine has none, and names it', () => {
     const wine = { ...joined, subRegion: 'Cotes du Rhone Villages' }
-    const label = { ...emptyDraft(), name: 'Grande Réserve', site: 'Plan de Dieu' }
+    const label = { ...emptyDraft(), name: 'Plan de Dieu Grande Réserve', site: 'Plan de Dieu' }
     expect(applyLwin(label, wine)).toMatchObject({ appellation: 'Cotes du Rhone Villages', site: 'Plan de Dieu', name: 'Plan de Dieu Grande Reserve' })
     expect(completeFromLwin(label, wine).site).toBe('Plan de Dieu')
+  })
+
+  it('names a site the draft gave only when its name led with it', () => {
+    const wine = { ...joined, subRegion: 'Cotes du Rhone Villages' }
+    expect(applyLwin({ ...emptyDraft(), name: 'Grande Réserve', site: 'Parcelle 12' }, wine)).toMatchObject({ site: 'Parcelle 12', name: 'Grande Reserve' })
+  })
+
+  it('does not repeat a site the label names in another spelling', () => {
+    const wine = { ...joined, subRegion: 'Meursault Premier Cru', region: 'Burgundy', label: 'Meursault Premier Cru, Perrieres' }
+    const label = { ...emptyDraft(), name: 'Les Perrières', site: 'Les Perrières' }
+    expect(applyLwin(label, wine).name).toBe('Meursault Premier Cru, Perrieres')
+  })
+
+  it('keeps the draft site and the joined village when they differ', () => {
+    const wine = { ...joined, region: 'Alsace', subRegion: 'Alsace Grand Cru Schlossberg', label: 'Riesling' }
+    expect(applyLwin({ ...emptyDraft(), site: 'Clos X' }, wine)).toMatchObject({ appellation: 'Alsace Grand Cru Schlossberg', site: 'Clos X', name: 'Riesling' })
+    expect(applyLwin({ ...emptyDraft(), site: 'schlossberg' }, wine)).toMatchObject({ appellation: 'Alsace Grand Cru', site: 'schlossberg' })
+  })
+
+  it('keeps the village in the appellation when the file gives another site', () => {
+    const file = { ...emptyDraft(), site: 'Les Garrigues' }
+    expect(completeFromLwin(file, joined)).toMatchObject({ appellation: 'Cotes du Rhone Villages Plan de Dieu', site: 'Les Garrigues' })
   })
 
   it('leaves a name that already holds the site', () => {
