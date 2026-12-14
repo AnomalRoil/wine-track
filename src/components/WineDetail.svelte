@@ -160,13 +160,16 @@
   /**
    * Saves the photo made from `file` as `save` does, and gives its id, or null when it was not saved.
    * The wine page shows the progress and the failure too, which outlive a viewer closed meanwhile.
+   * A wine that filled up is no failure: the limit notice tells why.
    */
-  async function savePicked(kind: 'add' | 'replace', file: File, save: (photo: Photo) => Promise<boolean>): Promise<string | null> {
+  async function savePicked(kind: 'add' | 'replace', file: File, save: (photo: Photo) => Promise<'saved' | 'full' | 'failed'>): Promise<string | null> {
     pickingPhoto = true
     pickFailed = null
     try {
       const photo = await newPhoto(file)
-      if (await save(photo)) return photo.id
+      const saved = await save(photo)
+      if (saved === 'saved') return photo.id
+      if (saved === 'full') return null
     } catch {
       // A picture that cannot be decoded fails like a refused save.
     } finally {
@@ -185,14 +188,15 @@
     return savePicked('add', file, async (photo) => {
       const added = await addToWine(id, [photo], null, [], since)
       notAdded = added?.dropped ?? 0
-      return !!added?.wine.photoIds.includes(photo.id)
+      if (added?.wine.photoIds.includes(photo.id)) return 'saved'
+      return notAdded > 0 ? 'full' : 'failed'
     })
   }
 
   /** Puts `file` in the place of photo `photoId`. */
   function replaceWith(photoId: string, file: File): Promise<string | null> {
     const from = { id: wine?.id, since: storeGeneration() }
-    return savePicked('replace', file, async (photo) => (await savePhotos((ids) => replacePhoto(ids, photoId, photo.id), [photo], from)) === 'saved')
+    return savePicked('replace', file, async (photo) => (await savePhotos((ids) => replacePhoto(ids, photoId, photo.id), [photo], from)) === 'saved' ? 'saved' : 'failed')
   }
 
   // No await may come before shareFile: iOS refuses share() once the tap's task has ended.

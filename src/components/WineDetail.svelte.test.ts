@@ -461,6 +461,7 @@ it('tells how many photos were not added when the wine filled up meanwhile', asy
   processed(new Blob())
 
   expect(await screen.findByText('1 photo was not added: a wine keeps at most 6 photos.')).toBeTruthy()
+  expect(screen.queryByText('The photo could not be added. Try again.')).toBeNull()
   expect(db.putWine).not.toHaveBeenCalled()
 })
 

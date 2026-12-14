@@ -293,7 +293,8 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     pickFailed = null
     try {
       const added = await (kind === 'add' ? onadd!(file) : onreplace!(id, file)).catch(() => null)
-      if (added === null) pickFailed = kind
+      // An add the wine filled up for meanwhile is no failure: the limit notice tells why.
+      if (added === null) pickFailed = kind === 'add' && full ? null : kind
       else if (ids.includes(added)) currentId = added
     } finally {
       picking = false

@@ -161,4 +161,23 @@ describe('the results', () => {
     await vi.waitFor(() => expect(check.state!.run!.queue).toEqual(['b', 'a']))
     expect(wineReviews().get('a')?.stale).toBe(true)
   })
+
+  it('go stale when another window changes the text of a photo Claude read', async () => {
+    check.state = withRun('done', [], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: answer() } })
+    const other = new BroadcastChannel('wine-track-check')
+    other.postMessage(['p1'])
+    other.close()
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(''))
+    expect(wineReviews().get('a')?.stale).toBe(true)
+  })
+
+  it('tell other windows which photo texts this one changed', async () => {
+    vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', text: 'old' } as Awaited<ReturnType<typeof db.getPhoto>>)
+    vi.mocked(db.putPhotos).mockResolvedValue()
+    const other = new BroadcastChannel('wine-track-check')
+    const heard = new Promise<unknown>((resolve) => (other.onmessage = ({ data }) => resolve(data)))
+    expect(await savePhotoTexts({ p1: 'newer' })).toBe(true)
+    expect(await heard).toEqual(['p1'])
+    other.close()
+  })
 })

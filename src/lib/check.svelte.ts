@@ -82,12 +82,15 @@ export function badgeText(): string | null {
 
 const writes = serial()
 
+/** This window is reading the saved check, which it must not overwrite before it knows it. */
+let reading = false
+
 /** Saving the check failed, so the run must not go on making calls it cannot record. */
 class SaveError extends Error {}
 
 /** Sets the state at once, so the next step reads it, and saves it in turn; rejects with a SaveError. */
 function commit(next: CheckState | null): Promise<void> {
-  if (check.elsewhere) return Promise.resolve()
+  if (check.elsewhere || reading) return Promise.resolve()
   const finished = next?.run?.status === 'done' && check.state?.run?.status === 'running'
   check.state = next
   const saved = next ? $state.snapshot(next) : null
@@ -142,7 +145,7 @@ function photosChanged(photos: readonly string[]): void {
 
 /** Runs the Claude pass while it is running and the app is in view. */
 function kick(): void {
-  if (driving || check.elsewhere || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
+  if (driving || check.elsewhere || reading || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
   driving = true
   drive({
     state: () => (check.state ? $state.snapshot(check.state) : null),
@@ -206,11 +209,38 @@ function onVisibility() {
 /** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
 const applying = new Set<string>()
 
-/** Reads the saved check, then goes on with its Claude pass whenever the app is in view. */
+/** Resolves the next time the app comes into view or gets the focus. */
+function shown(): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      if (document.visibilityState !== 'visible') return
+      document.removeEventListener('visibilitychange', done)
+      window.removeEventListener('focus', done)
+      resolve()
+    }
+    document.addEventListener('visibilitychange', done)
+    window.addEventListener('focus', done)
+  })
+}
+
+/**
+ * Reads the saved check, and the wines when another window had it, then goes on with its Claude pass
+ * whenever the app is in view. Keeps the lock while reading fails, retrying each time the app is shown.
+ */
 async function own(): Promise<void> {
-  if (check.elsewhere) await reloadStore()
-  check.state = (await db.getCheck()) ?? null
-  if (check.state) await loadRegions()
+  reading = true
+  for (;;) {
+    try {
+      if (check.elsewhere) await reloadStore()
+      check.state = (await db.getCheck()) ?? null
+      if (check.state) await loadRegions()
+      break
+    } catch (e) {
+      console.error('Reading the check failed', e)
+      await shown()
+    }
+  }
+  reading = false
   check.elsewhere = false
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('focus', reload)
@@ -225,21 +255,39 @@ async function own(): Promise<void> {
       const next = requeueStale(current, hashes, Date.now())
       if (next !== current) save(next)
     })
-    $effect(() => {
-      const photos = changedPhotoTexts()
-      untrack(() => photosChanged(photos))
-    })
   })
   wake()
 }
 
 const LOCK = 'wine-track-check'
 
+/** Carries the ids of the photos whose text a window changed to the window that has the check. */
+function watchPhotoTexts(): void {
+  const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LOCK)
+  if (channel) {
+    channel.onmessage = ({ data }: MessageEvent<string[]>) => {
+      if (check.elsewhere || reading) return
+      reloadStore()
+        .then(() => photosChanged(data))
+        .catch((e) => console.error('Reading the wines failed', e))
+    }
+  }
+  $effect.root(() => {
+    $effect(() => {
+      const photos = changedPhotoTexts()
+      if (photos.length === 0) return
+      untrack(() => photosChanged(photos))
+      channel?.postMessage(photos)
+    })
+  })
+}
+
 /**
  * Takes the check lock for the window's lifetime, never yielding it, so the check runs in one window
  * only. When another window has it, waits for that window to close and takes the check over then.
  */
 export async function initCheck(): Promise<void> {
+  watchPhotoTexts()
   const locks = navigator.locks
   if (!locks) return own()
   let owning: Promise<void> = Promise.resolve()
