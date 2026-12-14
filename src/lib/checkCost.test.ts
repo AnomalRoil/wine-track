@@ -35,8 +35,12 @@ describe('promptChars', () => {
 
 describe('checkSystem', () => {
   it('is the same for every wine, so it can be cached', () => {
-    expect(checkSystem('EUR', 'fr')).toContain('one short sentence in\n  French')
-    expect(checkSystem('EUR', 'fr')).not.toContain('<wine>')
+    expect(checkSystem('fr')).toContain('one short sentence in\n  French')
+    expect(checkSystem('fr')).not.toContain('<wine>')
+  })
+
+  it('does not ask for the market value, which a check never proposes', () => {
+    expect(checkSystem('en')).not.toMatch(/market price|auction|perBottle/)
   })
 })
 

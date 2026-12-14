@@ -365,9 +365,12 @@ export type DetailsLookup = Omit<DetailsLookupData, 'aging'> & {
   aging: DetailsLookupData['aging'] & { profile?: AgingLookup['profile'] }
 }
 
-/** The answer rules of a details lookup, the same for every wine asked about in `currency`. */
-export function detailsRules(currency: string): string {
-  return `Search the web: the producer's technical sheet first, then merchants, critics and auction results.
+/**
+ * The answer rules of a details lookup, the same for every wine asked about in `currency`; without the
+ * market value when `currency` is null.
+ */
+export function detailsRules(currency: string | null): string {
+  return `Search the web: the producer's technical sheet first, then merchants, critics${currency ? ' and auction results' : ''}.
 Use null, an empty list or "unknown" for anything you cannot establish; never guess.
 - grapes: the varieties and their percent of the blend as a source states them for this wine
   (and vintage, when the source gives one); percent null when no source states it. Never estimate
@@ -387,7 +390,11 @@ ${SITE_RULE}
   appellation and vintage; "none" when nothing reliable was found. drinkFrom: first year it is
   pleasant; peakFrom/peakUntil: its best years; drinkUntil: last year before it fades.
   servingMinC/servingMaxC in °C; decantMinutes, 0 when it should not be decanted.
-  aging.sourceUrl: the page that states the window.
+  aging.sourceUrl: the page that states the window.${currency ? valueRule(currency) : ''}`
+}
+
+function valueRule(currency: string): string {
+  return `
 - value: the current market price of one bottle of this wine and vintage in this size, in
   ${currency}: converted at today's rate when the source uses another currency. confidence:
   "listed-price" when merchants list this wine and vintage, "estimate" when derived from auction

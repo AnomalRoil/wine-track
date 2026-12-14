@@ -19,7 +19,8 @@ const Issue = z.object({
 })
 export type Issue = z.infer<typeof Issue>
 
-const CheckAnswerSchema = DetailsLookupSchema.extend({ issues: z.array(Issue) })
+// A check never proposes a market value, so it does not ask for one.
+const CheckAnswerSchema = DetailsLookupSchema.omit({ value: true }).extend({ issues: z.array(Issue) })
 /** What Claude answers about one wine of a collection check: its details, as a lookup finds them, and the problems of its record. */
 export type CheckAnswer = z.infer<typeof CheckAnswerSchema>
 
@@ -27,13 +28,13 @@ const LANGUAGES: Record<Locale, string> = { en: 'English', fr: 'French', de: 'Ge
 
 /**
  * The instructions shared by every wine of a check, sent first so they are cached once for the run.
- * They depend only on the currency and the language of the problems.
+ * They depend only on the language of the problems.
  */
-export function checkSystem(currency: string, locale: Locale): string {
+export function checkSystem(locale: Locale): string {
   return `You check the records of a wine collection for data problems. Each message gives one wine as the
 user recorded it. Find what is wrong or missing in that record, and the right values for this exact wine.
 ${DATA_ONLY}
-${detailsRules(currency)}
+${detailsRules(null)}
 - issues: each problem of the record as given: a wrong or implausible vintage, a name that repeats the
   producer, a misspelled producer, a region, appellation or site that does not match the wine, a wrong
   color, grapes that do not belong, a drinking window that does not fit the wine. field: the field concerned,
@@ -85,13 +86,13 @@ export function checkWine(
   auth: Auth,
   model: Model,
   wine: Wine,
-  options: { currency: string; locale: Locale; texts: PhotoTexts; findings: readonly Finding[]; signal?: AbortSignal },
+  options: { locale: Locale; texts: PhotoTexts; findings: readonly Finding[]; signal?: AbortSignal },
 ): Promise<Result<CheckAnswer>> {
   return ask({
     task: 'check',
     auth,
     model,
-    system: checkSystem(options.currency, options.locale),
+    system: checkSystem(options.locale),
     content: checkPrompt(wine, options.texts, options.findings),
     schema: CheckAnswerSchema,
     maxTokens: CHECK_SEARCH.maxTokens,
