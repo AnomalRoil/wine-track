@@ -66,17 +66,10 @@
 <div class="wine">
   <button type="button" class="link name" onclick={() => onopen(wine)}>{wineLabel(wine)}</button>
   {#if review.stale}<p class="muted">{t('check.stale')}</p>{/if}
-  {#if review.notes.length > 0}
+  {#if review.reasons.length > 0}
     <ul>
-      {#each review.notes as note (note.key)}
-        <li>
-          <span class="field">{field(note)}</span>
-          <span class="reason">{reason(note)}</span>
-          {#if note.source === 'check' && note.finding.current}
-            <span class="muted current">{t('check.current', { value: note.finding.current })}</span>
-          {/if}
-          <button type="button" class="link" onclick={() => ondismiss([note.key])}>{t('check.dismiss')}</button>
-        </li>
+      {#each review.reasons as note (note.key)}
+        <li>{@render about(note)}</li>
       {/each}
     </ul>
   {/if}
@@ -84,7 +77,25 @@
     <button type="button" class="tonal" onclick={() => ((rows = review.rows), (failed = false))}>{t('check.review', { n: review.rows.length })}</button>
   {/if}
   {#if failed}<p class="error" role="alert">{t('form.saveFailed')}</p>{/if}
+  {#if review.notes.length > 0}
+    <ul>
+      {#each review.notes as note (note.key)}
+        <li>
+          {@render about(note)}
+          <button type="button" class="link" onclick={() => ondismiss([note.key])}>{t('check.dismiss')}</button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </div>
+
+{#snippet about(note: Note)}
+  <span class="field">{field(note)}</span>
+  <span class="reason">{reason(note)}</span>
+  {#if note.source === 'check' && note.finding.current}
+    <span class="muted current">{t('check.current', { value: note.finding.current })}</span>
+  {/if}
+{/snippet}
 
 {#if rows}
   <LookupReview {rows} draft={draftOf(wine)} current={extrasOf(wine)} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />

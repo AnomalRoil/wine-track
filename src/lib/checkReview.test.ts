@@ -35,6 +35,7 @@ describe('reviewWine', () => {
     const w = { ...wine, color: 'other' as const }
     const got = reviewWine(w, findings(w), undefined, undefined, 'EUR')
     expect(got.rows).toEqual([{ kind: 'fix', field: 'name', value: 'La Landonne', source: 'check', accepted: false }])
+    expect(got.reasons).toMatchObject([{ source: 'check', finding: { reason: 'producer-in-name' } }])
     expect(got.notes).toMatchObject([{ source: 'check', severity: 'low', finding: { reason: 'color-missing' } }])
     expect(got).toMatchObject({ severity: 'medium', stale: false })
   })
@@ -43,6 +44,7 @@ describe('reviewWine', () => {
     const answer = answerFor(wine, [{ field: 'vintage', problem: 'Wrong year', proposed: '2019', severity: 'high' }], { region: 'Northern Rhône' })
     const got = reviewWine(wine, findings(wine), checked(wine, answer), undefined, 'EUR')
     expect(got.rows.map(rowKey)).toEqual(['fix:name:"La Landonne"', 'fix:vintage:2019', 'field:region:"Northern Rhône"'])
+    expect(got.reasons.map((n) => n.key)).toEqual(['check:producer-in-name', 'claude:vintage:Wrong year'])
     expect(got.severity).toBe('high')
   })
 
@@ -76,7 +78,7 @@ describe('reviewWine', () => {
   it('leaves out an answer for an earlier state of the wine', () => {
     const answer = answerFor(wine, [{ field: 'other', problem: 'x', proposed: null, severity: 'high' }])
     const got = reviewWine({ ...wine, vintage: 2018 }, [], checked(wine, answer), undefined, 'EUR')
-    expect(got).toEqual({ rows: [], notes: [], severity: null, stale: true })
+    expect(got).toEqual({ rows: [], reasons: [], notes: [], severity: null, stale: true })
   })
 
   it('hides what was dismissed for this state only', () => {

@@ -13,6 +13,9 @@ export type Note = { key: string; severity: Severity } & ({ source: 'check'; fin
 /** What a collection check found for one wine, minus what the user dismissed for its current state. */
 export interface WineReview {
   rows: ReviewRow[]
+  /** Why the rows are proposed: the findings a row fixes. */
+  reasons: Note[]
+  /** Findings no row fixes, for the user to fix by hand or dismiss. */
   notes: Note[]
   /** The worst severity among rows and notes; null when nothing is left. */
   severity: Severity | null
@@ -79,7 +82,8 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
     ...reviewRows(draft, extrasOf(wine), { ...found, aging: windowFlagged ? found.aging : null, value: null }, local),
   ]
 
-  const shown = new Set<string>(rows.map((r) => (r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window')))
+  const fieldOf = (r: ReviewRow): string => (r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window')
+  const shown = new Set(rows.map(fieldOf))
   const notes: Note[] = [
     ...findings.filter((f) => !f.fix).map((finding): Note => ({ key: `check:${finding.reason}`, severity: finding.severity, source: 'check', finding })),
     ...issues.filter((i) => !shown.has(i.field)).map((issue): Note => ({ key: `claude:${issue.field}:${issue.problem}`, severity: issue.severity, source: 'claude', issue })),
@@ -88,12 +92,19 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
   const gone = new Set(dismissed?.hash === hash ? dismissed.keys : [])
   const keptRows = rows.filter((r) => !gone.has(rowKey(r)))
   const keptNotes = notes.filter((n) => !gone.has(n.key))
+  const kept = new Set(keptRows.map(fieldOf))
+  const reasons: Note[] = [
+    ...findings
+      .filter((f) => Object.keys(f.fix ?? {}).some((field) => kept.has(field)))
+      .map((finding): Note => ({ key: `check:${finding.reason}`, severity: finding.severity, source: 'check', finding })),
+    ...issues.filter((i) => kept.has(i.field)).map((issue): Note => ({ key: `claude:${issue.field}:${issue.problem}`, severity: issue.severity, source: 'claude', issue })),
+  ]
   const rowSeverity = (r: ReviewRow): Severity => {
-    const field = r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window'
+    const field = fieldOf(r)
     const reported = [...findings.filter((f) => f.fix && field in f.fix).map((f) => f.severity), ...issues.filter((i) => i.field === field).map((i) => i.severity)]
     return worst(reported) ?? 'low'
   }
-  return { rows: keptRows, notes: keptNotes, severity: worst([...keptRows.map(rowSeverity), ...keptNotes.map((n) => n.severity)]), stale }
+  return { rows: keptRows, reasons, notes: keptNotes, severity: worst([...keptRows.map(rowSeverity), ...keptNotes.map((n) => n.severity)]), stale }
 }
 
 /** The change the accepted `rows` make to `wine`, for the normal save path; empty when none is accepted. */
