@@ -20,9 +20,13 @@ export interface Dismissal {
   keys: string[]
 }
 
+/** Why a run stopped: an error every wine would hit, or progress that could not be saved. */
+export type StopReason = FailureKind | 'storage'
+
 /**
  * The Claude pass over the collection. 'running' goes on whenever the app is in view; 'paused' waits
- * for the user; 'stopped' waits for the user after an error every wine would hit, such as a bad key.
+ * for the user; 'stopped' waits for the user after an error every wine would hit, such as a bad key,
+ * or for the connection to come back.
  */
 export interface Run {
   status: 'running' | 'paused' | 'stopped' | 'done' | 'cancelled'
@@ -31,8 +35,8 @@ export interface Run {
   /** Wine ids still to check, in order. */
   queue: string[]
   done: string[]
-  failed: { wineId: string; reason: string }[]
-  stopReason: FailureKind | null
+  failed: { wineId: string; reason: FailureKind }[]
+  stopReason: StopReason | null
   startedAt: number
   updatedAt: number
 }
@@ -44,18 +48,17 @@ export interface CheckState {
   checked: Record<string, WineCheck>
   dismissed: Record<string, Dismissal>
   run: Run | null
-  /** When each wine was last checked by Claude, kept across checks. */
-  lastChecked: Record<string, number>
 }
 
-/** A new check with no result, keeping when wines were last checked. */
-export function newCheck(previous: CheckState | null, now: number): CheckState {
-  return { startedAt: now, updatedAt: now, checked: {}, dismissed: {}, run: null, lastChecked: previous?.lastChecked ?? {} }
+/** A new check with no result. */
+export function newCheck(now: number): CheckState {
+  return { startedAt: now, updatedAt: now, checked: {}, dismissed: {}, run: null }
 }
 
-/** The wines `scope` covers, in collection order. */
-export function scopeWines(wines: readonly Wine[], scope: Scope, flagged: ReadonlySet<string>, lastChecked: Record<string, number>): string[] {
-  return wines.filter((w) => scope === 'all' || (scope === 'flagged' ? flagged.has(w.id) : !(w.id in lastChecked))).map((w) => w.id)
+/** The wines `scope` covers, in collection order; 'unchecked' covers those with no answer for their current state. */
+export function scopeWines(wines: readonly Wine[], scope: Scope, flagged: ReadonlySet<string>, checked: Record<string, WineCheck>): string[] {
+  const covers = (w: Wine) => scope === 'all' || (scope === 'flagged' ? flagged.has(w.id) : checked[w.id]?.hash !== wineHash(w))
+  return wines.filter(covers).map((w) => w.id)
 }
 
 export function startRun(state: CheckState, ids: string[], scope: Scope, model: Model, now: number): CheckState {
@@ -86,7 +89,7 @@ export function cancelRun(state: CheckState, now: number): CheckState {
 }
 
 /** Stops the run on an error every wine would hit; the wine it was checking stays first in the queue. */
-export function stopRun(state: CheckState, reason: FailureKind, now: number): CheckState {
+export function stopRun(state: CheckState, reason: StopReason, now: number): CheckState {
   return withRun(state, { status: 'stopped', stopReason: reason }, now)
 }
 
@@ -98,10 +101,10 @@ function settle(run: Run, wineId: string): Pick<Run, 'queue' | 'status'> {
 export function recordAnswer(state: CheckState, wineId: string, hash: string, answer: CheckAnswer, now: number): CheckState {
   if (!state.run) return state
   const next = withRun(state, { ...settle(state.run, wineId), done: [...state.run.done.filter((id) => id !== wineId), wineId] }, now)
-  return { ...next, checked: { ...state.checked, [wineId]: { hash, checkedAt: now, answer } }, lastChecked: { ...state.lastChecked, [wineId]: now } }
+  return { ...next, checked: { ...state.checked, [wineId]: { hash, checkedAt: now, answer } } }
 }
 
-export function recordFailure(state: CheckState, wineId: string, reason: string, now: number): CheckState {
+export function recordFailure(state: CheckState, wineId: string, reason: FailureKind, now: number): CheckState {
   if (!state.run) return state
   return withRun(state, { ...settle(state.run, wineId), failed: [...state.run.failed.filter((f) => f.wineId !== wineId), { wineId, reason }] }, now)
 }
@@ -112,15 +115,13 @@ export function dropWine(state: CheckState, wineId: string, now: number): CheckS
 }
 
 /**
- * Queues again the wines edited since Claude checked them, while the run is ongoing; their answers
- * stay, marked stale by their hash, until the new one comes. `hashes` holds every wine of the collection.
+ * Queues again the wines this run checked and that were edited since, while the run is ongoing; their
+ * answers stay, marked stale by their hash, until the new one comes. `hashes` holds every wine of the collection.
  */
 export function requeueStale(state: CheckState, hashes: ReadonlyMap<string, string>, now: number): CheckState {
   const run = state.run
   if (!run || !ongoing(run)) return state
-  const stale = Object.entries(state.checked)
-    .filter(([id, c]) => hashes.has(id) && hashes.get(id) !== c.hash && !run.queue.includes(id))
-    .map(([id]) => id)
+  const stale = run.done.filter((id) => hashes.has(id) && hashes.get(id) !== state.checked[id]?.hash && !run.queue.includes(id))
   const gone = run.queue.filter((id) => !hashes.has(id))
   if (stale.length === 0 && gone.length === 0) return state
   return withRun(
@@ -128,6 +129,31 @@ export function requeueStale(state: CheckState, hashes: ReadonlyMap<string, stri
     { queue: [...run.queue.filter((id) => hashes.has(id)), ...stale], done: run.done.filter((id) => !stale.includes(id)) },
     now,
   )
+}
+
+/** Marks the answers for `wineIds` stale, as when what Claude read of them changed outside the record. */
+export function markStale(state: CheckState, wineIds: readonly string[], now: number): CheckState {
+  const ids = wineIds.filter((id) => state.checked[id] && state.checked[id].hash !== '')
+  if (ids.length === 0) return state
+  const checked = { ...state.checked }
+  for (const id of ids) checked[id] = { ...checked[id], hash: '' }
+  return { ...state, updatedAt: now, checked }
+}
+
+/**
+ * Moves the answer and dismissals of a wine from its state `from` to `to`, after the user saved changes
+ * the check proposed, so the rest of the answer stays current; then dismisses `keys` for the new state.
+ */
+export function afterReview(state: CheckState, wineId: string, from: string, to: string, keys: readonly string[], now: number): CheckState {
+  const checked = state.checked[wineId]
+  const dismissed = state.dismissed[wineId]
+  const kept = dismissed && (dismissed.hash === from || dismissed.hash === to) ? dismissed.keys : []
+  return {
+    ...state,
+    updatedAt: now,
+    checked: checked?.hash === from ? { ...state.checked, [wineId]: { ...checked, hash: to } } : state.checked,
+    dismissed: { ...state.dismissed, [wineId]: { hash: to, keys: [...new Set([...kept, ...keys])] } },
+  }
 }
 
 /** How far the run is: wines answered or failed, out of all it covers. */
@@ -155,7 +181,7 @@ export function retryable(result: Result<unknown>): boolean {
   return !result.ok && (result.kind === 'rate-limit' || (result.kind === 'error' && /^(529|503)\b/.test(result.detail ?? '')))
 }
 
-/** A failure every wine would hit, which stops the run. */
+/** A failure every wine would hit, which stops the run; 'offline' resumes once the connection is back. */
 export function fatal(kind: FailureKind): boolean {
   return kind === 'auth' || kind === 'no-key' || kind === 'offline'
 }
@@ -176,6 +202,8 @@ export interface Driver {
   hash: (wineId: string) => string | null
   /** False while the app is hidden: the run waits without pausing. */
   active: () => boolean
+  /** How many times the app was hidden so far, to tell a call the background cut off. */
+  hides: () => number
   sleep: (ms: number) => Promise<void>
   now: () => number
 }
@@ -183,9 +211,12 @@ export interface Driver {
 /**
  * Checks the queued wines one at a time, committing after each, until the queue is empty or the run
  * stops, pauses, is cancelled, or the app hides. An answer that arrives after a cancel or a new check is
- * dropped; one that arrives after a pause is kept. Retries rate limits with a growing pause.
+ * dropped; one that arrives after a pause is kept. A wine whose call failed while the app was hidden, or
+ * that was edited during its call, stays first in the queue. Retries rate limits with a growing pause.
+ * Rejects when a commit fails, so no call is made whose result cannot be saved.
  */
 export async function drive(d: Driver): Promise<void> {
+  let retry = { wineId: '', startedAt: 0, attempt: 0 }
   for (;;) {
     const state = d.state()
     const run = state?.run
@@ -197,14 +228,16 @@ export async function drive(d: Driver): Promise<void> {
       await d.commit(dropWine(state, wineId, d.now()))
       continue
     }
-    let result = await d.check(wineId)
-    for (let attempt = 0; retryable(result) && attempt < MAX_RETRIES; attempt++) {
-      await d.sleep(backoffMs(attempt))
-      if (d.state()?.run?.status !== 'running' || d.state()?.run?.startedAt !== run.startedAt) return
-      result = await d.check(wineId)
-    }
+    if (retry.wineId !== wineId || retry.startedAt !== run.startedAt) retry = { wineId, startedAt: run.startedAt, attempt: 0 }
+    const hides = d.hides()
+    const result = await d.check(wineId)
     const now = d.state()
     if (!now?.run || now.run.startedAt !== run.startedAt || now.run.status === 'cancelled') return
+    if (d.hash(wineId) !== hash || (!result.ok && d.hides() !== hides)) continue
+    if (retryable(result) && retry.attempt < MAX_RETRIES) {
+      await d.sleep(backoffMs(retry.attempt++))
+      continue
+    }
     if (result.ok) await d.commit(recordAnswer(now, wineId, hash, result.data, d.now()))
     else if (fatal(result.kind)) return d.commit(stopRun(now, result.kind, d.now()))
     else await d.commit(recordFailure(now, wineId, result.kind, d.now()))

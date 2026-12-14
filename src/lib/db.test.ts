@@ -301,7 +301,7 @@ describe('photo changes', () => {
 describe('collection check state', () => {
   it('saves, reads back and deletes the check', async () => {
     const { deleteCheck, getCheck, putCheck } = await import('./db')
-    const state = startRun(newCheck(null, 1), ['w1'], 'all', 'claude-sonnet-5-5', 2)
+    const state = startRun(newCheck(1), ['w1'], 'all', 'claude-sonnet-5-5', 2)
     await putCheck(state)
     expect(await getCheck()).toEqual(state)
     await deleteCheck()

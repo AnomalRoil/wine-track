@@ -1,8 +1,11 @@
+import { untrack } from 'svelte'
 import { audit, auditWine, type AuditContext, type Finding } from './audit'
 import { checkWine } from './checkAi'
 import {
+  afterReview,
   cancelRun,
   drive,
+  markStale,
   newCheck,
   ongoing,
   pauseRun,
@@ -24,7 +27,7 @@ import { findLwin } from './lwinData.svelte'
 import { photoTexts } from './photoDraft.svelte'
 import { serial } from './serial'
 import { settings } from './settings.svelte'
-import { patchWine, store } from './store.svelte'
+import { changedPhotoTexts, patchWine, store } from './store.svelte'
 
 export const check = $state({
   /** The check and its results; null before the first check or after clearing. */
@@ -50,7 +53,7 @@ const reviews = $derived.by(() => {
     const found = findings.get(wine.id) ?? []
     const checked = state.checked[wine.id]
     if (found.length === 0 && !checked) continue
-    const review = reviewWine(wine, found, checked, state.dismissed[wine.id], settings.currency)
+    const review = reviewWine(wine, found, checked, state.dismissed[wine.id])
     if (review.severity !== null || review.stale) out.set(wine.id, review)
   }
   return out
@@ -76,24 +79,44 @@ export function badgeText(): string | null {
 
 const writes = serial()
 
-/** Sets the state at once, so the next step reads it, and saves it in turn. */
+/** Saving the check failed, so the run must not go on making calls it cannot record. */
+class SaveError extends Error {}
+
+/** Tells the other windows of the app that the check was saved. */
+let channel: BroadcastChannel | null = null
+
+/** Sets the state at once, so the next step reads it, and saves it in turn; rejects with a SaveError. */
 function commit(next: CheckState | null): Promise<void> {
-  const before = check.state?.run?.status
+  const finished = next?.run?.status === 'done' && check.state?.run?.status === 'running'
   check.state = next
-  if (next?.run?.status === 'done' && before === 'running') finish()
   const saved = next ? $state.snapshot(next) : null
-  return writes(() => (saved ? db.putCheck(saved) : db.deleteCheck())).catch((e) => console.error('Saving the check failed', e))
+  return writes(() => (saved ? db.putCheck(saved) : db.deleteCheck())).then(
+    () => {
+      channel?.postMessage('saved')
+      if (finished) finish()
+    },
+    (e) => {
+      throw new SaveError('Saving the check failed', { cause: e })
+    },
+  )
+}
+
+/** Like commit, for the user's actions, which have nothing to stop when the save fails. */
+function save(next: CheckState | null): Promise<void> {
+  return commit(next).catch((e) => console.error(e))
 }
 
 function finish() {
   check.finished = true
-  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try {
-      new Notification(t('check.finished'))
-    } catch {
-      // Some mobile browsers only show notifications from a service worker; the in-app notice remains.
-    }
-  }
+  notify(t('check.finished')).catch((e) => console.error('The check notification failed', e))
+}
+
+/** Shows a local notification when the user allowed them, from the service worker where there is one, as Android requires. */
+async function notify(text: string): Promise<void> {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  const registration = await navigator.serviceWorker?.getRegistration()
+  if (registration) await registration.showNotification(text, { tag: 'check' })
+  else new Notification(text)
 }
 
 async function loadRegions(): Promise<void> {
@@ -102,41 +125,59 @@ async function loadRegions(): Promise<void> {
   lwinRegions = new Map(found.flatMap((w) => (w?.region ? [[w.lwin, w.region] as const] : [])))
 }
 
-let controller: AbortController | null = null
+/** The call in flight, to stop when its answer is no longer wanted. */
+let call: AbortController | null = null
 let driving = false
+let hides = 0
+
+/** Runs `task` while no other window of the app runs the check. */
+function exclusive(task: () => Promise<void>): Promise<void> {
+  return navigator.locks ? navigator.locks.request('wine-track-check', task) : task()
+}
+
+/** The check as last saved, which another window may have moved on; the one in memory when none is saved. */
+async function reload(): Promise<void> {
+  const saved = await writes(() => db.getCheck())
+  if (saved) check.state = saved
+}
 
 /** Runs the Claude pass while it is running and the app is in view. */
 function kick(): void {
   if (driving || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
   driving = true
-  controller = new AbortController()
-  const signal = controller.signal
-  drive({
-    state: () => (check.state ? $state.snapshot(check.state) : null),
-    commit,
-    check: async (wineId) => {
-      const wine = $state.snapshot(store.wines.find((w) => w.id === wineId)!)
-      const texts = await photoTexts(wine.photoIds)
-      return checkWine(settings, check.state!.run!.model, wine, {
-        currency: settings.currency,
-        locale: settings.locale,
-        texts,
-        findings: auditWine(wine, context()),
-        signal,
-      })
-    },
-    hash: (wineId) => {
-      const wine = store.wines.find((w) => w.id === wineId)
-      return wine ? wineHash(wine) : null
-    },
-    active: () => document.visibilityState === 'visible',
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now: Date.now,
+  exclusive(async () => {
+    await reload()
+    await drive({
+      state: () => (check.state ? $state.snapshot(check.state) : null),
+      commit,
+      check: async (wineId) => {
+        const found = store.wines.find((w) => w.id === wineId)
+        if (!found) return { ok: false, kind: 'error', detail: 'deleted' }
+        const wine = $state.snapshot(found)
+        call = new AbortController()
+        const signal = call.signal
+        const texts = await photoTexts(wine.photoIds)
+        return checkWine(settings, check.state!.run!.model, wine, {
+          locale: settings.locale,
+          texts,
+          findings: auditWine(wine, context()),
+          signal,
+        })
+      },
+      hash: (wineId) => {
+        const wine = store.wines.find((w) => w.id === wineId)
+        return wine ? wineHash(wine) : null
+      },
+      active: () => document.visibilityState === 'visible',
+      hides: () => hides,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: Date.now,
+    })
   })
     .catch((e) => {
       console.error('The collection check failed', e)
       // Stops rather than retrying the same failure at once.
-      if (check.state) commit(stopRun($state.snapshot(check.state), 'error', Date.now()))
+      if (check.state) save(stopRun($state.snapshot(check.state), e instanceof SaveError ? 'storage' : 'error', Date.now()))
     })
     .finally(() => {
       driving = false
@@ -145,63 +186,100 @@ function kick(): void {
     })
 }
 
+/** Goes on with the pass when the app comes into view or back online, resuming one the connection stopped. */
+function wake(): void {
+  const run = check.state?.run
+  if (run?.status === 'stopped' && run.stopReason === 'offline' && navigator.onLine && document.visibilityState === 'visible') {
+    save(resumeRun($state.snapshot(check.state!), Date.now()))
+  }
+  kick()
+}
+
+function onVisibility() {
+  if (document.visibilityState === 'hidden') hides++
+  wake()
+}
+
+/** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
+const applying = new Set<string>()
+
 /** Reads the saved check and goes on with its Claude pass whenever the app is in view. */
 export async function initCheck(): Promise<void> {
   check.state = (await db.getCheck()) ?? null
   if (check.state) await loadRegions()
-  document.addEventListener('visibilitychange', kick)
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('online', wake)
+  if (typeof BroadcastChannel !== 'undefined') {
+    channel = new BroadcastChannel('wine-track-check')
+    channel.onmessage = () => {
+      db.getCheck()
+        .then((saved) => (check.state = saved ?? null))
+        .catch((e) => console.error('Reading the check failed', e))
+    }
+  }
   $effect.root(() => {
-    // A wine edited since Claude checked it goes back in the queue while the pass is ongoing.
+    // A wine this run checked goes back in the queue when edited while the pass is ongoing.
     $effect(() => {
       const state = check.state
       if (!ongoing(state?.run ?? null)) return
-      const hashes = new Map(store.wines.map((w) => [w.id, wineHash(w)]))
+      const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : wineHash(w)]))
       const current = $state.snapshot(state!)
       const next = requeueStale(current, hashes, Date.now())
-      if (next !== current) commit(next)
+      if (next !== current) save(next)
+    })
+    // Claude read the label text, so an answer goes stale when the text of one of the wine's photos changes.
+    $effect(() => {
+      const photos = new Set(changedPhotoTexts())
+      untrack(() => {
+        if (!check.state || photos.size === 0) return
+        const wines = store.wines.filter((w) => w.photoIds.some((id) => photos.has(id))).map((w) => w.id)
+        const current = $state.snapshot(check.state)
+        const next = markStale(current, wines, Date.now())
+        if (next !== current) save(next)
+      })
     })
   })
-  kick()
+  wake()
 }
 
-/** Runs the local checks, starting a new check. */
+/** Runs the local checks, starting a new check that drops the earlier answers and dismissals. */
 export async function startCheck(): Promise<void> {
-  controller?.abort()
-  await commit(newCheck(check.state ? $state.snapshot(check.state) : null, Date.now()))
+  call?.abort()
+  await save(newCheck(Date.now()))
   await loadRegions()
 }
 
 /** The wines a Claude pass over `scope` checks. */
 export function scopeIds(scope: Scope): string[] {
-  return scopeWines(store.wines, scope, new Set(findings.keys()), check.state?.lastChecked ?? {})
+  return scopeWines(store.wines, scope, new Set(findings.keys()), check.state?.checked ?? {})
 }
 
 export function startClaude(scope: Scope): void {
   if (!check.state) return
-  commit(startRun($state.snapshot(check.state), scopeIds(scope), scope, settings.model, Date.now()))
+  save(startRun($state.snapshot(check.state), scopeIds(scope), scope, settings.model, Date.now()))
   kick()
 }
 
 export function pauseCheck(): void {
-  if (check.state) commit(pauseRun($state.snapshot(check.state), Date.now()))
+  if (check.state) save(pauseRun($state.snapshot(check.state), Date.now()))
 }
 
 export function resumeCheck(): void {
   if (!check.state) return
-  commit(resumeRun($state.snapshot(check.state), Date.now()))
+  save(resumeRun($state.snapshot(check.state), Date.now()))
   kick()
 }
 
 export function cancelCheck(): void {
   if (!check.state) return
-  controller?.abort()
-  commit(cancelRun($state.snapshot(check.state), Date.now()))
+  call?.abort()
+  save(cancelRun($state.snapshot(check.state), Date.now()))
 }
 
 export function clearCheck(): void {
-  controller?.abort()
+  call?.abort()
   check.finished = false
-  commit(null)
+  save(null)
 }
 
 /** Hides `keys` of a wine's findings until the wine changes. */
@@ -209,18 +287,29 @@ export function dismissFindings(wineId: string, keys: string[]): void {
   const wine = store.wines.find((w) => w.id === wineId)
   if (!check.state || !wine) return
   const state = $state.snapshot(check.state)
-  commit({ ...state, dismissed: { ...state.dismissed, [wineId]: dismiss(state.dismissed[wineId], wine, keys) } })
+  save({ ...state, dismissed: { ...state.dismissed, [wineId]: dismiss(state.dismissed[wineId], wine, keys) } })
 }
 
 /**
- * Saves the accepted rows to the wine through the normal save path, then dismisses the rejected ones
- * for the wine as saved. False when the save failed or the wine changed meanwhile.
+ * Saves the accepted rows to the wine through the normal save path, keeping the rest of Claude's answer
+ * current for the wine as saved, then dismisses the rejected rows. False when the save failed or the
+ * wine changed meanwhile.
  */
 export async function applyRows(wineId: string, rows: ReviewRow[]): Promise<boolean> {
   const wine = store.wines.find((w) => w.id === wineId)
   if (!wine) return false
+  const before = wineHash(wine)
   const patch = applyReview($state.snapshot(wine), rows)
-  if (Object.keys(patch).length > 0 && (await patchWine(wineId, () => patch)) !== 'saved') return false
-  dismissFindings(wineId, rows.filter((r) => !r.accepted).map(rowKey))
+  if (Object.keys(patch).length > 0) {
+    applying.add(wineId)
+    try {
+      if ((await patchWine(wineId, () => patch)) !== 'saved') return false
+    } finally {
+      applying.delete(wineId)
+    }
+  }
+  const saved = store.wines.find((w) => w.id === wineId)
+  if (!check.state || !saved) return true
+  await save(afterReview($state.snapshot(check.state), wineId, before, wineHash(saved), rows.filter((r) => !r.accepted).map(rowKey), Date.now()))
   return true
 }

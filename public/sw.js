@@ -67,3 +67,14 @@ self.addEventListener('fetch', (event) => {
     ),
   )
 })
+
+// A tap on the check's notification brings the app back.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => 'focus' in w)
+      return open ? open.focus() : self.clients.openWindow(SHELL)
+    }),
+  )
+})
