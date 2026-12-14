@@ -17,6 +17,17 @@ describe('auditWine', () => {
       wine: { name: 'Guigal Côte-Rôtie La Landonne', producer: 'Guigal' },
       want: [{ reason: 'producer-in-name', field: 'name', current: 'Guigal Côte-Rôtie La Landonne', fix: { name: 'Côte-Rôtie La Landonne' } }],
     },
+    {
+      name: 'the producer leading the name after a comma',
+      wine: { name: 'GUIGAL, Côte-Rôtie', producer: 'Guigal' },
+      want: [{ reason: 'producer-in-name', fix: { name: 'Côte-Rôtie' } }],
+    },
+    { name: 'part of the producer only', wine: { name: 'Guigal Côte-Rôtie', producer: 'E. Guigal' }, want: [] },
+    {
+      name: 'the producer anywhere in the name, accents and case ignored',
+      wine: { name: 'Cuvée Chateau de Beaucastel Hommage', producer: 'Château de Beaucastel' },
+      want: [{ reason: 'producer-in-name', fix: { name: 'Cuvée Hommage' } }],
+    },
     { name: 'a name that is the producer', wine: { name: 'Château Margaux', producer: 'Château Margaux' }, want: [] },
     { name: 'a producer inside a longer word is kept', wine: { name: 'Margaux Réserve', producer: 'Marg' }, want: [] },
     {

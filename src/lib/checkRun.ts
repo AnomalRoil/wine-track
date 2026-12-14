@@ -69,7 +69,7 @@ function withRun(state: CheckState, patch: Partial<Run>, now: number): CheckStat
 }
 
 /** True while the run has wines left and is not cancelled. */
-export function ongoing(run: Run | null): run is Run {
+export function ongoing(run: Run | null): boolean {
   return run !== null && (run.status === 'running' || run.status === 'paused' || run.status === 'stopped')
 }
 
@@ -117,7 +117,7 @@ export function dropWine(state: CheckState, wineId: string, now: number): CheckS
  */
 export function requeueStale(state: CheckState, hashes: ReadonlyMap<string, string>, now: number): CheckState {
   const run = state.run
-  if (!ongoing(run)) return state
+  if (!run || !ongoing(run)) return state
   const stale = Object.entries(state.checked)
     .filter(([id, c]) => hashes.has(id) && hashes.get(id) !== c.hash && !run.queue.includes(id))
     .map(([id]) => id)

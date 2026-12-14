@@ -73,20 +73,24 @@ function regionTable(wines: readonly Wine[]): Map<string, { region: string; coun
   return table
 }
 
-/** `name` without `producer` when it repeats it as whole words, or null. */
+/** The words of `s` with where each starts and ends. */
+function words(s: string): { word: string; start: number; end: number }[] {
+  return [...s.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].map((m) => ({ word: identity(m[0]), start: m.index, end: m.index + m[0].length }))
+}
+
+/** `name` without `producer` when it repeats its words in a row, or null. */
 function withoutProducer(name: string, producer: string): string | null {
-  const p = identity(producer)
-  if (!p) return null
-  const n = identity(name)
-  const at = ` ${n} `.indexOf(` ${p} `)
-  if (at < 0 || n === p) return null
-  // identity keeps the length of Latin text, so positions carry over to the original name.
-  const trimmed = name.trim()
-  if (identity(trimmed).length !== n.length) return null
-  const rest = (trimmed.slice(0, at) + ' ' + trimmed.slice(at + p.length))
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s,–—-]+|[\s,–—-]+$/g, '')
-  return rest || null
+  const own = words(name)
+  const theirs = words(producer).map((w) => w.word)
+  if (theirs.length === 0 || theirs.length >= own.length) return null
+  for (let i = 0; i + theirs.length <= own.length; i++) {
+    if (!theirs.every((w, j) => own[i + j].word === w)) continue
+    const rest = `${name.slice(0, own[i].start)} ${name.slice(own[i + theirs.length - 1].end)}`
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s,;:–—-]+|[\s,;:–—-]+$/g, '')
+    return rest || null
+  }
+  return null
 }
 
 /** `appellation` without a trailing `site`, or null when it does not end with it. */

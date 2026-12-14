@@ -79,7 +79,7 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
     ...reviewRows(draft, extrasOf(wine), { ...found, aging: windowFlagged ? found.aging : null, value: null }, local),
   ]
 
-  const shown = new Set(rows.map((r) => (r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window')))
+  const shown = new Set<string>(rows.map((r) => (r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window')))
   const notes: Note[] = [
     ...findings.filter((f) => !f.fix).map((finding): Note => ({ key: `check:${finding.reason}`, severity: finding.severity, source: 'check', finding })),
     ...issues.filter((i) => !shown.has(i.field)).map((issue): Note => ({ key: `claude:${issue.field}:${issue.problem}`, severity: issue.severity, source: 'claude', issue })),
