@@ -66,6 +66,16 @@ describe('ask auth trimming', () => {
     expect(headers.get('anthropic-workspace-id')).toBeNull()
   })
 
+  it('sends the shared instructions as a cached system prompt, and none without them', async () => {
+    fetchMock.mockImplementation(async () => sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true}' }] }))
+    const base = { task: 'grapes' as const, auth: { apiKey: 'sk-test', workspaceId: '' }, model: 'claude-sonnet-5-5' as const, content: 'hi', schema, maxTokens: 100, timeoutMs: 10_000 }
+    await ask({ ...base, system: 'rules' })
+    await ask(base)
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)))
+    expect(bodies[0].system).toEqual([{ type: 'text', text: 'rules', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[1].system).toBeUndefined()
+  })
+
   it('stops the request when the caller aborts it', async () => {
     fetchMock.mockImplementation(
       (_, init) => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
