@@ -440,13 +440,29 @@ it('says the picture is being prepared while it is resized', async () => {
 })
 
 it('offers no more photos once a wine has six', async () => {
+  const full = 'A wine keeps at most 6 photos. Remove one to add another.'
   store.wines = [makeWine({ photoIds: ['1', '2', '3', '4', '5', '6'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  expect(screen.queryByText('Add picture')).toBeNull()
+  expect(photoInput('Add picture').disabled).toBe(true)
+  expect(photoInput('Take picture').disabled).toBe(true)
+  expect(screen.getByText(full)).toBeTruthy()
 
   await fireEvent.click(button('Edit wine'))
-  expect(screen.queryByText('Add picture')).toBeNull()
-  expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
+  expect(photoInput('Add picture').disabled).toBe(true)
+  expect(screen.getByText(full)).toBeTruthy()
+})
+
+it('tells how many photos were not added when the wine filled up meanwhile', async () => {
+  store.wines = [makeWine({ photoIds: ['1', '2', '3', '4', '5'] })]
+  let processed!: (blob: Blob) => void
+  vi.mocked(processPhoto).mockImplementationOnce(() => new Promise((resolve) => (processed = resolve)))
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await pickPhoto(photoInput('Add picture'))
+  store.wines[0] = { ...store.wines[0], photoIds: ['1', '2', '3', '4', '5', '6'] }
+  processed(new Blob())
+
+  expect(await screen.findByText('1 photo was not added: a wine keeps at most 6 photos.')).toBeTruthy()
+  expect(db.putWine).not.toHaveBeenCalled()
 })
 
 it('adds a photo from the wine page after the existing ones', async () => {

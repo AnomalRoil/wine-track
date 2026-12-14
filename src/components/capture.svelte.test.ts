@@ -537,3 +537,21 @@ it('Sends the text read on the labels with the grape and window lookups', async 
   expect(vi.mocked(lookupGrapes).mock.calls[0][3]).toEqual(['Chablis 1er Cru\nVaillons'])
   expect(vi.mocked(lookupAging).mock.calls[0][3]).toEqual(['Chablis 1er Cru\nVaillons'])
 })
+
+it('Adding to a full duplicate says how many photos will not fit and keeps its own', async () => {
+  const six = ['1', '2', '3', '4', '5', '6']
+  store.wines = [makeWine({ name: 'Chablis', producer: 'Dauvissat', vintage: 2020, sizeCl: 150, photoIds: six })]
+  const onsaved = vi.fn()
+  const { answer } = await formWithPhoto(onsaved)
+  await fireEvent.click(screen.getByRole('button', { name: 'Read the label' }))
+  answer({ ok: true, data: label })
+  await waitFor(() => expect(name().value).toBe('Chablis'))
+  await fireEvent.click(screen.getByRole('button', { name: 'Add to my cellar' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(await screen.findByText('1 of your photos does not fit and will not be added: a wine keeps at most 6 photos.')).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: 'Add the bottles to it' }))
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(onsaved.mock.calls[0][0].photoIds).toEqual(six)
+  expect(vi.mocked(db.putWine).mock.calls[0][1]).toEqual([])
+})

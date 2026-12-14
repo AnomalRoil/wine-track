@@ -24,10 +24,9 @@ The text of a stored photo is the exception: it belongs to the photo, so an edit
     ontext={(id, text) => photos.setText(id, text) || savePhotoTexts({ [id]: text })}
   />
 </div>
+<PhotoPicker onpick={(file) => photos.add(file)} disabled={photos.full} />
 {#if photos.full}
   <p class="muted">{t('photos.full', { n: MAX_PHOTOS })}</p>
-{:else}
-  <PhotoPicker onpick={(file) => photos.add(file)} />
 {/if}
 {#if photos.processing > 0}
   <p class="muted" role="status">{t('form.preparingPhoto')}</p>

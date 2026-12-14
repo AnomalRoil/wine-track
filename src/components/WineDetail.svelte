@@ -65,6 +65,8 @@
   let strip = $state<PhotoStrip>()
   let addingPhoto = $state(false)
   let addPhotoFailed = $state(false)
+  /** Photos the latest add left out, the wine being full meanwhile. */
+  let notAdded = $state(0)
   let aging = $state<AgingPanel>()
   let sharing = $state(false)
   /** A sheet built after the tap, waiting for a second tap that may still open the share sheet. */
@@ -152,9 +154,12 @@
     const since = storeGeneration()
     addingPhoto = true
     addPhotoFailed = false
+    notAdded = 0
     try {
       const blob = await processPhoto(file)
-      addPhotoFailed = !(await addToWine(id, [{ id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }], null, [], since))
+      const added = await addToWine(id, [{ id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }], null, [], since)
+      addPhotoFailed = !added
+      notAdded = added?.dropped ?? 0
     } catch {
       addPhotoFailed = true
     } finally {
@@ -268,11 +273,11 @@
       oncrop={(id, cropped) => changePhotos((ids) => replacePhoto(ids, id, cropped.id), [cropped])}
       ontext={(id, text) => savePhotoTexts({ [id]: text })}
     />
-    {#if wine.photoIds.length < MAX_PHOTOS}
-      <PhotoPicker onpick={addPhoto} disabled={addingPhoto || store.restoring} />
-    {/if}
+    <PhotoPicker onpick={addPhoto} disabled={addingPhoto || store.restoring || wine.photoIds.length >= MAX_PHOTOS} />
+    {#if wine.photoIds.length >= MAX_PHOTOS}<p class="muted">{t('photos.full', { n: MAX_PHOTOS })}</p>{/if}
     {#if addingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
     {#if addPhotoFailed}<p class="error">{t('photos.addFailed')}</p>{/if}
+    {#if notAdded > 0}<p class="error" role="status">{t('photos.notAdded', { n: notAdded, max: MAX_PHOTOS })}</p>{/if}
   </section>
 
   <StockPanel wineId={wine.id} />

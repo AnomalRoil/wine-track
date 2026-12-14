@@ -3,6 +3,7 @@
   import { downloadFile } from '../lib/download'
   import { t } from '../lib/i18n.svelte'
   import { base64ToBlob, blobToBase64 } from '../lib/photo'
+  import { MAX_PHOTOS } from '../lib/photos'
   import { CURRENCIES, MODELS, settings } from '../lib/settings.svelte'
   import type { ScreenProps } from '../lib/screens'
   import type { Photo } from '../lib/types'
@@ -68,8 +69,9 @@
       }
       if (!confirm(t('settings.importConfirm', { n: store.wines.length }))) return
       try {
-        await restore(backup, photos)
+        const dropped = await restore(backup, photos)
         importMessage = t('settings.importDone', { n: backup.wines.length })
+        if (dropped > 0) importMessage += ' ' + t('photos.notAdded', { n: dropped, max: MAX_PHOTOS })
       } catch {
         backupError = t('form.saveFailed')
       }

@@ -12,6 +12,7 @@
   import { t } from '../lib/i18n.svelte'
   import { labelBase64 } from '../lib/photo'
   import { PhotoDraft } from '../lib/photoDraft.svelte'
+  import { appendPhotos, MAX_PHOTOS } from '../lib/photos'
   import { useOverlay } from '../lib/overlay.svelte'
   import { alignTexts } from '../lib/photoText'
   import { hasApiKey, settings } from '../lib/settings.svelte'
@@ -99,6 +100,8 @@
   let lwinMatch = $state.raw<LwinWine | null>(null)
   /** A wine of the collection the draft repeats, shown instead of saving. */
   let duplicate = $state.raw<Wine | null>(null)
+  /** Photos taken here that adding to the duplicate would leave out. */
+  const unfit = $derived(duplicate ? appendPhotos(duplicate.photoIds, photos.ids).dropped.length : 0)
   /** The duplicate the user chose to save past. */
   let allowedDuplicateId: string | null = null
   let form = $state<WineForm>()
@@ -308,7 +311,7 @@
     const current = session
     let wine: Wine | null
     try {
-      wine = await addToWine(id, await takenPhotos(), $state.snapshot(draft), additions, since)
+      wine = (await addToWine(id, await takenPhotos(), $state.snapshot(draft), additions, since))?.wine ?? null
       // A retry after a failed tasting finds the photos, code and site already written, so addToWine writes nothing again.
       if (wine && tasted && !(await saveTasting(tasted.tasting, { since, added: tasted.added }).catch(() => false))) wine = null
     } finally {
@@ -408,12 +411,11 @@
     {:else}
       <p class="pulse">{t('capture.extracting')}</p>
     {/if}
-    {#if !photos.full}
-      <label class="button">
-        <Icon name="camera" size={20} />{t('photos.addBackLabel')}
-        <input type="file" accept="image/*" capture="environment" onclick={startBackLabel} onchange={addBackLabel} oncancel={addBackLabel} />
-      </label>
-    {/if}
+    <label class="button">
+      <Icon name="camera" size={20} />{t('photos.addBackLabel')}
+      <input type="file" accept="image/*" capture="environment" disabled={photos.full} onclick={startBackLabel} onchange={addBackLabel} oncancel={addBackLabel} />
+    </label>
+    {#if photos.full}<p class="muted">{t('photos.full', { n: MAX_PHOTOS })}</p>{/if}
     <button class="link" onclick={skipExtraction}>{t('capture.skip')}</button>
     {#if oncancel}<button class="link" onclick={oncancel}>{t('form.cancel')}</button>{/if}
   </div>
@@ -500,6 +502,7 @@
       {#if duplicate}
         <div class="card duplicate">
           <p>{t('dup.found', { name: wineLabel(duplicate) })}</p>
+          {#if unfit > 0}<p>{t('photos.wontFit', { n: unfit, max: MAX_PHOTOS })}</p>{/if}
           <div class="row wrap">
             <button type="button" class="primary" disabled={pending} onclick={addToDuplicate}>
               {mode === 'tasted' ? t('dup.addTasting') : intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
