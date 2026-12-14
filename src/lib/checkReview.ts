@@ -57,6 +57,10 @@ function fixed(draft: WineDraft, issue: Issue): boolean {
   return typeof current === 'string' && identity(current) === identity(issue.proposed)
 }
 
+function fieldOf(r: ReviewRow): string {
+  return r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window'
+}
+
 function worst(severities: Severity[]): Severity | null {
   return SEVERITIES.find((s) => severities.includes(s)) ?? null
 }
@@ -96,7 +100,6 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
     ...reviewRows(draft, extrasOf(wine), { ...found, aging: windowFlagged ? found.aging : null, value: null }, local),
   ]
 
-  const fieldOf = (r: ReviewRow): string => (r.kind === 'field' ? r.suggestion.field : r.kind === 'fix' ? r.field : 'window')
   const shown = new Set(rows.map(fieldOf))
   const notes: Note[] = [
     ...findings.filter((f) => !f.fix).map((finding): Note => ({ key: `check:${finding.reason}`, severity: finding.severity, source: 'check', finding })),
@@ -119,6 +122,17 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
     return worst(reported) ?? 'low'
   }
   return { rows: keptRows, reasons, notes: keptNotes, severity: worst([...keptRows.map(rowSeverity), ...keptNotes.map((n) => n.severity)]), stale }
+}
+
+/**
+ * The keys to dismiss once the user reviewed `rows`, edited from `review`: every row proposed, and the
+ * reasons for them. Otherwise an edited proposal comes back as first proposed, and an issue the record
+ * cannot tell fixed, such as grapes or the window, shows as a note.
+ */
+export function reviewedKeys(review: WineReview | undefined, rows: readonly ReviewRow[]): string[] {
+  const fields = new Set(rows.map(fieldOf))
+  const reasons = (review?.reasons ?? []).filter((n) => n.source === 'claude' && fields.has(n.issue.field))
+  return [...[...(review?.rows ?? []), ...rows].map(rowKey), ...reasons.map((n) => n.key)]
 }
 
 /** The change the accepted `rows` make to `wine`, for the normal save path; empty when none is accepted. */

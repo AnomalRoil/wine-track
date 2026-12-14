@@ -19,7 +19,7 @@ import {
   type CheckState,
   type Scope,
 } from './checkRun'
-import { applyReview, dismiss, reviewWine, rowKey, type WineReview } from './checkReview'
+import { applyReview, dismiss, reviewedKeys, reviewWine, type WineReview } from './checkReview'
 import * as db from './db'
 import type { ReviewRow } from './details'
 import { t } from './i18n.svelte'
@@ -27,7 +27,7 @@ import { findLwin } from './lwinData.svelte'
 import { photoTexts } from './photoDraft.svelte'
 import { serial } from './serial'
 import { settings } from './settings.svelte'
-import { changedPhotoTexts, patchWine, store } from './store.svelte'
+import { changedPhotoTexts, patchWine, reloadStore, store } from './store.svelte'
 
 export const check = $state({
   /** The check and its results; null before the first check or after clearing. */
@@ -211,8 +211,10 @@ export async function initCheck(): Promise<void> {
   window.addEventListener('online', wake)
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('wine-track-check')
+    // The wines too, which the check queue refers to: wines this window does not know would leave it.
     channel.onmessage = () => {
-      db.getCheck()
+      reloadStore()
+        .then(() => db.getCheck())
         .then((saved) => (check.state = saved ?? null))
         .catch((e) => console.error('Reading the check failed', e))
     }
@@ -292,13 +294,14 @@ export function dismissFindings(wineId: string, keys: string[]): void {
 
 /**
  * Saves the accepted rows to the wine through the normal save path, keeping the rest of Claude's answer
- * current for the wine as saved, then dismisses the rejected rows. False when the save failed or the
+ * current for the wine as saved, then dismisses what was reviewed. False when the save failed or the
  * wine changed meanwhile.
  */
 export async function applyRows(wineId: string, rows: ReviewRow[]): Promise<boolean> {
   const wine = store.wines.find((w) => w.id === wineId)
   if (!wine) return false
   const before = wineHash(wine)
+  const reviewed = reviewedKeys(reviews.get(wineId), rows)
   const patch = applyReview($state.snapshot(wine), rows)
   if (Object.keys(patch).length > 0) {
     applying.add(wineId)
@@ -310,6 +313,6 @@ export async function applyRows(wineId: string, rows: ReviewRow[]): Promise<bool
   }
   const saved = store.wines.find((w) => w.id === wineId)
   if (!check.state || !saved) return true
-  await save(afterReview($state.snapshot(check.state), wineId, before, wineHash(saved), rows.filter((r) => !r.accepted).map(rowKey), Date.now()))
+  await save(afterReview($state.snapshot(check.state), wineId, before, wineHash(saved), reviewed, Date.now()))
   return true
 }

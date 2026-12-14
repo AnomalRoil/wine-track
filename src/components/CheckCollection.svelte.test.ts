@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { check } from '../lib/check.svelte'
 import { newCheck, startRun } from '../lib/checkRun'
 import * as db from '../lib/db'
-import { failureText, wineLabel } from '../lib/labels'
+import { wineLabel } from '../lib/labels'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
 import { makeWine } from '../lib/testing'
@@ -94,8 +94,16 @@ it('lists the wines Claude could not check, with why', () => {
   const wine = makeWine({ id: 'b', name: 'B' })
   store.wines = [wine]
   const run = startRun(newCheck(1), ['b'], 'all', 'claude-sonnet-5-5', 2)
-  check.state = { ...run, run: { ...run.run!, status: 'done', queue: [], failed: [{ wineId: 'b', reason: 'timeout' }] } }
+  check.state = { ...run, run: { ...run.run!, status: 'done', queue: [], failed: [{ wineId: 'b', reason: 'error' }] } }
   render(CheckCollection, { onopen: () => {} })
   expect(screen.getByText('1 wine could not be checked.')).toBeTruthy()
-  expect(screen.getByText(`${wineLabel(wine)}: ${failureText('timeout')}`)).toBeTruthy()
+  expect(screen.getByText(`${wineLabel(wine)}: The request to Claude failed.`)).toBeTruthy()
+})
+
+it('says why the check stopped in words that fit a check', () => {
+  store.wines = [makeWine({ id: 'b', name: 'B' })]
+  const run = startRun(newCheck(1), ['b'], 'all', 'claude-sonnet-5-5', 2)
+  check.state = { ...run, run: { ...run.run!, status: 'stopped', stopReason: 'offline' } }
+  render(CheckCollection, { onopen: () => {} })
+  expect(screen.getByRole('alert').textContent?.trim()).toBe('The check stopped. The connection was lost.')
 })

@@ -1,4 +1,5 @@
 import { formatServing, type TempUnit } from './aging'
+import type { StopReason } from './checkRun'
 import type { FailureKind } from './extract'
 import { t, type MessageKey } from './i18n.svelte'
 import { store } from './store.svelte'
@@ -71,6 +72,11 @@ export function placementLabel(p: Placement): string {
 /** What a lookup that failed with `kind` tells the user. */
 export function failureText(kind: FailureKind, detail?: string): string {
   return kind === 'unparseable' ? t('lookup.unparseable') : t(`extract.${kind}`, { detail: detail ?? '' })
+}
+
+/** Why a collection check stopped, or could not check a wine; the extraction messages speak of a photo. */
+export function checkFailureText(reason: StopReason): string {
+  return t(`check.why.${reason}`)
 }
 
 /** "2024–2035 · peak 2026–2030 · 14–16 °C · Decant 30 min", leaving out what `a` does not state. */

@@ -22,7 +22,7 @@ and the wines with findings grouped by severity, each opening a field-by-field r
   import { estimateCost, promptChars } from '../lib/checkCost'
   import { ongoing, progress, SCOPES, type Scope } from '../lib/checkRun'
   import { t } from '../lib/i18n.svelte'
-  import { failureText, wineLabel } from '../lib/labels'
+  import { checkFailureText, wineLabel } from '../lib/labels'
   import type { ScreenProps } from '../lib/screens'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -95,7 +95,7 @@ and the wines with findings grouped by severity, each opening a field-by-field r
       {#if run.status === 'running'}<p class="muted">{t('check.waiting')}</p>{/if}
       {#if run.status === 'stopped' && run.stopReason}
         <p class="error" role="alert">
-          {t('check.stopped', { reason: run.stopReason === 'storage' ? t('check.storage') : failureText(run.stopReason) })}
+          {t('check.stopped', { reason: checkFailureText(run.stopReason) })}
         </p>
       {/if}
       <div class="row">
@@ -117,7 +117,7 @@ and the wines with findings grouped by severity, each opening a field-by-field r
         <summary class="muted">{t('check.failed', { n: run.failed.length })}</summary>
         <ul>
           {#each run.failed as failure (failure.wineId)}
-            <li>{failedLabel(failure.wineId)}: {failureText(failure.reason)}</li>
+            <li>{failedLabel(failure.wineId)}: {checkFailureText(failure.reason)}</li>
           {/each}
         </ul>
       </details>

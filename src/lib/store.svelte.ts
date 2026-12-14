@@ -71,6 +71,11 @@ export function initStore(): Promise<void> {
   return writes(load)
 }
 
+/** Reads every record again, as another window of the app changed them. */
+export function reloadStore(): Promise<void> {
+  return writes(load)
+}
+
 /**
  * Replaces all data with a backup once the pending writes are done. Wines and tastings
  * lose the photo references the backup has no image for, and wines the photos past

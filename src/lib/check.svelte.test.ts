@@ -111,6 +111,21 @@ describe('the Claude pass', () => {
     expect(check.finished).toBe(true)
   })
 
+  it('keeps in the queue a wine another window added before starting the check', async () => {
+    vi.mocked(db.putCheck).mockClear()
+    const added = makeWine({ id: 'c', name: 'C' })
+    vi.mocked(db.loadAll).mockResolvedValue({ wines: [...$state.snapshot(store.wines), added], tastings: [], cellars: [], movements: [], racks: [], placements: [] })
+    vi.mocked(db.putCellars).mockResolvedValue()
+    vi.mocked(db.getCheck).mockResolvedValue(withRun('paused', ['c', 'a']))
+    const other = new BroadcastChannel('wine-track-check')
+    other.postMessage('saved')
+    other.close()
+    await vi.waitFor(() => expect(check.state?.run?.queue).toEqual(['c', 'a']))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(check.state!.run!.queue).toEqual(['c', 'a'])
+    expect(db.putCheck).not.toHaveBeenCalled()
+  })
+
   it('makes no call while another window runs the check', async () => {
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
@@ -140,6 +155,27 @@ describe('the results', () => {
     const review = wineReviews().get('a')!
     expect(review.stale).toBe(false)
     expect(review.notes.map((n) => n.key)).toEqual(['claude:producer:Looks misspelled'])
+  })
+
+  it('leave nothing to review once a grape correction and an edited region are applied', async () => {
+    const issues: CheckAnswer['issues'] = [
+      { field: 'grapes', problem: 'Grapes missing', proposed: 'Syrah', severity: 'medium' },
+      { field: 'region', problem: 'Region missing', proposed: 'Rhône', severity: 'medium' },
+    ]
+    const grapes = { grapes: [{ name: 'Syrah', percent: 100 }], confidence: 'printed-source' as const, sourceUrl: null }
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: { ...answer(issues), grapes, region: 'Rhône' } } })
+    const rows = wineReviews()
+      .get('a')!
+      .rows.map((r): ReviewRow =>
+        r.kind === 'field' && r.suggestion.field === 'region'
+          ? { ...r, suggestion: { ...r.suggestion, value: 'Northern Rhône', edited: true }, accepted: true }
+          : { ...r, accepted: true },
+      )
+    expect(rows.map((r) => r.kind === 'field' && r.suggestion.field)).toEqual(['grapes', 'region'])
+    expect(await applyRows('a', rows)).toBe(true)
+    expect(store.wines[0]).toMatchObject({ grapes: ['Syrah'], region: 'Northern Rhône' })
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(wineHash(store.wines[0])))
+    expect(wineReviews().get('a')).toBeUndefined()
   })
 
   it('go stale when the text of a photo Claude read changes', async () => {
