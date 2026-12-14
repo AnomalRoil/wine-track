@@ -26,6 +26,7 @@ beforeEach(() => {
   store.wines = []
   check.state = null
   check.finished = false
+  check.elsewhere = false
 })
 
 it('shows the wines each scope covers and the estimate of the one chosen', async () => {
@@ -106,4 +107,15 @@ it('says why the check stopped in words that fit a check', () => {
   check.state = { ...run, run: { ...run.run!, status: 'stopped', stopReason: 'offline' } }
   render(CheckCollection, { onopen: () => {} })
   expect(screen.getByRole('alert').textContent?.trim()).toBe('The check stopped. The connection was lost.')
+})
+
+it('shows a check another window runs without the controls that change it', () => {
+  const wine = makeWine({ id: 'b', name: 'B', vintage: null })
+  store.wines = [wine]
+  check.state = startRun(newCheck(1), ['b'], 'all', 'claude-sonnet-5-5', 2)
+  check.elsewhere = true
+  render(CheckCollection, { onopen: () => {} })
+  expect(screen.getByText('Check running in another window')).toBeTruthy()
+  expect(screen.getByText('0 of 1 checked')).toBeTruthy()
+  for (const name of ['Pause', 'Cancel check', 'Clear results', 'Dismiss']) expect(screen.queryByRole('button', { name })).toBeNull()
 })

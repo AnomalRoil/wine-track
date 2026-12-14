@@ -80,9 +80,13 @@ and the wines with findings grouped by severity, each opening a field-by-field r
 
 <h1>{t('check.title')}</h1>
 
+{#if check.elsewhere}<p class="muted" role="status">{t('check.elsewhere')}</p>{/if}
+
 {#if !check.state}
   <p class="muted">{t('check.intro')}</p>
-  <button type="button" class="primary" disabled={store.wines.length === 0} onclick={startCheck}>{t('check.start')}</button>
+  {#if !check.elsewhere}
+    <button type="button" class="primary" disabled={store.wines.length === 0} onclick={startCheck}>{t('check.start')}</button>
+  {/if}
 {:else}
   <p>{flagged > 0 ? t('check.summary', { n: flagged, total: store.wines.length }) : t('check.none')}</p>
 
@@ -98,19 +102,21 @@ and the wines with findings grouped by severity, each opening a field-by-field r
           {t('check.stopped', { reason: checkFailureText(run.stopReason) })}
         </p>
       {/if}
-      <div class="row">
-        {#if run.status === 'running'}
-          <button type="button" class="tonal" onclick={pauseCheck}>{t('check.pause')}</button>
-        {:else}
-          <button type="button" class="tonal" onclick={resumeCheck}>{t('check.resume')}</button>
-        {/if}
-        <button type="button" class="link" onclick={cancelCheck}>{t('check.cancel')}</button>
-      </div>
+      {#if !check.elsewhere}
+        <div class="row">
+          {#if run.status === 'running'}
+            <button type="button" class="tonal" onclick={pauseCheck}>{t('check.pause')}</button>
+          {:else}
+            <button type="button" class="tonal" onclick={resumeCheck}>{t('check.resume')}</button>
+          {/if}
+          <button type="button" class="link" onclick={cancelCheck}>{t('check.cancel')}</button>
+        </div>
+      {/if}
     {:else}
       {#if run?.status === 'done'}<p class="muted">{t('check.done', { n: run.done.length })}</p>{/if}
       {#if run?.status === 'cancelled'}<p class="muted">{t('check.cancelled')}</p>{/if}
       <p class="muted">{t('check.claudeHint')}</p>
-      <NeedsKey label={t('check.claude')} icon="sparkle" onclick={() => (starting = true)} />
+      {#if !check.elsewhere}<NeedsKey label={t('check.claude')} icon="sparkle" onclick={() => (starting = true)} />{/if}
     {/if}
     {#if run && run.failed.length > 0}
       <details>
@@ -135,6 +141,7 @@ and the wines with findings grouped by severity, each opening a field-by-field r
           <CheckWine
             {wine}
             review={reviews.get(wine.id)!}
+            readonly={check.elsewhere}
             onapply={(rows) => applyRows(wine.id, rows)}
             ondismiss={(keys) => dismissFindings(wine.id, keys)}
             {onopen}
@@ -148,19 +155,21 @@ and the wines with findings grouped by severity, each opening a field-by-field r
       <h2>{t('check.stale')}</h2>
       <div class="list">
         {#each stale as wine (wine.id)}
-          <CheckWine {wine} review={reviews.get(wine.id)!} onapply={(rows) => applyRows(wine.id, rows)} ondismiss={() => {}} {onopen} />
+          <CheckWine {wine} review={reviews.get(wine.id)!} readonly={check.elsewhere} onapply={(rows) => applyRows(wine.id, rows)} ondismiss={() => {}} {onopen} />
         {/each}
       </div>
     </section>
   {/if}
 
-  <div class="row footer">
-    {#if !ongoing(run)}<button type="button" class="tonal" onclick={again}>{t('check.again')}</button>{/if}
-    <button type="button" class="link" onclick={clear}>{t('check.clear')}</button>
-  </div>
+  {#if !check.elsewhere}
+    <div class="row footer">
+      {#if !ongoing(run)}<button type="button" class="tonal" onclick={again}>{t('check.again')}</button>{/if}
+      <button type="button" class="link" onclick={clear}>{t('check.clear')}</button>
+    </div>
+  {/if}
 {/if}
 
-{#if starting}
+{#if starting && !check.elsewhere}
   <CheckStart counts={counts()} {estimate} onstart={start} oncancel={() => (starting = false)} />
 {/if}
 

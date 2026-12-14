@@ -16,12 +16,15 @@
   let {
     wine,
     review,
+    readonly = false,
     onapply,
     ondismiss,
     onopen,
   }: {
     wine: Wine
     review: WineReview
+    /** Shows the review without the actions that change the wine or the check. */
+    readonly?: boolean
     /** Saves the accepted rows; false when the save did not happen. */
     onapply: (rows: ReviewRow[]) => Promise<boolean>
     ondismiss: (keys: string[]) => void
@@ -73,7 +76,7 @@
       {/each}
     </ul>
   {/if}
-  {#if review.rows.length > 0}
+  {#if review.rows.length > 0 && !readonly}
     <button type="button" class="tonal" onclick={() => ((rows = review.rows), (failed = false))}>{t('check.review', { n: review.rows.length })}</button>
   {/if}
   {#if failed}<p class="error" role="alert">{t('form.saveFailed')}</p>{/if}
@@ -82,7 +85,7 @@
       {#each review.notes as note (note.key)}
         <li>
           {@render about(note)}
-          <button type="button" class="link" onclick={() => ondismiss([note.key])}>{t('check.dismiss')}</button>
+          {#if !readonly}<button type="button" class="link" onclick={() => ondismiss([note.key])}>{t('check.dismiss')}</button>{/if}
         </li>
       {/each}
     </ul>
@@ -97,7 +100,7 @@
   {/if}
 {/snippet}
 
-{#if rows}
+{#if rows && !readonly}
   <LookupReview
     {rows}
     draft={draftOf(wine)}
