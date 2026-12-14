@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
   import { changedExtras, extrasOf, valuePatch, type Extras } from '../lib/details'
   import { today } from '../lib/due'
+  import { draftOf } from '../lib/draft'
   import { changedFields, type WineDraft } from '../lib/extract'
   import { t } from '../lib/i18n.svelte'
   import { PhotoDraft } from '../lib/photoDraft.svelte'
@@ -16,8 +17,7 @@
   let { wine, ondone }: { wine: Wine; ondone: () => void } = $props()
 
   function editable(w: Wine): WineDraft {
-    const { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin } = $state.snapshot(w)
-    return { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin }
+    return draftOf($state.snapshot(w))
   }
 
   /** The draft as the editor opened, so a save leaves fields changed meanwhile, like an imported code, alone. */

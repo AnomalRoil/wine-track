@@ -30,10 +30,11 @@ describe('upgrade', () => {
     {
       name: 'from v2 adds racks, placements and the cache',
       oldVersion: 2,
-      want: { racks: ['cellarId'], placements: ['rackId', 'wineId'], cache: [] },
+      want: { racks: ['cellarId'], placements: ['rackId', 'wineId'], cache: [], checks: [] },
     },
-    { name: 'from v3 adds the cache only', oldVersion: 3, want: { cache: [] } },
-    { name: 'from v4 adds no store', oldVersion: 4, want: {} },
+    { name: 'from v3 adds the cache and checks', oldVersion: 3, want: { cache: [], checks: [] } },
+    { name: 'from v4 adds the checks', oldVersion: 4, want: { checks: [] } },
+    { name: 'from v5 adds the checks only', oldVersion: 5, want: { checks: [] } },
     {
       name: 'from scratch creates every store',
       oldVersion: 0,
@@ -46,9 +47,10 @@ describe('upgrade', () => {
         racks: ['cellarId'],
         placements: ['rackId', 'wineId'],
         cache: [],
+        checks: [],
       },
     },
-    { name: 'at v5 changes nothing', oldVersion: 5, want: {} },
+    { name: 'at v6 changes nothing', oldVersion: 6, want: {} },
   ]
   for (const c of cases) {
     it(c.name, () => {

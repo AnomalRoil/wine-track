@@ -43,6 +43,12 @@ export function emptyDraft(): WineDraft {
   }
 }
 
+/** The editable fields of a stored wine. */
+export function draftOf(w: Wine): WineDraft {
+  const { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin } = w
+  return { name, producer, vintage, grapes, grapeShares, region, appellation, site, designation, country, color, sizeCl, tags, lwin }
+}
+
 function sameField(key: PropertyKey, a: unknown, b: unknown): boolean {
   if (key === 'grapeShares' && a && b && typeof a === 'object' && typeof b === 'object') {
     return sameShares(a as GrapeShares, b as GrapeShares)
