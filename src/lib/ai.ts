@@ -61,7 +61,10 @@ function failure<T>(err: unknown): Result<T> {
   }
   if (err instanceof Anthropic.APIConnectionError) return { ok: false, kind: 'offline' }
   if (err instanceof Anthropic.APIError) {
-    return { ok: false, kind: 'error', detail: `${err.status} ${err.message}` }
+    // An error sent mid-stream has no HTTP status, only its type.
+    if (err.status === undefined && err.type === 'rate_limit_error') return { ok: false, kind: 'rate-limit' }
+    const status = err.status ?? (err.type === 'overloaded_error' ? 529 : undefined)
+    return { ok: false, kind: 'error', detail: `${status} ${err.message}` }
   }
   return { ok: false, kind: 'error', detail: err instanceof Error ? err.message : String(err) }
 }
