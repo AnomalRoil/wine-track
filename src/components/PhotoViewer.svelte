@@ -1,10 +1,12 @@
 <!--
 @component Full-screen photo viewer: pinch or double-tap to zoom, drag to pan, swipe or arrows
-between photos, and, when the caller allows them, make cover, crop, remove and edit the text read on the photo.
+between photos, and, when the caller allows them, add, replace, make cover, crop, remove and edit the text read on the photo.
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { pickedFile } from '../lib/fileInput'
   import { t } from '../lib/i18n.svelte'
+  import { MAX_PHOTOS } from '../lib/photos'
   import { photoTextRevision } from '../lib/store.svelte'
   import type { Photo } from '../lib/types'
   import { clampView, fitSize, pinchView, swipeStep, toggleZoom, UNZOOMED, type Point, type View } from '../lib/zoom'
@@ -21,6 +23,9 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     oncover,
     oncrop,
     ontext,
+    onadd,
+    onreplace,
+    pickDisabled = false,
   }: {
     ids: string[]
     start?: number
@@ -32,6 +37,12 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     oncrop?: (id: string, photo: Photo) => unknown
     /** Saves the text edited for photo `id`; shows the text panel, and an error when it gives false. */
     ontext?: (id: string, text: string) => Promise<boolean> | boolean
+    /** Saves `file` as a new photo and gives its id, or null when it could not. */
+    onadd?: (file: File) => Promise<string | null>
+    /** Saves `file` in place of photo `id` and gives the new photo's id, or null when it could not. */
+    onreplace?: (id: string, file: File) => Promise<string | null>
+    /** Disables adding and replacing, e.g. while a backup is restored. */
+    pickDisabled?: boolean
   } = $props()
 
   const titleId = `viewer-${crypto.randomUUID()}`
@@ -59,6 +70,10 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   let saving: { id: string; text: string; done: Promise<boolean> } | null = null
   /** The photo whose crop is being saved: the crop carries its text. */
   let replacing: string | null = null
+  /** A picked file being saved, which holds the viewer on its photo, and the error of the last one. */
+  let picking = $state(false)
+  let pickFailed = $state<'add' | 'replace' | null>(null)
+  const full = $derived(ids.length >= MAX_PHOTOS)
 
   // A turned phone resizes the stage: a pan made for the old size could leave the image off screen.
   $effect(() => {
@@ -94,6 +109,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
       url = null
       text = ''
       textFailed = false
+      pickFailed = null
     })
     // Untracked: a form changing its unsaved photos, e.g. their text, must not reload the one shown.
     untrack(() => load(id))
@@ -128,6 +144,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
   })
 
   function go(step: number) {
+    if (picking) return
     const next = index + step
     if (next >= 0 && next < ids.length) currentId = ids[next]
   }
@@ -265,6 +282,24 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     onremove?.(currentId)
   }
 
+  /** Saves the file picked to add or replace a photo, and shows the photo it gives. */
+  async function pick(e: Event, kind: 'add' | 'replace') {
+    const file = pickedFile(e)
+    if (!file) return
+    const id = currentId
+    // The text typed is saved first: a failed replace must keep it, a done one drops it with the photo.
+    void saveText()
+    picking = true
+    pickFailed = null
+    try {
+      const added = await (kind === 'add' ? onadd!(file) : onreplace!(id, file)).catch(() => null)
+      if (added === null) pickFailed = kind
+      else if (ids.includes(added)) currentId = added
+    } finally {
+      picking = false
+    }
+  }
+
   async function cropped(next: Photo) {
     const id = cropping
     if (!id) return
@@ -329,23 +364,42 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     </div>
     <div class="actions">
       {#if ids.length > 1}
-        <button type="button" class="icon" aria-label={t('photos.previous')} disabled={index === 0} onclick={() => go(-1)}><Icon name="previous" /></button>
+        <button type="button" class="icon" aria-label={t('photos.previous')} disabled={picking || index === 0} onclick={() => go(-1)}><Icon name="previous" /></button>
       {/if}
-      <span class="grow"></span>
-      {#if oncover && index > 0}
-        <button type="button" class="tonal" onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
-      {/if}
-      {#if oncrop}
-        <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
-      {/if}
-      {#if onremove}
-        <button type="button" class="icon" aria-label={t('photos.remove')} onclick={remove}><Icon name="trash" /></button>
-      {/if}
-      <span class="grow"></span>
+      <div class="tools">
+        {#if oncover && index > 0}
+          <button type="button" class="tonal" disabled={picking} onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
+        {/if}
+        {#if onadd}
+          <label class="button tonal">
+            <Icon name="camera" size={20} />{t('photos.take')}
+            <input type="file" accept="image/*" capture="environment" aria-label={t('form.takePhoto')} disabled={full || picking || pickDisabled} onchange={(e) => pick(e, 'add')} />
+          </label>
+          <label class="button tonal">
+            <Icon name="image" size={20} />{t('photos.add')}
+            <input type="file" accept="image/*" aria-label={t('form.addPhoto')} disabled={full || picking || pickDisabled} onchange={(e) => pick(e, 'add')} />
+          </label>
+        {/if}
+        {#if oncrop}
+          <button type="button" class="tonal" disabled={!photo || picking} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
+        {/if}
+        {#if onreplace}
+          <label class="button tonal">
+            <Icon name="move" size={20} />{t('photos.replace')}
+            <input type="file" accept="image/*" disabled={picking || pickDisabled} onchange={(e) => pick(e, 'replace')} />
+          </label>
+        {/if}
+        {#if onremove}
+          <button type="button" class="icon" aria-label={t('photos.remove')} disabled={picking} onclick={remove}><Icon name="trash" /></button>
+        {/if}
+      </div>
       {#if ids.length > 1}
-        <button type="button" class="icon" aria-label={t('photos.next')} disabled={index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
+        <button type="button" class="icon" aria-label={t('photos.next')} disabled={picking || index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
       {/if}
     </div>
+    {#if picking}<p class="note" role="status">{t('form.preparingPhoto')}</p>{/if}
+    {#if pickFailed}<p class="note failed" role="alert">{t(pickFailed === 'add' ? 'photos.addFailed' : 'photos.replaceFailed')}</p>{/if}
+    {#if onadd && full}<p class="note">{t('photos.full', { n: MAX_PHOTOS })}</p>{/if}
     {#if ontext && photo}
       <details class="text" bind:open={textOpen}>
         <summary>{t('photos.text')}</summary>
@@ -353,6 +407,7 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
           bind:value={text}
           aria-label={t('photos.text')}
           rows="5"
+          readonly={picking}
           placeholder={photo.text === undefined ? t('photos.textUnread') : t('photos.textNone')}
           onchange={saveText}
         ></textarea>
@@ -415,12 +470,20 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
 
   .actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
     gap: 0.25rem;
     padding: 0.5rem 0.25rem;
     container-type: inline-size;
+  }
+
+  /* Wraps between Previous and Next, which stay at the sides. */
+  .tools {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.25rem;
   }
 
   .actions .tonal {
@@ -428,18 +491,25 @@ between photos, and, when the caller allows them, make cover, crop, remove and e
     white-space: nowrap;
   }
 
-  /* On a phone the labels go under their icons, so "Mettre en couverture" leaves room for Next. */
+  /* On a phone the labels go under their icons, so more actions fit on a row. */
   @container (max-width: 30rem) {
     .actions .tonal {
       flex-direction: column;
       gap: 0.1rem;
-      width: 4.5rem;
+      min-width: 3.5rem;
       padding: 0.25rem;
       font-size: 0.7rem;
       line-height: 1.1;
       white-space: normal;
       text-align: center;
     }
+  }
+
+  .note,
+  .note.failed {
+    margin: 0 1rem 0.5rem;
+    text-align: center;
+    opacity: 0.85;
   }
 
   .text {
