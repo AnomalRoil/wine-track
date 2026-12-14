@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { Result } from './ai'
 import { check, initCheck, pauseCheck, resumeCheck, wineReviews } from './check.svelte'
 import { checkWine, type CheckAnswer } from './checkAi'
-import { newCheck, startRun, wineHash, type CheckState } from './checkRun'
+import { newCheck, startRun, textsHash, wineHash, type CheckState } from './checkRun'
 import * as db from './db'
 import { savePhotoTexts, store } from './store.svelte'
 import { makeWine } from './testing'
@@ -197,8 +197,25 @@ describe('the window running the check', () => {
     expect(check.elsewhere).toBe(false)
     answered({ ok: true, data: answer })
     await vi.waitFor(() => expect(lock.held).toBe(false))
-    expect(check.elsewhere).toBe(true)
+    expect(check.elsewhere).toBe(false)
     expect(db.putCheck).toHaveBeenLastCalledWith(expect.objectContaining({ run: expect.objectContaining({ queue: [], done: ['a', 'b'] }) }))
+  })
+
+  it('makes an answer stale once back in view when a photo text changed while no window held the check', async () => {
+    const done = running(wines())
+    const read = { ...done, checked: { a: { ...done.checked.a, texts: textsHash(['old']) } }, run: { ...done.run!, status: 'done' as const, queue: [], done: ['a', 'b'] } }
+    vi.mocked(db.getCheck).mockResolvedValue(read)
+    vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', text: 'old' } as Awaited<ReturnType<typeof db.getPhoto>>)
+    loads(wines())
+    expect(await savePhotoTexts({ p1: 'new' })).toBe(true)
+    vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', text: 'new' } as Awaited<ReturnType<typeof db.getPhoto>>)
+    setVisibility('visible')
+    expect(check.elsewhere).toBe(false)
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(''))
+    expect(check.elsewhere).toBe(false)
+    expect(lock.held).toBe(true)
+    setVisibility('hidden')
+    await vi.waitFor(() => expect(lock.held).toBe(false))
   })
 
   it('shows the check read-only while another window in view runs it, and takes it back once that one hides', async () => {

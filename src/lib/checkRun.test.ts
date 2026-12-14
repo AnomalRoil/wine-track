@@ -26,6 +26,7 @@ const fail = (kind: FailureKind, detail?: string): Result<CheckAnswer> => ({ ok:
 interface Harness {
   saved: CheckState
   hashes: Map<string, string>
+  texts: Map<string, string>
   asked: string[]
   sleeps: number[]
   active: boolean
@@ -41,6 +42,7 @@ function harness(ids: string[], answers: Record<string, Result<CheckAnswer>[]> =
   const h: Harness = {
     saved: startRun(newCheck(0), ids, 'all', 'claude-sonnet-5-5', 1),
     hashes: new Map(ids.map((id) => [id, `h-${id}`])),
+    texts: new Map(),
     asked: [],
     sleeps: [],
     active: true,
@@ -58,6 +60,7 @@ function harness(ids: string[], answers: Record<string, Result<CheckAnswer>[]> =
         return answers[id]?.shift() ?? ok
       },
       hash: (id) => h.hashes.get(id) ?? null,
+      texts: async (id) => h.texts.get(id) ?? '',
       active: () => h.active,
       hides: () => h.hides,
       sleep: async (ms) => {
@@ -84,6 +87,17 @@ describe('drive', () => {
     expect(commits).toEqual([['a'], ['a', 'b']])
     expect(h.saved.run).toMatchObject({ status: 'done', queue: [], done: ['a', 'b'] })
     expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', answer })
+  })
+
+  it('asks again for a wine whose photo text changed during its call, recording the text it read', async () => {
+    const h = harness(['a'])
+    h.texts.set('a', 'old')
+    h.onCheck = () => {
+      if (h.asked.length === 1) h.texts.set('a', 'new')
+    }
+    await drive(h.driver)
+    expect(h.asked).toEqual(['a', 'a'])
+    expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', texts: 'new' })
   })
 
   it('stops after the current wine when paused, and resumes where it left off after a reload', async () => {

@@ -1,5 +1,6 @@
 import type { FailureKind, Result } from './ai'
 import type { CheckAnswer } from './checkAi'
+import type { PhotoTexts } from './photoText'
 import type { Model } from './settings.svelte'
 import type { Wine } from './types'
 
@@ -10,6 +11,8 @@ export type Scope = (typeof SCOPES)[number]
 /** Claude's answer for a wine, and the state of the wine it answered for. */
 export interface WineCheck {
   hash: string
+  /** The textsHash of the photo texts Claude read; absent from checks saved before it was recorded. */
+  texts?: string
   checkedAt: number
   answer: CheckAnswer
 }
@@ -98,10 +101,10 @@ function settle(run: Run, wineId: string): Pick<Run, 'queue' | 'status'> {
   return { queue, status: queue.length === 0 && run.status === 'running' ? 'done' : run.status }
 }
 
-export function recordAnswer(state: CheckState, wineId: string, hash: string, answer: CheckAnswer, now: number): CheckState {
+export function recordAnswer(state: CheckState, wineId: string, hash: string, texts: string, answer: CheckAnswer, now: number): CheckState {
   if (!state.run) return state
   const next = withRun(state, { ...settle(state.run, wineId), done: [...state.run.done.filter((id) => id !== wineId), wineId] }, now)
-  return { ...next, checked: { ...state.checked, [wineId]: { hash, checkedAt: now, answer } } }
+  return { ...next, checked: { ...state.checked, [wineId]: { hash, texts, checkedAt: now, answer } } }
 }
 
 export function recordFailure(state: CheckState, wineId: string, reason: FailureKind, now: number): CheckState {
@@ -164,10 +167,18 @@ export function progress(run: Run): { done: number; total: number } {
 
 /** FNV-1a of what a check reads of a wine, so an edit to any of it makes its answer stale. */
 export function wineHash(w: Wine): string {
-  const read = [
+  return fnv([
     w.name, w.producer, w.vintage, w.grapes, Object.entries(w.grapeShares).sort(), w.region, w.appellation, w.site,
     w.designation, w.country, w.color, w.sizeCl, w.lwin, w.drinkFrom, w.peakFrom, w.peakUntil, w.drinkUntil, w.photoIds,
-  ]
+  ])
+}
+
+/** FNV-1a of the text read on a wine's photos, which wineHash leaves out as it lives with the photos. */
+export function textsHash(texts: PhotoTexts): string {
+  return fnv(texts)
+}
+
+function fnv(read: unknown): string {
   let h = 0x811c9dc5
   for (const c of JSON.stringify(read)) {
     h ^= c.codePointAt(0)!
@@ -200,6 +211,8 @@ export interface Driver {
   check: (wineId: string) => Promise<Result<CheckAnswer>>
   /** The wine's current hash, or null when it is gone. */
   hash: (wineId: string) => string | null
+  /** The textsHash of the wine's photos as stored now. */
+  texts: (wineId: string) => Promise<string>
   /** False while the app is hidden: the run waits without pausing. */
   active: () => boolean
   /** How many times the app was hidden so far, to tell a call the background cut off. */
@@ -212,7 +225,7 @@ export interface Driver {
  * Checks the queued wines one at a time, committing after each, until the queue is empty or the run
  * stops, pauses, is cancelled, or the app hides. An answer that arrives after a cancel or a new check is
  * dropped; one that arrives after a pause is kept. A wine whose call failed while the app was hidden, or
- * that was edited during its call, stays first in the queue. Retries rate limits with a growing pause.
+ * that was edited or had a photo text changed during its call, stays first in the queue. Retries rate limits with a growing pause.
  * Rejects when a commit fails, so no call is made whose result cannot be saved.
  */
 export async function drive(d: Driver): Promise<void> {
@@ -230,15 +243,17 @@ export async function drive(d: Driver): Promise<void> {
     }
     if (retry.wineId !== wineId || retry.startedAt !== run.startedAt) retry = { wineId, startedAt: run.startedAt, attempt: 0 }
     const hides = d.hides()
+    const texts = await d.texts(wineId)
     const result = await d.check(wineId)
+    const textsAfter = await d.texts(wineId)
     const now = d.state()
     if (!now?.run || now.run.startedAt !== run.startedAt || now.run.status === 'cancelled') return
-    if (d.hash(wineId) !== hash || (!result.ok && d.hides() !== hides)) continue
+    if (d.hash(wineId) !== hash || textsAfter !== texts || (!result.ok && d.hides() !== hides)) continue
     if (retryable(result) && retry.attempt < MAX_RETRIES) {
       await d.sleep(backoffMs(retry.attempt++))
       continue
     }
-    if (result.ok) await d.commit(recordAnswer(now, wineId, hash, result.data, d.now()))
+    if (result.ok) await d.commit(recordAnswer(now, wineId, hash, texts, result.data, d.now()))
     else if (fatal(result.kind)) return d.commit(stopRun(now, result.kind, d.now()))
     else await d.commit(recordFailure(now, wineId, result.kind, d.now()))
   }
