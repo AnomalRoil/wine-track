@@ -140,6 +140,20 @@ describe('FilterBar', () => {
     expect(screen.getAllByRole('group')[0].querySelectorAll('.chip').length).toBe(1)
   })
 
+  it('keeps selected panel options that match nothing and are no longer listed', async () => {
+    const none: FilterOptions = { ...everyOption(), owned: false, tasted: false, wished: false, colors: new Set(), phases: new Set(), vintage: false, maxRating: 0 }
+    const filter = $state({ ...emptyFilter(), tag: 'Gift', grape: 'Gamay', region: 'Jura', cellarId: 'gone' })
+    const { container } = render(FilterBar, { filter, grapes: [], regions: [], tags: [], options: none })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+    const texts = (id: string) => [...container.querySelectorAll(`#${id} option`)].map((o) => o.textContent?.trim())
+    expect(texts('tag')).toEqual(['Any tag', 'Gift'])
+    expect(texts('grape')).toEqual(['Any grape', 'Gamay'])
+    expect(texts('region')).toEqual(['Any region', 'Jura'])
+    expect(texts('cellar')).toEqual(['Any cellar', 'Deleted cellar'])
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy()
+  })
+
   it('hides the filter toggle and chips when no option is left', () => {
     const none: FilterOptions = { ...everyOption(), owned: false, tasted: false, wished: false, colors: new Set(), phases: new Set(), vintage: false, maxRating: 0 }
     const { container } = render(FilterBar, { filter: emptyFilter(), grapes: [], regions: [], tags: [], options: none })

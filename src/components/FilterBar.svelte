@@ -4,6 +4,8 @@
     DRINK_NOW,
     emptyFilter,
     isFilterActive,
+    shownNames,
+    shownRegions,
     SORT_KEYS,
     type FilterOptions,
     type RegionEntry,
@@ -12,7 +14,6 @@
   } from '../lib/filters'
   import { t } from '../lib/i18n.svelte'
   import { cellarName } from '../lib/labels'
-  import { identity } from '../lib/text'
   import { sortedCellars } from '../lib/store.svelte'
   import { WINE_COLORS, type WineColor } from '../lib/types'
   import Icon from './Icon.svelte'
@@ -40,27 +41,17 @@
   const colors = $derived(WINE_COLORS.filter((c) => options.colors.has(c)))
   const phases = $derived(PHASES.filter((p) => options.phases.has(p)))
   const canDrinkNow = $derived(DRINK_NOW.some((p) => options.phases.has(p)))
-  const shownGrapes = $derived(grapes.filter((g) => options.grapes.has(identity(g))))
-  const shownRegions = $derived(
-    regions.flatMap((r) => {
-      const appellations = r.appellations.filter((a) => options.regions.has(identity(a)))
-      return options.regions.has(identity(r.name)) || appellations.length > 0 ? [{ name: r.name, appellations }] : []
-    }),
-  )
-  const shownTags = $derived(tags.filter((tag) => options.tags.has(identity(tag))))
+  const shownGrapes = $derived(shownNames(grapes, options.grapes, filter.grape))
+  const regionEntries = $derived(shownRegions(regions, options.regions, filter.region))
+  const shownTags = $derived(shownNames(tags, options.tags, filter.tag))
   const allCellars = $derived(sortedCellars())
-  const cellars = $derived(allCellars.filter((c) => options.cellars.has(c.id)))
+  const cellarIds = $derived.by(() => {
+    const ids = allCellars.map((c) => c.id).filter((id) => options.cellars.has(id))
+    // A selected cellar that was deleted still needs an entry to be turned off.
+    return filter.cellarId !== null && !ids.includes(filter.cellarId) ? [...ids, filter.cellarId] : ids
+  })
+  const showCellars = $derived((allCellars.length > 1 && cellarIds.length > 0) || filter.cellarId !== null)
   const anyChip = $derived(options.owned || options.tasted || canDrinkNow || options.wished || colors.length > 0)
-  const anyPanelOption = $derived(
-    sort !== undefined ||
-      options.vintage ||
-      phases.length > 0 ||
-      shownGrapes.length > 0 ||
-      shownRegions.length > 0 ||
-      (allCellars.length > 1 && cellars.length > 0) ||
-      shownTags.length > 0 ||
-      options.maxRating > 0,
-  )
   const panelActive = $derived(
     filter.vintageMin !== null ||
       filter.vintageMax !== null ||
@@ -70,6 +61,17 @@
       filter.tag !== null ||
       filter.minRating !== null ||
       (filter.phases.length > 0 && !drinkNow),
+  )
+  const anyPanelOption = $derived(
+    panelActive ||
+      sort !== undefined ||
+      options.vintage ||
+      phases.length > 0 ||
+      shownGrapes.length > 0 ||
+      regionEntries.length > 0 ||
+      showCellars ||
+      shownTags.length > 0 ||
+      options.maxRating > 0,
   )
 
   function toggleColor(color: WineColor) {
@@ -190,11 +192,11 @@
         {/each}
       </select>
     {/if}
-    {#if shownRegions.length > 0}
+    {#if regionEntries.length > 0}
       <label for="region">{t('list.region')}</label>
       <select id="region" bind:value={filter.region}>
         <option value={null}>{t('list.anyRegion')}</option>
-        {#each shownRegions as region (region.name)}
+        {#each regionEntries as region (region.name)}
           <option value={region.name}>{region.name}</option>
           {#each region.appellations as appellation (appellation)}
             <option value={appellation}>{'\u2003' + appellation}</option>
@@ -202,12 +204,12 @@
         {/each}
       </select>
     {/if}
-    {#if allCellars.length > 1 && cellars.length > 0}
+    {#if showCellars}
       <label for="cellar">{t('list.cellar')}</label>
       <select id="cellar" bind:value={filter.cellarId}>
         <option value={null}>{t('list.anyCellar')}</option>
-        {#each cellars as c (c.id)}
-          <option value={c.id}>{cellarName(c.id)}</option>
+        {#each cellarIds as id (id)}
+          <option value={id}>{cellarName(id)}</option>
         {/each}
       </select>
     {/if}
