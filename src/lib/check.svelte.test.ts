@@ -126,6 +126,24 @@ describe('the Claude pass', () => {
     expect(db.putCheck).not.toHaveBeenCalled()
   })
 
+  it('mirrors a correction another window applied without requeueing the wine or saving', async () => {
+    const corrected = makeWine({ id: 'a', name: 'A', vintage: 2018, photoIds: ['p1'] })
+    const before = wineHash(store.wines[0])
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: before, checkedAt: 1, answer: answer() } })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    vi.mocked(db.putCheck).mockClear()
+    vi.mocked(db.loadAll).mockResolvedValue({ wines: [corrected, $state.snapshot(store.wines[1])], tastings: [], cellars: [], movements: [], racks: [], placements: [] })
+    vi.mocked(db.putCellars).mockResolvedValue()
+    vi.mocked(db.getCheck).mockResolvedValue(withRun('paused', ['b'], ['a'], { a: { hash: wineHash(corrected), checkedAt: 3, answer: answer() } }))
+    const other = new BroadcastChannel('wine-track-check')
+    other.postMessage('saved')
+    other.close()
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(wineHash(corrected)))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(check.state!.run).toMatchObject({ queue: ['b'], done: ['a'] })
+    expect(db.putCheck).not.toHaveBeenCalled()
+  })
+
   it('makes no call while another window runs the check', async () => {
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))

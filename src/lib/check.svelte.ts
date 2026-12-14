@@ -203,6 +203,9 @@ function onVisibility() {
 /** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
 const applying = new Set<string>()
 
+/** Mirroring another window's save, whose wines and check only match once both are read. */
+let syncing = $state(false)
+
 /** Reads the saved check and goes on with its Claude pass whenever the app is in view. */
 export async function initCheck(): Promise<void> {
   check.state = (await db.getCheck()) ?? null
@@ -213,15 +216,18 @@ export async function initCheck(): Promise<void> {
     channel = new BroadcastChannel('wine-track-check')
     // The wines too, which the check queue refers to: wines this window does not know would leave it.
     channel.onmessage = () => {
+      syncing = true
       reloadStore()
         .then(() => db.getCheck())
         .then((saved) => (check.state = saved ?? null))
         .catch((e) => console.error('Reading the check failed', e))
+        .finally(() => (syncing = false))
     }
   }
   $effect.root(() => {
     // A wine this run checked goes back in the queue when edited while the pass is ongoing.
     $effect(() => {
+      if (syncing) return
       const state = check.state
       if (!ongoing(state?.run ?? null)) return
       const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : wineHash(w)]))
