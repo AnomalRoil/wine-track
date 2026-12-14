@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avgRating, designationSuggestions, distinctGrapes, distinctTags, emptyFilter, filterOptions, filterWines, isFilterActive, regionTree, sortWines, type FilterContext, type FilterOptions, type WineFilter } from './filters'
+import { avgRating, designationSuggestions, distinctGrapes, distinctTags, emptyFilter, filterOptions, filterWines, isFilterActive, regionTree, shownNames, shownRegions, sortWines, type FilterContext, type FilterOptions, type WineFilter } from './filters'
 import { computeStock } from './stock'
 import { makeMovement, makeWine as wine } from './testing'
 import type { Tasting } from './types'
@@ -258,7 +258,7 @@ describe('filterOptions', () => {
       want: {
         owned: true,
         tasted: false,
-        colors: new Set(['rose', 'white']),
+        colors: new Set(['rose']),
         phases: new Set(['peak']),
         grapes: new Set(['gamay']),
         regions: new Set(['jura']),
@@ -274,6 +274,28 @@ describe('filterOptions', () => {
       ctx: base,
       want: { tasted: false, wished: false, colors: new Set(['red']), grapes: new Set(['syrah']), maxRating: 0 },
     },
+    {
+      name: 'a color keeps the other colors and narrows the rest',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { colors: ['red'] },
+      want: { owned: true, tasted: false, wished: false, colors: new Set(['red', 'white']), maxRating: 0 },
+    },
+    {
+      name: 'Owned only keeps Tasted only and narrows the rest',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { ownedOnly: true },
+      want: { owned: true, tasted: true, wished: false, colors: new Set(['red']), maxRating: 0 },
+    },
+    {
+      name: 'a wine failing two filters offers nothing',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { colors: ['rose'], ownedOnly: true },
+      want: { tasted: false, wished: false, colors: new Set(['rose', 'red']), grapes: new Set(), tags: new Set() },
+    },
+    { name: 'search narrows every option', wines: [stocked, tasted], ctx: base, patch: { search: 'zzz' }, want: { owned: false, tasted: false, colors: new Set(), maxRating: 0 } },
     { name: 'no wines', wines: [], ctx: base, want: { owned: false, tasted: false, wished: false, colors: new Set(), vintage: false, maxRating: 0 } },
   ]
   for (const c of cases) {
@@ -291,4 +313,34 @@ describe('filterOptions', () => {
     const got = filterOptions([stocked], { ...base, stock: emptied }, emptyFilter())
     expect([got.owned, got.cellars.size]).toEqual([false, 0])
   })
+})
+
+describe('shownNames', () => {
+  const cases: { name: string; selected: string | null; want: string[] }[] = [
+    { name: 'available names only', selected: null, want: ['Syrah'] },
+    { name: 'selected listed name keeps its spelling', selected: 'syrah', want: ['Syrah'] },
+    { name: 'selected unlisted name is appended', selected: 'Gamay', want: ['Syrah', 'Gamay'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(shownNames(['Merlot', 'Syrah'], new Set(['syrah']), c.selected)).toEqual(c.want)
+    })
+  }
+})
+
+describe('shownRegions', () => {
+  const tree = [
+    { name: 'Loire', appellations: [] },
+    { name: 'Rhône', appellations: ['Cornas', 'Hermitage'] },
+  ]
+  const cases: { name: string; available: string[]; selected: string | null; want: { name: string; appellations: string[] }[] }[] = [
+    { name: 'available appellation keeps its region', available: ['cornas'], selected: null, want: [{ name: 'Rhône', appellations: ['Cornas'] }] },
+    { name: 'selected appellation is not duplicated', available: ['hermitage'], selected: 'Hermitage', want: [{ name: 'Rhône', appellations: ['Hermitage'] }] },
+    { name: 'selected unlisted region is appended', available: ['loire'], selected: 'Jura', want: [{ name: 'Loire', appellations: [] }, { name: 'Jura', appellations: [] }] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(shownRegions(tree, new Set(c.available), c.selected)).toEqual(c.want)
+    })
+  }
 })
