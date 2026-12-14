@@ -286,9 +286,9 @@ it('A photo that cannot be read before extraction opens the form with an error',
   expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false)
 })
 
-/** Types a wine the collection has, with one bottle, and saves to get the duplicate offered. */
-async function offerDuplicate() {
-  store.wines = [makeWine({ name: 'Les Clos', producer: 'Dauvissat', vintage: null })]
+/** Types a wine the collection has, with `photoIds`, and one bottle, and saves to get the duplicate offered. */
+async function offerDuplicate(photoIds: string[] = []) {
+  store.wines = [makeWine({ name: 'Les Clos', producer: 'Dauvissat', vintage: null, photoIds })]
   await fireEvent.input(name(), { target: { value: 'Les Clos' } })
   await fireEvent.input(document.querySelector('#producer')!, { target: { value: 'Dauvissat' } })
   await fireEvent.input(document.querySelector('#qty')!, { target: { value: '1' } })
@@ -566,4 +566,65 @@ it('Turns off the back label at the limit while reading, stating the limit witho
   expect(backLabelInput().disabled).toBe(true)
   expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
   expect(screen.queryByText(/Remove one/)).toBeNull()
+})
+
+const addPicture = () => screen.getByText('Add picture').querySelector<HTMLInputElement>('input[type=file]')!
+const preparing = () => screen.queryAllByRole('img', { name: 'Preparing picture…' })
+
+/** Picks one more photo in the form, its resize held until the test calls the returned function. */
+async function slowPhoto(): Promise<() => void> {
+  let resize: (blob: Blob) => void = () => {}
+  vi.mocked(processPhoto).mockReturnValueOnce(new Promise((resolve) => (resize = resolve)))
+  await fireEvent.change(addPicture(), { target: { files: [new File(['back'], 'back.jpg')] } })
+  return () => resize(new Blob(['back'], { type: 'image/jpeg' }))
+}
+
+it('Turns Save into a spinner while a photo is resized', async () => {
+  const onsaved = vi.fn()
+  await formWithPhoto(onsaved)
+  const resize = await slowPhoto()
+  const save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
+
+  expect(save.disabled).toBe(true)
+  expect(preparing()).toHaveLength(1)
+  expect(save.contains(preparing()[0])).toBe(true)
+
+  resize()
+  await waitFor(() => expect(save.disabled).toBe(false))
+  expect(preparing()).toEqual([])
+  await fireEvent.input(name(), { target: { value: 'Other' } })
+  await fireEvent.click(save)
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(onsaved.mock.calls[0][0].photoIds).toHaveLength(2)
+})
+
+it('Holds the duplicate buttons while a photo is resized, counting it among those that will not fit', async () => {
+  const onsaved = vi.fn()
+  await formWithPhoto(onsaved)
+  const addTo = await offerDuplicate(['1', '2', '3', '4', '5'])
+  expect(screen.queryByText(/does not fit/)).toBeNull()
+  const resize = await slowPhoto()
+
+  expect(addTo.isConnected).toBe(true)
+  expect(addTo.disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: /Save as a new wine/ }).disabled).toBe(true)
+  expect(preparing().length).toBeGreaterThanOrEqual(2)
+  expect(screen.getByText('1 of your photos does not fit and will not be added: a wine keeps at most 6 photos.')).toBeTruthy()
+
+  resize()
+  await waitFor(() => expect(addTo.disabled).toBe(false))
+  expect(screen.getByText('1 of your photos does not fit and will not be added: a wine keeps at most 6 photos.')).toBeTruthy()
+})
+
+it('Says how many photos were not added when the duplicate filled up after the warning', async () => {
+  const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+  const onsaved = vi.fn()
+  await formWithPhoto(onsaved)
+  const addTo = await offerDuplicate()
+  store.wines[0] = { ...store.wines[0], photoIds: ['1', '2', '3', '4', '5', '6'] }
+
+  await fireEvent.click(addTo)
+  await waitFor(() => expect(onsaved).toHaveBeenCalled())
+  expect(alert).toHaveBeenCalledExactlyOnceWith('1 photo was not added: a wine keeps at most 6 photos.')
+  alert.mockRestore()
 })

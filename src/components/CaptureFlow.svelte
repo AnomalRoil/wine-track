@@ -30,6 +30,7 @@
   import Icon from './Icon.svelte'
   import NeedsKey from './NeedsKey.svelte'
   import PhotoEdit from './PhotoEdit.svelte'
+  import Spinner from './Spinner.svelte'
   import StockFields from './StockFields.svelte'
   import TastingFields from './TastingFields.svelte'
 
@@ -96,12 +97,18 @@
   let saving = $state(false)
   /** A save, restore, or label read is in flight; each waits for the other. */
   const pending = $derived(saving || reading || store.restoring || processing > 0)
+  /** Photos taken here are still being resized: saving waits until they are in place. */
+  const preparing = $derived(photos.processing > 0)
   /** A database wine the label looks like, offered until applied or ignored. */
   let lwinMatch = $state.raw<LwinWine | null>(null)
   /** A wine of the collection the draft repeats, shown instead of saving. */
   let duplicate = $state.raw<Wine | null>(null)
-  /** Photos taken here that adding to the duplicate would leave out. */
-  const unfit = $derived(duplicate ? appendPhotos(duplicate.photoIds, photos.ids).dropped.length : 0)
+  /** Photos taken here that adding to the duplicate would leave out, counting those being resized. */
+  const unfit = $derived.by(() => {
+    if (!duplicate) return 0
+    const resizing = Array.from({ length: photos.processing }, (_, i) => `resizing:${i}`)
+    return appendPhotos(duplicate.photoIds, [...photos.ids, ...resizing]).dropped.length
+  })
   /** The duplicate the user chose to save past. */
   let allowedDuplicateId: string | null = null
   let form = $state<WineForm>()
@@ -284,7 +291,7 @@
   }
 
   function saveAsNew() {
-    if (pending || !form!.validate()) return
+    if (pending || preparing || !form!.validate()) return
     allowedDuplicateId = duplicate!.id
     save()
   }
@@ -298,8 +305,9 @@
   // Sends only the duplicate's id: the store appends the photos and adds the bottles to the
   // wine as it is when the write runs, so edits or a deletion made meanwhile are kept.
   async function addToDuplicate() {
-    if (pending || !form!.validate()) return
+    if (pending || preparing || !form!.validate()) return
     const { id } = duplicate!
+    const warned = unfit
     const since = storeGeneration()
     const tasted = mode === 'tasted' ? tasting(id) : null
     const stock = { quantity, cellarId, unitPrice: unitPrice ?? null, place: place.trim() }
@@ -310,8 +318,11 @@
     saving = true
     const current = session
     let wine: Wine | null
+    let dropped = 0
     try {
-      wine = (await addToWine(id, await takenPhotos(), $state.snapshot(draft), additions, since))?.wine ?? null
+      const added = await addToWine(id, await takenPhotos(), $state.snapshot(draft), additions, since)
+      wine = added?.wine ?? null
+      dropped = added?.dropped ?? 0
       // A retry after a failed tasting finds the photos, code and site already written, so addToWine writes nothing again.
       if (wine && tasted && !(await saveTasting(tasted.tasting, { since, added: tasted.added }).catch(() => false))) wine = null
     } finally {
@@ -325,6 +336,8 @@
       duplicate = duplicateOf($state.snapshot(draft), store.wines) ?? null
       return
     }
+    // The wine filled up after the warning, e.g. from another window.
+    if (dropped > warned) alert(t('photos.notAdded', { n: dropped, max: MAX_PHOTOS }))
     reset()
     onsaved(wine)
   }
@@ -336,7 +349,7 @@
   }
 
   async function save() {
-    if (pending) return
+    if (pending || preparing) return
     const existing = duplicateOf($state.snapshot(draft), store.wines)
     if (existing && existing.id !== allowedDuplicateId) {
       duplicate = existing
@@ -440,7 +453,7 @@
       </div>
     </div>
   {/if}
-  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} saveBlocked={processing > 0} photoTexts={() => photos.texts()} onsave={save} oncancel={oncancel ?? reset}>
+  <WineForm bind:this={form} bind:draft {touched} title={t('form.newWine')} photoUrl={coverUrl} saving={saving || store.restoring} busy={reading} saveBlocked={processing > 0} {preparing} photoTexts={() => photos.texts()} onsave={save} oncancel={oncancel ?? reset}>
     {#snippet photoNote()}
       <PhotoEdit {photos} />
       {@const readable = photos.ids.length > 0 && !labelRead && !extractError}
@@ -505,10 +518,12 @@
           <p>{t('dup.found', { name: wineLabel(duplicate) })}</p>
           {#if unfit > 0}<p>{t('photos.wontFit', { n: unfit, max: MAX_PHOTOS })}</p>{/if}
           <div class="row wrap">
-            <button type="button" class="primary" disabled={pending} onclick={addToDuplicate}>
-              {mode === 'tasted' ? t('dup.addTasting') : intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
+            <button type="button" class="primary" disabled={pending || preparing} onclick={addToDuplicate}>
+              {#if preparing}<Spinner label={t('form.preparingPhoto')} />{/if}{mode === 'tasted' ? t('dup.addTasting') : intoCellar || quantity > 0 ? t('dup.addTo') : t('dup.open')}
             </button>
-            <button type="button" disabled={pending} onclick={saveAsNew}>{t('dup.saveNew')}</button>
+            <button type="button" disabled={pending || preparing} onclick={saveAsNew}>
+              {#if preparing}<Spinner label={t('form.preparingPhoto')} />{/if}{t('dup.saveNew')}
+            </button>
           </div>
         </div>
       {/if}
