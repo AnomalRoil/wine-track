@@ -1,15 +1,6 @@
 <!-- @component Take a photo with the camera or pick one from the device. -->
-<script module lang="ts">
-  /** The file chosen in a file input, which is cleared so that choosing the same file again still fires. */
-  export function pickedFile(e: Event): File | undefined {
-    const input = e.currentTarget as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
-    return file
-  }
-</script>
-
 <script lang="ts">
+  import { pickedFile } from '../lib/fileInput'
   import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
 
