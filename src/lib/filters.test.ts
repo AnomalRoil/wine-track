@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { avgRating, designationSuggestions, distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree, sortWines, type FilterContext } from './filters'
+import { avgRating, designationSuggestions, distinctGrapes, distinctTags, emptyFilter, filterOptions, filterWines, isFilterActive, regionTree, shownNames, shownRegions, sortWines, type FilterContext, type FilterOptions, type WineFilter } from './filters'
 import { computeStock } from './stock'
 import { makeMovement, makeWine as wine } from './testing'
 import type { Tasting } from './types'
@@ -220,4 +220,127 @@ describe('designationSuggestions', () => {
   it('adds the designations LWIN knows', () => {
     expect(designationSuggestions([], ['Vino de Pago', 'DOCG'])).toEqual(expect.arrayContaining(['Vino de Pago', 'DOCG']))
   })
+})
+
+describe('filterOptions', () => {
+  const stocked = wine({ id: 'stocked', color: 'red', grapes: ['Syrah'], region: 'Rhône', appellation: 'Cornas', tags: ['Gift'], vintage: 2018, drinkFrom: 2020, drinkUntil: 2030 })
+  const tasted = wine({ id: 'tasted', color: 'white', vintage: null, wished: true })
+  const stock = computeStock([makeMovement({ id: 'm1', wineId: 'stocked', cellarId: 'main' })])
+  const base: FilterContext = { tastings: [tasting({ wineId: 'tasted', rating: 3.7 })], stock, buyPrices: new Map(), year: 2026 }
+  const none: FilterContext = { ...base, tastings: [], stock: computeStock([]) }
+
+  const cases: { name: string; wines: typeof wines; ctx: FilterContext; patch?: Partial<WineFilter>; want: Partial<FilterOptions> }[] = [
+    {
+      name: 'every option of the wines',
+      wines: [stocked, tasted],
+      ctx: base,
+      want: {
+        owned: true,
+        tasted: true,
+        wished: true,
+        colors: new Set(['red', 'white']),
+        phases: new Set(['maturity']),
+        grapes: new Set(['syrah']),
+        regions: new Set(['rhone', 'cornas']),
+        tags: new Set(['gift']),
+        cellars: new Set(['main']),
+        vintage: true,
+        maxRating: 3.5,
+      },
+    },
+    { name: 'no tasted-only wine hides Tasted only', wines: [stocked], ctx: base, want: { tasted: false, owned: true, maxRating: 0 } },
+    { name: 'no owned wine hides Owned only and cellars', wines: [tasted], ctx: base, want: { owned: false, cellars: new Set(), vintage: false, phases: new Set() } },
+    {
+      name: 'selected options with no match stay',
+      wines: [tasted],
+      ctx: none,
+      patch: { ownedOnly: true, colors: ['rose'], phases: ['peak'], grape: 'Gamay', region: 'Jura', tag: 'Old', cellarId: 'gone', vintageMin: 2000, minRating: 4 },
+      want: {
+        owned: true,
+        tasted: false,
+        colors: new Set(['rose']),
+        phases: new Set(['peak']),
+        grapes: new Set(['gamay']),
+        regions: new Set(['jura']),
+        tags: new Set(['old']),
+        cellars: new Set(['gone']),
+        vintage: true,
+        maxRating: 4,
+      },
+    },
+    {
+      name: 'cellar view: only the placed wines count',
+      wines: [stocked],
+      ctx: base,
+      want: { tasted: false, wished: false, colors: new Set(['red']), grapes: new Set(['syrah']), maxRating: 0 },
+    },
+    {
+      name: 'a color keeps the other colors and narrows the rest',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { colors: ['red'] },
+      want: { owned: true, tasted: false, wished: false, colors: new Set(['red', 'white']), maxRating: 0 },
+    },
+    {
+      name: 'Owned only keeps Tasted only and narrows the rest',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { ownedOnly: true },
+      want: { owned: true, tasted: true, wished: false, colors: new Set(['red']), maxRating: 0 },
+    },
+    {
+      name: 'a wine failing two filters offers nothing',
+      wines: [stocked, tasted],
+      ctx: base,
+      patch: { colors: ['rose'], ownedOnly: true },
+      want: { tasted: false, wished: false, colors: new Set(['rose', 'red']), grapes: new Set(), tags: new Set() },
+    },
+    { name: 'search narrows every option', wines: [stocked, tasted], ctx: base, patch: { search: 'zzz' }, want: { owned: false, tasted: false, colors: new Set(), maxRating: 0 } },
+    { name: 'no wines', wines: [], ctx: base, want: { owned: false, tasted: false, wished: false, colors: new Set(), vintage: false, maxRating: 0 } },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      const got = filterOptions(c.wines, c.ctx, { ...emptyFilter(), ...c.patch })
+      expect(got).toMatchObject(c.want)
+    })
+  }
+
+  it('ignores emptied stock', () => {
+    const emptied = computeStock([
+      makeMovement({ id: 'm1', wineId: 'stocked', cellarId: 'main' }),
+      makeMovement({ id: 'm2', wineId: 'stocked', kind: 'consume', cellarId: 'main' }),
+    ])
+    const got = filterOptions([stocked], { ...base, stock: emptied }, emptyFilter())
+    expect([got.owned, got.cellars.size]).toEqual([false, 0])
+  })
+})
+
+describe('shownNames', () => {
+  const cases: { name: string; selected: string | null; want: string[] }[] = [
+    { name: 'available names only', selected: null, want: ['Syrah'] },
+    { name: 'selected listed name keeps its spelling', selected: 'syrah', want: ['Syrah'] },
+    { name: 'selected unlisted name is appended', selected: 'Gamay', want: ['Syrah', 'Gamay'] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(shownNames(['Merlot', 'Syrah'], new Set(['syrah']), c.selected)).toEqual(c.want)
+    })
+  }
+})
+
+describe('shownRegions', () => {
+  const tree = [
+    { name: 'Loire', appellations: [] },
+    { name: 'Rhône', appellations: ['Cornas', 'Hermitage'] },
+  ]
+  const cases: { name: string; available: string[]; selected: string | null; want: { name: string; appellations: string[] }[] }[] = [
+    { name: 'available appellation keeps its region', available: ['cornas'], selected: null, want: [{ name: 'Rhône', appellations: ['Cornas'] }] },
+    { name: 'selected appellation is not duplicated', available: ['hermitage'], selected: 'Hermitage', want: [{ name: 'Rhône', appellations: ['Hermitage'] }] },
+    { name: 'selected unlisted region is appended', available: ['loire'], selected: 'Jura', want: [{ name: 'Loire', appellations: [] }, { name: 'Jura', appellations: [] }] },
+  ]
+  for (const c of cases) {
+    it(c.name, () => {
+      expect(shownRegions(tree, new Set(c.available), c.selected)).toEqual(c.want)
+    })
+  }
 })
