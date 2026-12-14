@@ -3,7 +3,7 @@ import { SEVERITIES, type Finding, type Severity } from './audit'
 import type { Issue } from './checkAi'
 import { wineHash, type Dismissal, type WineCheck } from './checkRun'
 import { applyRows, changedExtras, extrasOf, FIX_FIELDS, readDetails, reviewRows, type FixField, type ReviewRow } from './details'
-import { changedFields, draftOf } from './draft'
+import { changedFields, draftOf, identity, type WineDraft } from './draft'
 import { REVIEW_FIELDS, type ReviewField, type Suggestion } from './review'
 import type { Wine } from './types'
 
@@ -23,11 +23,15 @@ export interface WineReview {
   stale: boolean
 }
 
-/** The key a dismissal remembers a row by: the field and the value proposed. */
+/** The key a dismissal remembers a row by: the field and the whole change proposed. */
 export function rowKey(row: ReviewRow): string {
-  if (row.kind === 'field') return `field:${row.suggestion.field}:${JSON.stringify(row.suggestion.value)}`
+  if (row.kind === 'field') {
+    const s = row.suggestion
+    return `field:${s.field}:${JSON.stringify(s.field === 'grapes' ? [s.value, s.grapeShares ?? {}] : s.value)}`
+  }
   if (row.kind === 'fix') return `fix:${row.field}:${JSON.stringify(row.value)}`
-  return row.kind
+  if (row.kind === 'aging') return `aging:${JSON.stringify(row.found)}`
+  return `value:${row.found.amount}`
 }
 
 function isReviewField(key: string): key is ReviewField {
@@ -44,6 +48,15 @@ function year(text: string): number | undefined {
   return Number.isInteger(n) && n >= MIN_YEAR && n <= MAX_YEAR ? n : undefined
 }
 
+const NO_VALUE = { perBottle: null, currency: null, confidence: 'unknown', sourceUrl: null } as const
+
+function fixed(draft: WineDraft, issue: Issue): boolean {
+  if (issue.proposed === null || !(issue.field in draft)) return false
+  const current = draft[issue.field as keyof WineDraft]
+  if (issue.field === 'vintage') return year(issue.proposed) === current
+  return typeof current === 'string' && identity(current) === identity(issue.proposed)
+}
+
 function worst(severities: Severity[]): Severity | null {
   return SEVERITIES.find((s) => severities.includes(s)) ?? null
 }
@@ -52,12 +65,13 @@ function worst(severities: Severity[]): Severity | null {
  * The rows to review and the notes to show for `wine`: the fixes the local `findings` know, and what
  * Claude's `check` answered unless the wine changed since. Claude's proposal wins for a field both propose.
  */
-export function reviewWine(wine: Wine, findings: readonly Finding[], check: WineCheck | undefined, dismissed: Dismissal | undefined, currency: string): WineReview {
+export function reviewWine(wine: Wine, findings: readonly Finding[], check: WineCheck | undefined, dismissed: Dismissal | undefined): WineReview {
   const draft = draftOf(wine)
   const hash = wineHash(wine)
   const stale = check !== undefined && check.hash !== hash
   const answer = stale ? undefined : check?.answer
-  const issues = answer?.issues ?? []
+  // An issue whose proposal the record now holds was fixed, by accepting it or by hand.
+  const issues = (answer?.issues ?? []).filter((i) => !fixed(draft, i))
 
   const local: Suggestion[] = []
   const fixes = new Map<FixField, ReviewRow & { kind: 'fix' }>()
@@ -74,7 +88,7 @@ export function reviewWine(wine: Wine, findings: readonly Finding[], check: Wine
     fixes.set(issue.field, { kind: 'fix', field: issue.field, value, source: 'claude', accepted: false })
   }
 
-  const found = answer ? readDetails(draft, answer, currency) : { suggestions: [], aging: null, value: null }
+  const found = answer ? readDetails(draft, { ...answer, value: NO_VALUE }, '') : { suggestions: [], aging: null, value: null }
   // A check looks for problems: the window only when one is reported, never the market value.
   const windowFlagged = issues.some((i) => i.field === 'window') || findings.some((f) => f.field === 'window')
   const rows = [

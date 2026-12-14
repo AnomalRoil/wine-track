@@ -133,11 +133,13 @@ export function reviewRows(draft: WineDraft, current: Extras, found: DetailsFoun
 /** The draft and extras with the accepted `rows` written in, the window merged as the aging lookup merges. */
 export function applyRows(draft: WineDraft, extras: Extras, rows: readonly ReviewRow[]): { draft: WineDraft; extras: Extras } {
   const accepted = rows.filter((r) => r.accepted)
-  let next = applySuggestions(
-    draft,
+  // Fixes first, so a site filling an empty one leads the corrected name.
+  let fixed = draft
+  for (const row of accepted) if (row.kind === 'fix') fixed = { ...fixed, [row.field]: row.value }
+  const next = applySuggestions(
+    fixed,
     accepted.filter((r) => r.kind === 'field').map((r) => r.suggestion),
   )
-  for (const row of accepted) if (row.kind === 'fix') next = { ...next, [row.field]: row.value }
   let nextExtras = { ...extras }
   for (const row of accepted) {
     if (row.kind === 'aging') nextExtras = { ...nextExtras, ...mergeAging(nextExtras, row.found) }

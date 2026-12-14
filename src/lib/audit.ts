@@ -49,7 +49,7 @@ const OLDEST_VINTAGE = 1900
 /** Years a drinking window may span before it looks like a typing error. */
 const LONGEST_WINDOW = 60
 const LONGEST_WINDOW_KEEPER = 120
-/** Wines that commonly have no vintage or live for a century. */
+/** Wines that can live for a century. */
 const KEEPERS = new Set<Wine['color']>(['sparkling', 'fortified', 'sweet'])
 
 /** The appellation regions most wines of the collection give, by appellation identity, when at least two agree. */
@@ -109,7 +109,7 @@ function check(wine: Wine, ctx: AuditContext, regions: ReturnType<typeof regionT
   const { vintage } = wine
 
   if (vintage === null) {
-    if (!KEEPERS.has(wine.color)) add({ reason: 'vintage-missing', field: 'vintage', severity: 'low', current: '' })
+    add({ reason: 'vintage-missing', field: 'vintage', severity: 'low', current: '' })
   } else if (vintage < OLDEST_VINTAGE || vintage > ctx.year + 1) {
     add({ reason: 'vintage-implausible', field: 'vintage', severity: 'high', current: String(vintage) })
   }
@@ -119,7 +119,8 @@ function check(wine: Wine, ctx: AuditContext, regions: ReturnType<typeof regionT
 
   const split = splitSite({ appellation: wine.appellation, site: wine.site })
   if (identity(split.appellation) !== identity(wine.appellation)) {
-    add({ reason: 'village-in-appellation', field: 'appellation', severity: 'medium', current: wine.appellation, fix: split })
+    const fix = identity(split.site) === identity(wine.site) ? { appellation: split.appellation } : split
+    add({ reason: 'village-in-appellation', field: 'appellation', severity: 'medium', current: wine.appellation, fix })
   } else {
     const appellation = withoutSite(wine.appellation, wine.site)
     if (appellation) add({ reason: 'site-in-appellation', field: 'appellation', severity: 'medium', current: wine.appellation, fix: { appellation } })
@@ -128,8 +129,8 @@ function check(wine: Wine, ctx: AuditContext, regions: ReturnType<typeof regionT
   const lwinRegion = wine.lwin ? ctx.lwinRegions?.get(wine.lwin) : undefined
   const usual = regions.get(identity(wine.appellation))
   const own = identity(wine.region)
-  if (!own && lwinRegion) {
-    add({ reason: 'region-mismatch', field: 'region', severity: 'low', current: '', fix: { region: lwinRegion } })
+  if (lwinRegion) {
+    if (identity(lwinRegion) !== own) add({ reason: 'region-mismatch', field: 'region', severity: own ? 'medium' : 'low', current: wine.region, fix: { region: lwinRegion } })
   } else if (own && usual && identity(usual.region) !== own && usual.count >= 2 && usual.count > usual.total / 2) {
     add({ reason: 'region-mismatch', field: 'region', severity: 'medium', current: wine.region, fix: { region: usual.region } })
   }

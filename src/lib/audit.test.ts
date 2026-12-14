@@ -9,7 +9,7 @@ describe('auditWine', () => {
   const cases: { name: string; wine: Partial<Wine>; others?: Partial<Wine>[]; lwin?: [string, string][]; want: Partial<Finding>[] }[] = [
     { name: 'a clean wine has no finding', wine: {}, want: [] },
     { name: 'a still wine without vintage', wine: { vintage: null }, want: [{ reason: 'vintage-missing', field: 'vintage', severity: 'low', fix: null }] },
-    { name: 'a non-vintage sparkling wine is fine', wine: { vintage: null, color: 'sparkling' }, want: [] },
+    { name: 'a sparkling wine without vintage, which may be non-vintage', wine: { vintage: null, color: 'sparkling' }, want: [{ reason: 'vintage-missing', severity: 'low' }] },
     { name: 'a vintage in the future', wine: { vintage: 2031 }, want: [{ reason: 'vintage-implausible', current: '2031', severity: 'high' }] },
     { name: 'a vintage before 1900', wine: { vintage: 1820 }, want: [{ reason: 'vintage-implausible', current: '1820' }] },
     {
@@ -36,6 +36,11 @@ describe('auditWine', () => {
       want: [{ reason: 'village-in-appellation', field: 'appellation', fix: { appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu' } }],
     },
     {
+      name: 'a village joined to its base appellation, already the site',
+      wine: { appellation: 'Côtes du Rhône Villages Plan de Dieu', site: 'Plan de Dieu' },
+      want: [{ reason: 'village-in-appellation', fix: { appellation: 'Côtes du Rhône Villages' } }],
+    },
+    {
       name: 'the site repeated in the appellation',
       wine: { appellation: 'Meursault Premier Cru Les Perrières', site: 'Les Perrières' },
       want: [{ reason: 'site-in-appellation', current: 'Meursault Premier Cru Les Perrières', fix: { appellation: 'Meursault Premier Cru' } }],
@@ -60,6 +65,22 @@ describe('auditWine', () => {
       wine: { lwin: '1012345' },
       lwin: [['1012345', 'Bordeaux']],
       want: [{ reason: 'region-mismatch', severity: 'low', fix: { region: 'Bordeaux' } }],
+    },
+    {
+      name: 'a region the LWIN code contradicts, with no other wine of the appellation',
+      wine: { lwin: '1012345', appellation: 'Pauillac', region: 'Burgundy' },
+      lwin: [['1012345', 'Bordeaux']],
+      want: [{ reason: 'region-mismatch', severity: 'medium', current: 'Burgundy', fix: { region: 'Bordeaux' } }],
+    },
+    {
+      name: 'the LWIN region wins over what other wines give',
+      wine: { lwin: '1012345', appellation: 'Pauillac', region: 'bordeaux' },
+      others: [
+        { id: 'a', appellation: 'Pauillac', region: 'Burgundy', name: 'A' },
+        { id: 'b', appellation: 'Pauillac', region: 'Burgundy', name: 'B' },
+      ],
+      lwin: [['1012345', 'Bordeaux']],
+      want: [],
     },
     {
       name: 'a duplicate of another wine',
@@ -94,6 +115,11 @@ describe('auditWine', () => {
       c.want.forEach((want, i) => expect(got[i]).toMatchObject(want))
     })
   }
+})
+
+it('proposes only the appellation when the site already names the village', () => {
+  const wine = makeWine({ appellation: 'Côtes du Rhône Villages Plan de Dieu', site: 'Plan de Dieu' })
+  expect(auditWine(wine, { wines: [wine], year: YEAR })[0].fix).toEqual({ appellation: 'Côtes du Rhône Villages' })
 })
 
 describe('audit', () => {
