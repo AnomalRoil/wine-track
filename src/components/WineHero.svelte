@@ -20,23 +20,38 @@
   import { settings } from '../lib/settings.svelte'
   import type { Wine } from '../lib/types'
 
-  let { wine, photoUrl, onopen }: { wine: Wine; photoUrl: string | null; onopen: () => void } = $props()
+  let {
+    wine,
+    photoUrl,
+    onopen,
+  }: {
+    wine: Wine
+    photoUrl: string | null
+    /** Opens the wine's photos; the glyph opens them too while the cover is not shown, e.g. when it failed to load. */
+    onopen?: () => void
+  } = $props()
 
   const shares = $derived(effectiveShares(wine.grapes, wine.grapeShares))
 </script>
+
+{#snippet glyph()}
+  <svg class="cookie wine-{wine.color}" width="132" height="132" viewBox="0 0 132 132" aria-hidden="true">
+    <path d={COOKIE} fill="var(--tint)" />
+    <circle cx="66" cy="66" r="33" fill="var(--ring)" />
+    <circle cx="66" cy="66" r="21" fill="var(--glass)" />
+    <circle cx="66" cy="66" r="10" fill="var(--punt)" />
+  </svg>
+{/snippet}
 
 <section class="hero">
   {#if photoUrl}
     <button type="button" class="photo" style:--cookie="path('{COOKIE}')" aria-label={t('photos.open', { n: 1 })} onclick={onopen}>
       <img src={photoUrl} alt={wineLabel(wine)} />
     </button>
+  {:else if onopen}
+    <button type="button" class="glyph" aria-label={t('photos.open', { n: 1 })} onclick={onopen}>{@render glyph()}</button>
   {:else}
-    <svg class="cookie wine-{wine.color}" width="132" height="132" viewBox="0 0 132 132" aria-hidden="true">
-      <path d={COOKIE} fill="var(--tint)" />
-      <circle cx="66" cy="66" r="33" fill="var(--ring)" />
-      <circle cx="66" cy="66" r="21" fill="var(--glass)" />
-      <circle cx="66" cy="66" r="10" fill="var(--punt)" />
-    </svg>
+    {@render glyph()}
   {/if}
   <div class="titles">
     {#if shownProducer(wine)}<span class="producer">{wine.producer}</span>{/if}
@@ -77,7 +92,8 @@
     text-align: center;
   }
 
-  .photo {
+  .photo,
+  .glyph {
     display: block;
     width: 132px;
     height: 132px;
