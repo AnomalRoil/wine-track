@@ -35,12 +35,9 @@ export const check = $state({
   state: null as CheckState | null,
   /** A Claude pass finished while the app was open, and the user has not seen it yet. */
   finished: false,
-  /** Another window of the app runs the check, so this one only shows it. */
+  /** Another window of the app has the check, so this one leaves it alone until that window closes. */
   elsewhere: false,
 })
-
-/** This window holds the check lock, or there is none: only then does it run and save the check. */
-let holding = $state(true)
 
 /** Region of each LWIN code the collection uses, read once per check. */
 let lwinRegions = $state.raw<ReadonlyMap<string, string>>(new Map())
@@ -90,7 +87,7 @@ class SaveError extends Error {}
 
 /** Sets the state at once, so the next step reads it, and saves it in turn; rejects with a SaveError. */
 function commit(next: CheckState | null): Promise<void> {
-  if (!holding) return Promise.resolve()
+  if (check.elsewhere) return Promise.resolve()
   const finished = next?.run?.status === 'done' && check.state?.run?.status === 'running'
   check.state = next
   const saved = next ? $state.snapshot(next) : null
@@ -131,91 +128,7 @@ async function loadRegions(): Promise<void> {
 /** The call in flight, to stop when its answer is no longer wanted. */
 let call: AbortController | null = null
 let driving = false
-/** The Claude pass this window runs, settled once it stops. */
-let driven: Promise<void> = Promise.resolve()
 let hides = 0
-
-const LOCK = 'wine-track-check'
-
-/** Frees the check lock this window holds; null while it holds none. */
-let release: (() => void) | null = null
-/** Stops waiting for the check lock. */
-let waiting: AbortController | null = null
-/** The check and wines in memory are as saved: no other window could have changed them since they were read. */
-let fresh = false
-
-/**
- * Takes the check lock while the app is in view, waiting for it when another window holds it, then runs
- * the check. Only the window holding it runs and saves the check, and it lets go once hidden, so the
- * window in use gets it. Retries on the next show or focus when reading fails.
- */
-function claim(): void {
-  const locks = navigator.locks
-  if (!locks || release || waiting || document.visibilityState !== 'visible') return
-  const wait = new AbortController()
-  waiting = wait
-  const hold = async (): Promise<void> => {
-    waiting = null
-    if (!fresh) await read()
-    fresh = false
-    if (document.visibilityState !== 'visible') return
-    const held = new Promise<void>((resolve) => (release = resolve))
-    holding = true
-    check.elsewhere = false
-    staleTexts().catch((e) => console.error('Reading the photo texts failed', e))
-    wake()
-    return held
-  }
-  locks
-    .request(LOCK, { ifAvailable: true }, (lock) => (lock ? hold() : null))
-    .then((taken) => {
-      if (taken !== null) return
-      check.elsewhere = true
-      fresh = false
-      return locks.request(LOCK, { signal: wait.signal }, hold)
-    })
-    .catch((e) => {
-      if (waiting === wait) waiting = null
-      if (!(e instanceof DOMException && e.name === 'AbortError')) console.error('Taking the check lock failed', e)
-    })
-}
-
-/** Frees the check lock once the pass stopped and its saves landed, so the next window reads them. */
-async function yieldLock(): Promise<void> {
-  while (driving) await driven
-  await writes(async () => {})
-  if (!release || document.visibilityState === 'visible') return
-  holding = false
-  release()
-  release = null
-}
-
-/** Reads the wines and the check again, which the window running the check may have changed. */
-async function read(): Promise<void> {
-  await reloadStore()
-  check.state = (await db.getCheck()) ?? null
-  if (check.state) await loadRegions()
-}
-
-function refresh(): void {
-  claim()
-  if (!check.elsewhere || document.visibilityState !== 'visible') return
-  read().catch((e) => console.error('Reading the check failed', e))
-}
-
-/** Tells the window running the check about wines and photo texts this one changed: an array of the photo IDs. */
-let channel: BroadcastChannel | null = null
-
-/** Marks stale the answers whose photo texts changed since Claude read them, as while no window held the check. */
-async function staleTexts(): Promise<void> {
-  const recorded = store.wines.filter((w) => check.state?.checked[w.id]?.texts !== undefined)
-  const now = await Promise.all(recorded.map(async (w) => textsHash(await photoTexts(w.photoIds))))
-  if (!check.state || !holding) return
-  const changed = recorded.filter((w, i) => check.state!.checked[w.id]?.texts !== now[i]).map((w) => w.id)
-  const current = $state.snapshot(check.state)
-  const next = markStale(current, changed, Date.now())
-  if (next !== current) save(next)
-}
 
 /** Claude read the label text, so an answer goes stale when the text of one of the wine's photos changes. */
 function photosChanged(photos: readonly string[]): void {
@@ -229,9 +142,9 @@ function photosChanged(photos: readonly string[]): void {
 
 /** Runs the Claude pass while it is running and the app is in view. */
 function kick(): void {
-  if (driving || !holding || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
+  if (driving || check.elsewhere || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
   driving = true
-  driven = drive({
+  drive({
     state: () => (check.state ? $state.snapshot(check.state) : null),
     commit,
     check: async (wineId) => {
@@ -272,7 +185,6 @@ function kick(): void {
 
 /** Goes on with the pass when the app comes into view or back online, resuming one the connection stopped. */
 function wake(): void {
-  if (!holding) return
   const run = check.state?.run
   if (run?.status === 'stopped' && run.stopReason === 'offline' && navigator.onLine && document.visibilityState === 'visible') {
     save(resumeRun($state.snapshot(check.state!), Date.now()))
@@ -280,42 +192,32 @@ function wake(): void {
   kick()
 }
 
+/** Reads the wines again, which another window may have changed, so the check's effects catch the edits. */
+function reload(): void {
+  reloadStore().catch((e) => console.error('Reading the wines failed', e))
+}
+
 function onVisibility() {
-  if (document.visibilityState === 'hidden') {
-    hides++
-    waiting?.abort()
-    yieldLock().catch((e) => console.error('Freeing the check lock failed', e))
-  }
+  if (document.visibilityState === 'hidden') hides++
+  else reload()
   wake()
-  refresh()
 }
 
 /** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
 const applying = new Set<string>()
 
-/** Reads the saved check and goes on with its Claude pass whenever the app is in view. */
-export async function initCheck(): Promise<void> {
-  holding = navigator.locks === undefined
+/** Reads the saved check, then goes on with its Claude pass whenever the app is in view. */
+async function own(): Promise<void> {
+  if (check.elsewhere) await reloadStore()
   check.state = (await db.getCheck()) ?? null
   if (check.state) await loadRegions()
-  fresh = true
-  claim()
-  if (typeof BroadcastChannel !== 'undefined') {
-    channel = new BroadcastChannel(LOCK)
-    channel.onmessage = ({ data }: MessageEvent<string[]>) => {
-      if (!holding) return
-      reloadStore()
-        .then(() => photosChanged(data))
-        .catch((e) => console.error('Reading the wines failed', e))
-    }
-  }
+  check.elsewhere = false
   document.addEventListener('visibilitychange', onVisibility)
-  window.addEventListener('focus', refresh)
+  window.addEventListener('focus', reload)
   window.addEventListener('online', wake)
   $effect.root(() => {
     // A wine this run checked goes back in the queue when edited while the pass is ongoing.
     $effect(() => {
-      if (!holding) return
       const state = check.state
       if (!ongoing(state?.run ?? null)) return
       const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : wineHash(w)]))
@@ -325,16 +227,37 @@ export async function initCheck(): Promise<void> {
     })
     $effect(() => {
       const photos = changedPhotoTexts()
-      untrack(() => (holding ? photosChanged(photos) : channel?.postMessage([...photos])))
-    })
-    // Wines this window saved, which the window running the check reads again.
-    $effect(() => {
-      if (holding) return
-      JSON.stringify(store.wines)
-      untrack(() => channel?.postMessage([]))
+      untrack(() => photosChanged(photos))
     })
   })
   wake()
+}
+
+const LOCK = 'wine-track-check'
+
+/**
+ * Takes the check lock for the window's lifetime, never yielding it, so the check runs in one window
+ * only. When another window has it, waits for that window to close and takes the check over then.
+ */
+export async function initCheck(): Promise<void> {
+  const locks = navigator.locks
+  if (!locks) return own()
+  let owning: Promise<void> = Promise.resolve()
+  const hold = (): Promise<never> => {
+    owning = own()
+    return owning.then(() => new Promise<never>(() => {}))
+  }
+  const free = await new Promise<boolean>((resolve) => {
+    locks
+      .request(LOCK, { ifAvailable: true }, (lock) => {
+        resolve(lock !== null)
+        return lock ? hold() : null
+      })
+      .catch((e) => console.error('Taking the check failed', e))
+  })
+  if (free) return owning
+  check.elsewhere = true
+  locks.request(LOCK, hold).catch((e) => console.error('Taking the check over failed', e))
 }
 
 /** Runs the local checks, starting a new check that drops the earlier answers and dismissals. */

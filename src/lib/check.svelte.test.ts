@@ -50,6 +50,8 @@ beforeEach(() => {
   vi.mocked(db.putCheck).mockResolvedValue()
   vi.mocked(db.putWine).mockResolvedValue()
   vi.mocked(db.getPhoto).mockResolvedValue(undefined)
+  vi.mocked(db.loadAll).mockImplementation(async () => ({ wines: store.wines, tastings: [], cellars: [], movements: [], racks: [], placements: [] }))
+  vi.mocked(db.putCellars).mockResolvedValue()
   vi.mocked(checkWine).mockReset()
   vi.mocked(checkWine).mockResolvedValue(ok)
   visibility = 'visible'
