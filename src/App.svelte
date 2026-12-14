@@ -11,6 +11,7 @@
   import { useOverlay } from './lib/overlay.svelte'
   import { MORE_SCREENS, type Screen } from './lib/screens'
   import { t } from './lib/i18n.svelte'
+  import { badgeText, check, initCheck } from './lib/check.svelte'
   import { initStore, store } from './lib/store.svelte'
   import { update } from './lib/update.svelte'
   import type { Wine } from './lib/types'
@@ -27,7 +28,7 @@
   /** Wine whose slots the Cellar tab highlights. */
   let locatedWineId = $state<string | null>(null)
 
-  initStore()
+  initStore().then(initCheck)
 
   // Each open view pushes a history entry so the mobile back button closes it. Entries record
   // the full view state plus their depth, so back, forward and tab switches all restore exactly.
@@ -44,6 +45,8 @@
 
   /** Tab to land on once a tab switch has unwound the pushed entries. */
   let unwindingTo: Tab | null = null
+  /** Screen to open on that tab once it has. */
+  let unwoundScreen: Screen | null = null
 
   function push(view: Omit<ViewState, 'depth' | 'tab'>) {
     const depth = ((history.state as ViewState | null)?.depth ?? 0) + 1
@@ -81,12 +84,17 @@
       }
       selectedWineId = view?.wine ?? null
       screen = MORE_SCREENS.find((s) => s.id === view?.screen) ?? null
+      if (unwoundScreen) {
+        openScreen(unwoundScreen)
+        unwoundScreen = null
+      }
     }
     window.addEventListener('popstate', onpop)
     return () => window.removeEventListener('popstate', onpop)
   })
 
   function selectTab(next: Tab) {
+    unwoundScreen = null
     const depth = (history.state as ViewState | null)?.depth ?? 0
     if (depth > 0) {
       unwindingTo = next
@@ -118,6 +126,16 @@
     window.scrollTo(0, 0)
   }
 
+  function viewCheck() {
+    check.finished = false
+    const target = MORE_SCREENS.find((s) => s.id === 'check')
+    selectTab('more')
+    if (!target) return
+    // A tab switch from a pushed entry goes back first: the screen opens once it has.
+    if (unwindingTo) unwoundScreen = target
+    else openScreen(target)
+  }
+
   // The capture's entries stay behind the wine's, and Back skips them.
   function onWineSaved(wine: Wine) {
     capturing = false
@@ -131,6 +149,15 @@
   <div class="update" role="status">
     {t('update.available')}
     <button type="button" class="link" onclick={() => location.reload()}>{t('update.reload')}</button>
+  </div>
+{/if}
+{#if check.finished}
+  <div class="update" role="status">
+    {t('check.finished')}
+    <span>
+      <button type="button" class="link" onclick={viewCheck}>{t('check.view')}</button>
+      <button type="button" class="link" onclick={() => (check.finished = false)}>{t('check.dismiss')}</button>
+    </span>
   </div>
 {/if}
 <main class:with-fab={fab}>
@@ -156,7 +183,7 @@
 {#if fab}
   <button class="fab" onclick={openCapture}><Icon name="camera" />{t('nav.addBottle')}</button>
 {/if}
-<TabBar {tab} onselect={selectTab} />
+<TabBar {tab} badges={{ more: badgeText() }} onselect={selectTab} />
 
 <style>
   .update {

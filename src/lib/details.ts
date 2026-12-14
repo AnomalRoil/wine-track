@@ -3,7 +3,7 @@ import { changedFields, identity, type WineDraft } from './draft'
 import { foundAging, readGrapeLookup, type DetailsLookup } from './extract'
 import { cleanShares, sameShares } from './grapes'
 import { splitSite } from './place'
-import { applySuggestions, REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
+import { applySuggestions, REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion, type SuggestionSource } from './review'
 import type { Aging, Wine } from './types'
 
 /** A market value per bottle a lookup found, in the currency it was asked in. */
@@ -92,9 +92,14 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
   return { suggestions: list, aging, value }
 }
 
-/** One finding of a details lookup under review, and whether applying the review takes it. */
+/** Draft fields a collection check can correct besides the review fields. */
+export const FIX_FIELDS = ['name', 'producer', 'vintage'] as const
+export type FixField = (typeof FIX_FIELDS)[number]
+
+/** One finding of a details lookup or collection check under review, and whether applying the review takes it. */
 export type ReviewRow =
   | { kind: 'field'; suggestion: Suggestion; accepted: boolean }
+  | { kind: 'fix'; field: FixField; value: WineDraft[FixField]; source: SuggestionSource; accepted: boolean }
   | { kind: 'aging'; found: Aging; accepted: boolean }
   | { kind: 'value'; found: ValueFound; accepted: boolean }
 
@@ -128,8 +133,11 @@ export function reviewRows(draft: WineDraft, current: Extras, found: DetailsFoun
 /** The draft and extras with the accepted `rows` written in, the window merged as the aging lookup merges. */
 export function applyRows(draft: WineDraft, extras: Extras, rows: readonly ReviewRow[]): { draft: WineDraft; extras: Extras } {
   const accepted = rows.filter((r) => r.accepted)
+  // Fixes first, so a site filling an empty one leads the corrected name.
+  let fixed = draft
+  for (const row of accepted) if (row.kind === 'fix') fixed = { ...fixed, [row.field]: row.value }
   const next = applySuggestions(
-    draft,
+    fixed,
     accepted.filter((r) => r.kind === 'field').map((r) => r.suggestion),
   )
   let nextExtras = { ...extras }

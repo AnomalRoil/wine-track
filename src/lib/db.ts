@@ -1,9 +1,10 @@
+import type { CheckState } from './checkRun'
 import type { LwinMeta } from './lwin'
 import { defaultCellar, migrateRacksV2, migrateWinesV1, type RackV2, type WineV1 } from './migrate'
 import type { Cellar, Movement, Photo, Placement, Rack, Tasting, Wine } from './types'
 
 const DB_NAME = 'wine-track'
-const DB_VERSION = 5
+const DB_VERSION = 6
 
 let db: IDBDatabase | null = null
 let opening: Promise<IDBDatabase> | null = null
@@ -99,6 +100,10 @@ export function upgrade(d: IDBDatabase, tx: IDBTransaction, oldVersion: number):
         for (const p of migrated.placements) placements.put(p)
       }
     }
+  }
+  if (oldVersion < 6) {
+    // The collection check in progress and its results, keyed by name; never part of a backup.
+    d.createObjectStore('checks')
   }
 }
 
@@ -359,4 +364,23 @@ export async function readLwin(): Promise<LwinCache | undefined> {
   } finally {
     d.close()
   }
+}
+
+const CHECK_KEY = 'current'
+
+export async function getCheck(): Promise<CheckState | undefined> {
+  const d = await openDb()
+  return req(d.transaction('checks').objectStore('checks').get(CHECK_KEY) as IDBRequest<CheckState | undefined>)
+}
+
+export function putCheck(state: CheckState): Promise<void> {
+  return write('checks', (tx) => {
+    tx.objectStore('checks').put(state, CHECK_KEY)
+  })
+}
+
+export function deleteCheck(): Promise<void> {
+  return write('checks', (tx) => {
+    tx.objectStore('checks').delete(CHECK_KEY)
+  })
 }

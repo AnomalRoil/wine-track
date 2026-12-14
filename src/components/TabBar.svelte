@@ -4,7 +4,16 @@
 
   export type Tab = 'wines' | 'cellar' | 'overview' | 'more'
 
-  let { tab, onselect }: { tab: Tab; onselect: (tab: Tab) => void } = $props()
+  let {
+    tab,
+    badges = {},
+    onselect,
+  }: {
+    tab: Tab
+    /** A status per tab, shown as a dot and read with the tab's name. */
+    badges?: Partial<Record<Tab, string | null>>
+    onselect: (tab: Tab) => void
+  } = $props()
 
   const tabs: { id: Tab; icon: IconName; label: () => string }[] = [
     { id: 'wines', icon: 'wine', label: () => t('tab.wines') },
@@ -17,8 +26,9 @@
 <nav>
   {#each tabs as item (item.id)}
     <button class:active={tab === item.id} aria-current={tab === item.id ? 'page' : undefined} onclick={() => onselect(item.id)}>
-      <span class="pill"><Icon name={item.icon} /></span>
+      <span class="pill"><Icon name={item.icon} />{#if badges[item.id]}<span class="dot"></span>{/if}</span>
       <span class="label">{item.label()}</span>
+      {#if badges[item.id]}<span class="hidden-text">{badges[item.id]}</span>{/if}
     </button>
   {/each}
 </nav>
@@ -88,6 +98,25 @@
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dot {
+    position: absolute;
+    top: 2px;
+    right: 14px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--error, #b3261e);
+  }
+
+  .hidden-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
 

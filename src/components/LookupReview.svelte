@@ -3,9 +3,9 @@
 -->
 <script lang="ts">
   import { mergeAging, sourceHost } from '../lib/aging'
-  import { isEmpty, type Extras, type ReviewRow } from '../lib/details'
+  import { isEmpty, type Extras, type FixField, type ReviewRow } from '../lib/details'
   import type { WineDraft } from '../lib/extract'
-  import { t } from '../lib/i18n.svelte'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { windowText } from '../lib/labels'
   import { money } from '../lib/money'
   import { edit, formatValue, type Suggestion } from '../lib/review'
@@ -17,6 +17,8 @@
     rows,
     draft,
     current,
+    title = t('details.reviewTitle'),
+    hint = t('details.reviewHint'),
     onchange,
     onapply,
     oncancel,
@@ -26,6 +28,8 @@
     draft: WineDraft
     /** The window and value in the form, which the window and value rows replace. */
     current: Extras
+    title?: string
+    hint?: string
     onchange: (next: ReviewRow[]) => void
     /** Gets the rows to apply, with a value still being edited committed. */
     onapply: (rows: ReviewRow[]) => void
@@ -37,7 +41,10 @@
   let text = $state('')
   let invalid = $state(false)
 
+  const FIX_LABELS: Record<FixField, MessageKey> = { name: 'form.name', producer: 'form.producer', vintage: 'form.vintage' }
+
   function label(row: ReviewRow): string {
+    if (row.kind === 'fix') return t(FIX_LABELS[row.field])
     if (row.kind === 'aging') return t('aging.title')
     if (row.kind === 'value') return t('detail.valuePerBottle')
     return fieldLabel(row.suggestion.field)
@@ -45,6 +52,7 @@
 
   /** What the row replaces, empty when nothing. */
   function was(row: ReviewRow): string {
+    if (row.kind === 'fix') return String(draft[row.field] ?? '')
     if (row.kind === 'aging') return windowText(current, settings.tempUnit)
     if (row.kind === 'value') return current.value === null ? '' : money(current.value)
     const field = row.suggestion.field
@@ -52,6 +60,7 @@
   }
 
   function found(row: ReviewRow): string {
+    if (row.kind === 'fix') return row.value === null ? t('details.none') : String(row.value)
     if (row.kind === 'aging') return windowText(mergeAging(current, row.found), settings.tempUnit)
     if (row.kind === 'value') return money(row.found.amount)
     return shownSuggestion(row.suggestion)
@@ -109,10 +118,10 @@
 </script>
 
 <ModalDialog labelledBy="{id}-title" onclose={oncancel} {onEscape}>
-  <h2 id="{id}-title">{t('details.reviewTitle')}</h2>
-  <p class="muted">{t('details.reviewHint')}</p>
+  <h2 id="{id}-title">{title}</h2>
+  <p class="muted">{hint}</p>
   <ul>
-    {#each rows as row, i (row.kind === 'field' ? row.suggestion.field : row.kind)}
+    {#each rows as row, i (row.kind === 'field' || row.kind === 'fix' ? `${row.kind}:${row.kind === 'field' ? row.suggestion.field : row.field}` : row.kind)}
       {@const field = label(row)}
       <ReviewFieldRow
         as="li"
@@ -162,6 +171,8 @@
         {#if s.typical}· {t('form.lookupTypical')}{/if}
         {#if s.sourceUrl}· <a href={s.sourceUrl} target="_blank" rel="noopener noreferrer">{sourceHost(s.sourceUrl)}</a>{/if}
       {/if}
+    {:else if row.kind === 'fix'}
+      {t(`io.review.source.${row.source}`)}
     {:else if row.kind === 'aging'}
       {@const url = row.found.windowSource?.url ?? null}
       {#if row.found.windowSource}{t(`aging.source.${row.found.windowSource.kind}`)}{/if}
