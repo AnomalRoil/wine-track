@@ -184,6 +184,48 @@ export function planMove(
   }
 }
 
+/** The writes of copying a bottle into empty slots: additions to record and placements to put. */
+export interface Copy {
+  movements: Movement[]
+  placed: Placement[]
+}
+
+/**
+ * Adds a bottle of `wineId` in each of the `slots`: one addition per cellar, bought at the
+ * price and place of `latest`, the wine's latest addition, when there is one. Null when a
+ * slot is filled, outside its rack, or its rack is gone.
+ */
+export function planCopy(
+  wineId: string,
+  slots: Slot[],
+  racks: Rack[],
+  placements: Placement[],
+  latest: Movement | null,
+  date: string,
+  newId: () => string,
+): Copy | null {
+  const filled = new Set(placements.map((p) => p.id))
+  const perCellar = new Map<string, number>()
+  for (const slot of slots) {
+    const rack = racks.find((r) => r.id === slot.rackId)
+    if (!rack || !fits(rack, slot) || filled.has(slotId(slot))) return null
+    perCellar.set(rack.cellarId, (perCellar.get(rack.cellarId) ?? 0) + 1)
+  }
+  const movements = [...perCellar].map(([cellarId, quantity]): Movement => ({
+    id: newId(),
+    wineId,
+    date,
+    kind: 'add',
+    quantity,
+    cellarId,
+    toCellarId: null,
+    unitPrice: latest?.unitPrice ?? null,
+    place: latest?.place ?? '',
+    note: '',
+  }))
+  return { movements, placed: slots.map((s) => place(s, wineId)) }
+}
+
 /** The cellar whose stock drops when `m` is deleted from the history, or null. */
 export function cellarLosing(m: Movement): string | null {
   if (m.kind === 'add') return m.cellarId

@@ -139,7 +139,7 @@ async function startCompletion() {
   await load(`name\n${Array.from({ length: 9 }, (_, i) => `Wine ${i}`).join('\n')}`)
   await fireEvent.click(await screen.findByRole('button', { name: 'Complete with Claude (9)' }))
   await vi.waitFor(() => expect(completeWines).toHaveBeenCalledTimes(1))
-  const batch = Array.from({ length: 8 }, () => ({ grapes: ['Merlot'], region: 'Bordeaux', appellation: null, country: 'France' }))
+  const batch = Array.from({ length: 8 }, () => ({ grapes: ['Merlot'], region: 'Bordeaux', appellation: null, site: null, country: 'France' }))
   return () => finish({ ok: true, data: batch })
 }
 
@@ -207,7 +207,7 @@ it('says when a line without bottles drops its price', async () => {
 async function loadCompleted() {
   vi.mocked(completeWines).mockImplementation(async (_auth, _model, drafts) => ({
     ok: true,
-    data: drafts.map(() => ({ grapes: ['Merlot'], region: 'Bordeaux', appellation: null, country: 'France' })),
+    data: drafts.map(() => ({ grapes: ['Merlot'], region: 'Bordeaux', appellation: null, site: null, country: 'France' })),
   }))
   vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   await load('name,country\nPetrus,\nLe Pin,Frankreich')
@@ -299,7 +299,7 @@ it('keeps the region Claude found behind a pending LWIN one and sends Claude no 
   vi.mocked(findLwin).mockImplementation(async (codes) => codes.map(() => rioja))
   vi.mocked(completeWines).mockImplementation(async (_auth, _model, drafts) => ({
     ok: true,
-    data: drafts.map(() => ({ grapes: ['Chardonnay'], region: 'Chablis', appellation: null, country: 'France' })),
+    data: drafts.map(() => ({ grapes: ['Chardonnay'], region: 'Chablis', appellation: null, site: null, country: 'France' })),
   }))
   vi.mocked(applyImport).mockResolvedValue({ matches: [], wines: [], filled: new Map(), cellars: [], movements: [] })
   render(ImportPanel)
@@ -334,7 +334,7 @@ it('keeps the editor open on an invalid code', async () => {
 it('sends no line twice after an empty answer', async () => {
   vi.mocked(completeWines).mockImplementation(async (_auth, _model, drafts) => ({
     ok: true,
-    data: drafts.map(() => ({ grapes: [], region: null, appellation: null, country: null })),
+    data: drafts.map(() => ({ grapes: [], region: null, appellation: null, site: null, country: null })),
   }))
   render(ImportPanel)
   await load('name\nPetrus')

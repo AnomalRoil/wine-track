@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodePhotos, encodeBackup, parseBackup } from './backup'
-import { deleteWine, putCellars, putWine, putWineTasting, replaceAll, snapshot, upgrade } from './db'
+import { deleteWine, putCellars, putMovements, putWine, putWineTasting, replaceAll, SlotTaken, snapshot, upgrade } from './db'
 import { defaultCellar, type RackV2 } from './migrate'
 import { place } from './racks'
 import { emptySheet } from './tasting'
-import { makeTasting, makeWine } from './testing'
+import { makeMovement, makeTasting, makeWine } from './testing'
 import type { Photo, Placement } from './types'
 
 /** Records the stores and indexes an upgrade creates. */
@@ -126,6 +126,7 @@ function memoryIndexedDb() {
           delete: (key: IDBValidKey) => write(() => rows.delete(key)),
           clear: () => write(() => rows.clear()),
           getAll: () => request(() => [...rows.values()]),
+          getKey: (key: string) => request(() => (rows.has(key) ? key : undefined)),
           index: (field: string) => ({
             getAll: (match: unknown) => request(() => [...rows.values()].filter((v) => (v as Record<string, unknown>)[field] === match)),
             getAllKeys: (match: unknown) =>
@@ -225,6 +226,22 @@ describe('photo changes', () => {
     const after = await snapshot()
     expect(after.data.wines.map((w) => w.photoIds)).toEqual([['old', 'back']])
     expect(after.photos.map((p) => p.id).sort()).toEqual(['back', 'old'])
+  })
+
+  it('writes nothing when a slot that must be empty was filled by another tab', async () => {
+    const theirs = place({ rackId: 'r', layer: 0, row: 0, column: 1 }, 'other')
+    await putMovements([], [], [theirs])
+    const add = makeMovement({ id: 'copy', wineId: wine.id })
+    const slots = [place({ rackId: 'r', layer: 0, row: 0, column: 0 }, wine.id), place({ rackId: 'r', layer: 0, row: 0, column: 1 }, wine.id)]
+
+    await expect(putMovements([add], [], slots, true)).rejects.toBeInstanceOf(SlotTaken)
+    await new Promise((resolve) => setTimeout(resolve))
+    const { data } = await snapshot()
+    expect(data.movements).toEqual([])
+    expect(data.placements).toEqual([theirs])
+
+    await putMovements([add], [], slots.slice(0, 1), true)
+    expect((await snapshot()).data.placements.map((p) => p.id).sort()).toEqual(['r/0/0/0', 'r/0/0/1'])
   })
 
   describe('tasted-only wine', () => {

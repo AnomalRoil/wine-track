@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   identity,
   applyCompletion,
+  type Completion,
   type EmptiedCell,
   emptiedCount,
   incompleteRows,
@@ -474,7 +475,7 @@ describe('planImport', () => {
 })
 
 describe('matchWine', () => {
-  const row: MatchRow = { lwin: null, name: 'clos', site: '', vintage: 2019, sizeCl: 75 }
+  const row: MatchRow = { lwin: null, names: ['clos'], site: '', vintage: 2019, sizeCl: 75 }
   const wine = (id: string, c: Partial<MatchCandidate> = {}) => ({ id, lwin: null, names: ['clos'], site: '', vintage: 2019, sizeCl: 75, ...c })
 
   // Each case also runs with the candidate's vintage or size changed, which must give a new wine.
@@ -604,6 +605,21 @@ describe('planImport by site', () => {
     expect(plan.wines.map((w) => w.site)).toEqual(sites)
     expect(plan.filled).toEqual(new Map(filled.map(([id, site]) => [id, { site }])))
   })
+})
+
+it('keeps rows apart whose villages lead their names and stay in their appellations', () => {
+  const p = parseImport(
+    [
+      'name,producer,vintage,appellation',
+      'Plan de Dieu Grande Réserve,Dom,2022,Côtes du Rhône Villages Plan de Dieu',
+      'Sablet Grande Réserve,Dom,2022,Côtes du Rhône Villages Sablet',
+    ].join('\n'),
+    2026,
+  )
+  if (!p.ok) throw new Error(p.error)
+  let n = 0
+  const plan = planImport(p.rows, [], { cellars: [], defaultCellarName: 'My cellar', date: '', now: 0, newId: () => `id${++n}` })
+  expect(plan.matches).toEqual([{ kind: 'new' }, { kind: 'new' }])
 })
 
 it('keeps wines with the same name apart when their codes differ', () => {
@@ -762,7 +778,7 @@ it('reuses the first created unnamed cellar when ctx.cellars is empty', () => {
 })
 
 describe('applyCompletion', () => {
-  const completion = { grapes: [' Syrah '], region: 'Rhône', appellation: ' Cornas ', country: 'France' }
+  const completion = { grapes: [' Syrah '], region: 'Rhône', appellation: ' Cornas ', site: null, country: 'France' }
   const cases: { name: string; draft: Partial<ReturnType<typeof emptyDraft>>; want: [string[], string, string, string] }[] = [
     { name: 'fills empty fields', draft: {}, want: [['Syrah'], 'Rhône', 'Cornas', 'France'] },
     { name: 'keeps what the user wrote', draft: { grapes: ['Gamay'], region: 'Beaujolais', appellation: 'Morgon' }, want: [['Gamay'], 'Beaujolais', 'Morgon', 'France'] },
@@ -776,17 +792,28 @@ describe('applyCompletion', () => {
   }
   it('returns the same draft when nothing is filled', () => {
     const draft = emptyDraft()
-    expect(applyCompletion(draft, { grapes: [' '], region: null, appellation: ' ', country: '' })).toBe(draft)
+    expect(applyCompletion(draft, { grapes: [' '], region: null, appellation: ' ', site: ' ', country: '' })).toBe(draft)
   })
   it('accepts unknown answers', () => {
-    expect(applyCompletion(emptyDraft(), { grapes: [], region: null, appellation: null, country: null }).region).toBe('')
+    expect(applyCompletion(emptyDraft(), { grapes: [], region: null, appellation: null, site: null, country: null }).region).toBe('')
   })
   it('drops an appellation repeating the region across accent differences', () => {
     const d = applyCompletion(
       { ...emptyDraft(), region: 'Saint-Estèphe' },
-      { grapes: [], region: 'Bordeaux', appellation: 'Saint-Estephe', country: null },
+      { grapes: [], region: 'Bordeaux', appellation: 'Saint-Estephe', site: null, country: null },
     )
     expect(d.appellation).toBe('')
+  })
+  it('fills the site, from the answer or from a village joined to the appellation', () => {
+    const plan: Completion = { grapes: [], region: 'Rhône', appellation: 'Côtes du Rhône Villages Plan de Dieu', site: null, country: null }
+    const place = (d: Partial<ReturnType<typeof emptyDraft>>, c = plan) => {
+      const out = applyCompletion({ ...emptyDraft(), ...d }, c)
+      return [out.appellation, out.site]
+    }
+    expect(place({})).toEqual(['Côtes du Rhône Villages', 'Plan de Dieu'])
+    expect(place({}, { ...plan, appellation: 'Côtes du Rhône Villages', site: ' Plan de Dieu ' })).toEqual(['Côtes du Rhône Villages', 'Plan de Dieu'])
+    expect(place({ site: 'Les Garrigues' })).toEqual(['Côtes du Rhône Villages Plan de Dieu', 'Les Garrigues'])
+    expect(place({ appellation: 'Morgon' })).toEqual(['Morgon', ''])
   })
 })
 

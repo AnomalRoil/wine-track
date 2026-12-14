@@ -4,11 +4,28 @@ import { MAX_PHOTO_TEXT } from './photoText'
 import { MAX_PHOTOS } from './photos'
 import { makeWine, sse, type FakeMessage } from './testing'
 
+const emptyExtraction: WineExtraction = {
+  name: null,
+  producer: null,
+  vintage: null,
+  grapes: [],
+  appellation: null,
+  site: null,
+  designation: null,
+  region: null,
+  country: null,
+  color: 'unknown',
+  volumeCl: null,
+}
+
+/** Lines of the rule on named villages that every prompt filling the appellation or site carries. */
+const SITE_RULE = ['"Côtes du Rhône Villages Plan de Dieu" → appellation', '"Mâcon-Lugny" → "Mâcon", "Lugny"', 'A cru that is itself the appellation stays the appellation']
+
 describe('toWineDraft', () => {
   it('maps a full extraction', () => {
     expect(
       toWineDraft({
-        name: 'Chablis',
+        name: 'Vieilles Vignes',
         producer: 'Dauvissat',
         vintage: 2020,
         grapes: [' Chardonnay ', ''],
@@ -21,7 +38,7 @@ describe('toWineDraft', () => {
         volumeCl: 150,
       }),
     ).toEqual({
-      name: 'Chablis',
+      name: 'Montmains Vieilles Vignes',
       producer: 'Dauvissat',
       vintage: 2020,
       grapes: ['Chardonnay'],
@@ -54,6 +71,11 @@ describe('toWineDraft', () => {
         volumeCl: null,
       }),
     ).toEqual({ ...emptyDraft(), color: 'other' })
+  })
+
+  it('moves a village joined to the appellation into the site and the name', () => {
+    const plan = { ...emptyExtraction, name: 'Grande Réserve', appellation: 'Côtes-du-Rhône Villages Plan de Dieu', region: 'Rhône' }
+    expect(toWineDraft(plan)).toMatchObject({ appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu', name: 'Plan de Dieu Grande Réserve' })
   })
 
   it('returns an empty draft for null', () => {
@@ -217,8 +239,8 @@ describe('wineQuery', () => {
 
 describe('alignCompletions', () => {
   it('orders answers by index and fills the gaps', () => {
-    const syrah = { grapes: ['Syrah'], region: 'Rhône', appellation: 'Cornas', country: 'France' }
-    const empty = { grapes: [], region: null, appellation: null, country: null }
+    const syrah = { grapes: ['Syrah'], region: 'Rhône', appellation: 'Cornas', site: null, country: 'France' }
+    const empty = { grapes: [], region: null, appellation: null, site: null, country: null }
     expect(alignCompletions(3, [{ index: 3, ...syrah }, { index: 9, ...syrah }])).toEqual([empty, empty, syrah])
   })
 })
@@ -285,7 +307,8 @@ describe('detailsPrompt', () => {
     const prompt = detailsPrompt({ ...emptyDraft(), producer: 'Roulot', name: 'Meursault', site: 'Les Perrières', vintage: 2020 }, 'EUR', ['MEURSAULT 1ER CRU'])
     expect(prompt).toContain('<wine>Roulot Meursault 2020 Les Perrières (red)</wine>')
     expect(prompt).toContain('<label-text>\n[photo 1]\nMEURSAULT 1ER CRU\n</label-text>')
-    expect(prompt).toContain('- site: the climat')
+    expect(prompt).toContain('- site: the named village')
+    for (const line of SITE_RULE) expect(prompt).toContain(line)
     expect(prompt).toContain('- designation: the kind of appellation')
   })
 })
@@ -310,7 +333,9 @@ describe('extractFromLabel', () => {
     expect(content.map((b) => b.type)).toEqual(['image', 'image', 'text'])
     expect(content.slice(0, 2).map((b) => b.source?.data)).toEqual(['front', 'back'])
     expect(content[2].text).toContain('- texts: one entry per photo, in the order sent')
-    expect(content[2].text).toContain('- site: the climat')
+    expect(content[2].text).toContain('- site: the named village')
+    for (const line of SITE_RULE) expect(content[2].text).toContain(line)
+    expect(content[2].text).toContain('"Plan de Dieu Grande Réserve"')
     expect(content[2].text).toContain('- designation: the kind of appellation')
     expect(content[2].text).not.toContain('label-text')
     // The longest texts of the most photos fit, so a full transcription cannot cut the wine fields.
@@ -329,6 +354,17 @@ describe('extractFromLabel', () => {
     await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front'], undefined, ['Clos des Lambrays'])
 
     expect(bodies[0].messages[0].content[1].text).toContain('<label-text>\n[photo 1]\nClos des Lambrays\n</label-text>')
+  })
+
+  it('puts a village the answer left in the appellation into the site and the name', async () => {
+    const answer = { ...emptyExtraction, name: 'Grande Réserve', appellation: 'Côtes-du-Rhône Villages Plan de Dieu', region: 'Rhône', color: 'red', texts: ['PLAN de DIEU\nCÔTES-DU-RHÔNE VILLAGES\nGrande Réserve'] }
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', async () => sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] }))
+
+    const result = await extractFromLabel({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', ['front'])
+
+    if (!result.ok) throw new Error(result.kind)
+    expect(toWineDraft(result.data)).toMatchObject({ appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu', name: 'Plan de Dieu Grande Réserve' })
   })
 })
 
@@ -380,6 +416,8 @@ describe('completionPrompt and completeWines', () => {
     ])
     expect(prompt).toContain('1. Dom Clos 2019 (white)\n2. Krug Brut')
     expect(prompt).not.toContain('(other)')
+    expect(prompt).toContain('its site (the named village')
+    for (const line of SITE_RULE) expect(prompt).toContain(line)
   })
 
   it('routes through searchAndParse and aligns returned completions', async () => {
@@ -389,14 +427,14 @@ describe('completionPrompt and completeWines', () => {
     ]
     reply.mockReturnValue({
       stop_reason: 'end_turn',
-      content: [{ type: 'text', text: JSON.stringify({ wines: [{ index: 2, grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' }] }) }],
+      content: [{ type: 'text', text: JSON.stringify({ wines: [{ index: 2, grapes: ['Chardonnay'], region: 'Champagne', appellation: null, site: null, country: 'France' }] }) }],
     })
     const res = await completeWines({ apiKey: 'test-key', workspaceId: '' }, 'claude-sonnet-5-5', drafts)
     expect(res).toEqual({
       ok: true,
       data: [
-        { grapes: [], region: null, appellation: null, country: null },
-        { grapes: ['Chardonnay'], region: 'Champagne', appellation: null, country: 'France' },
+        { grapes: [], region: null, appellation: null, site: null, country: null },
+        { grapes: ['Chardonnay'], region: 'Champagne', appellation: null, site: null, country: 'France' },
       ],
     })
     const [request] = reply.mock.calls[0] as [{ messages: unknown[]; tools: unknown[]; output_config: { effort: string } }]

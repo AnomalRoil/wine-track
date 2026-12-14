@@ -2,6 +2,7 @@ import { mergeAging, NO_AGING, webUrl, WINDOW_KEYS } from './aging'
 import { changedFields, identity, type WineDraft } from './draft'
 import { foundAging, readGrapeLookup, type DetailsLookup } from './extract'
 import { cleanShares, sameShares } from './grapes'
+import { splitSite } from './place'
 import { applySuggestions, REVIEW_FIELDS, suggestions, type ReviewField, type Suggestion } from './review'
 import type { Aging, Wine } from './types'
 
@@ -70,10 +71,10 @@ export function readDetails(draft: WineDraft, data: DetailsLookup, currency: str
     completed.grapeShares = cleanShares(grapes.grapes, { ...Object.fromEntries(entered), ...grapes.grapeShares })
   }
   const region = data.region?.trim() || draft.region
-  const appellation = data.appellation?.trim() ?? ''
+  const { appellation, site } = splitSite({ appellation: data.appellation ?? '', site: data.site?.trim() || draft.site })
   completed.region = region
   if (appellation && identity(appellation) !== identity(region)) completed.appellation = appellation
-  completed.site = data.site?.trim() || draft.site
+  completed.site = site
   completed.designation = data.designation?.trim() || draft.designation
   completed.country = data.country?.trim() || draft.country
   if (data.color !== 'unknown') completed.color = data.color

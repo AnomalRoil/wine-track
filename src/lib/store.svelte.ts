@@ -1,12 +1,12 @@
 import * as db from './db'
 import { defaultCellar, normalizeData } from './migrate'
-import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, withinStock } from './stock'
+import { canRecord, canRemoveCellar, cellarBottles, computeStock, emptyCellar, latestAddition, withinStock } from './stock'
 import { today } from './due'
 import { cleanShares } from './grapes'
 import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { touchWines } from './recent.svelte'
-import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planMove, stalePlacements, type Slot } from './racks'
+import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planCopy, planMove, stalePlacements, type Slot } from './racks'
 import { appendPhotos, replacePhoto, sameIds } from './photos'
 import { serial } from './serial'
 import { matchCandidate, matchRow, matchWine, type Matchable } from './draft'
@@ -427,10 +427,10 @@ export function addMovements(movements: Movement[], chosen: string[] = [], since
   })
 }
 
-async function recordMovements(movements: Movement[], freed: string[], placed: Placement[]): Promise<boolean> {
+async function recordMovements(movements: Movement[], freed: string[], placed: Placement[], vacant = false): Promise<boolean> {
   const wineIds = new Set(store.wines.map((w) => w.id))
   if (!canRecord(stock, movements, wineIds, new Set(store.cellars.map((c) => c.id)))) return false
-  await db.putMovements($state.snapshot(movements), freed, $state.snapshot(placed))
+  await db.putMovements($state.snapshot(movements), freed, $state.snapshot(placed), vacant)
   store.movements.push(...movements)
   touchWines(...movements.map((m) => m.wineId))
   applyPlacements(placed, freed)
@@ -481,6 +481,24 @@ export function moveBottle(from: Placement, to: Slot, since = generation): Promi
     await commitPlacements(move.put, move.freed)
     touchWines(from.wineId)
     return true
+  })
+}
+
+/**
+ * Adds a bottle of `wineId` in each of the `slots`, bought like its latest addition. False, writing
+ * nothing, when a slot is filled (here or in another tab) or gone, or the wine is gone.
+ */
+export function copyBottle(wineId: string, slots: Slot[], since = generation): Promise<boolean> {
+  return writes(async () => {
+    if (since !== generation) return false
+    const copy = planCopy(wineId, slots, store.racks, store.placements, latestAddition(store.movements, wineId), today(), () => crypto.randomUUID())
+    if (!copy) return false
+    try {
+      return await recordMovements(copy.movements, [], copy.placed, true)
+    } catch (e) {
+      if (e instanceof db.SlotTaken) return false
+      throw e
+    }
   })
 }
 

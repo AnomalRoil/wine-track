@@ -45,6 +45,7 @@ export const en = {
   'capture.manual': 'Enter manually',
   'capture.extracting': 'Reading the label…',
   'capture.skip': 'Skip extraction',
+  'capture.discardConfirm': 'Discard the wine you are adding?',
   'capture.readLabel': 'Read the label',
 
   'key.needed': 'Needs an Anthropic API key.',
@@ -302,6 +303,7 @@ export const fr: Messages<typeof en> = {
   'capture.manual': 'Saisie manuelle',
   'capture.extracting': 'Lecture de l’étiquette…',
   'capture.skip': 'Passer l’extraction',
+  'capture.discardConfirm': 'Abandonner le vin en cours d’ajout ?',
   'capture.readLabel': 'Lire l’étiquette',
 
   'key.needed': 'Nécessite une clé API Anthropic.',
@@ -559,6 +561,7 @@ export const de: Messages<typeof en> = {
   'capture.manual': 'Manuell eingeben',
   'capture.extracting': 'Etikett wird gelesen…',
   'capture.skip': 'Auslesen überspringen',
+  'capture.discardConfirm': 'Den begonnenen Wein verwerfen?',
   'capture.readLabel': 'Etikett lesen',
 
   'key.needed': 'Benötigt einen Anthropic-API-Schlüssel.',

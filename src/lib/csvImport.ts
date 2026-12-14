@@ -4,7 +4,7 @@ import { identity, matchCandidate, matchRow, matchWine, nameKey, wineKey, type M
 import { parseGrapes } from './grapes'
 import { parseLwinCode } from './lwin'
 import * as core from './messages/core'
-import { shownAppellation } from './place'
+import { shownAppellation, splitSite } from './place'
 import { fold } from './text'
 import { BOTTLE_SIZES, STANDARD_SIZE_CL, WINE_COLORS, type Aging, type Cellar, type Movement, type Wine, type WineColor } from './types'
 
@@ -414,10 +414,10 @@ export function planImport(rows: ImportRow[], existing: Wine[], ctx: PlanContext
     let wineId: string
     if (same) {
       wineId = same.wineId
-      if (!same.names.includes(wanted.name)) same.names.push(wanted.name)
+      for (const n of wanted.names) if (!same.names.includes(n)) same.names.push(n)
       if (!same.site && wanted.site) {
         same.site = wanted.site
-        fill(same, { site: row.draft.site })
+        if (row.draft.site.trim()) fill(same, { site: row.draft.site })
       }
       if (same.lwin === null && wanted.lwin !== null) {
         same.lwin = wanted.lwin
@@ -480,23 +480,28 @@ export interface Completion {
   grapes: string[]
   region: string | null
   appellation: string | null
+  site: string | null
   country: string | null
 }
 
 /** Fills only the fields the row left empty; what the user wrote always wins. Returns `draft` itself when nothing was filled. */
 export function applyCompletion(draft: WineDraft, c: Completion): WineDraft {
   const region = draft.region || c.region?.trim() || ''
+  const place = splitSite({ appellation: c.appellation ?? '', site: draft.site || c.site?.trim() || '' })
   const next = {
     ...draft,
     grapes: draft.grapes.length > 0 ? draft.grapes : [...new Set(c.grapes.map((g) => g.trim()).filter(Boolean))],
     region,
-    appellation: draft.appellation || shownAppellation({ appellation: c.appellation ?? '', region }),
+    appellation: draft.appellation || shownAppellation({ appellation: place.appellation, region }),
+    // A village split from an appellation the row already has is not this wine's.
+    site: draft.site || (draft.appellation ? c.site?.trim() || '' : place.site),
     country: draft.country || c.country?.trim() || '',
   }
   const filled =
     next.grapes.length > draft.grapes.length ||
     next.region !== draft.region ||
     next.appellation !== draft.appellation ||
+    next.site !== draft.site ||
     next.country !== draft.country
   return filled ? next : draft
 }

@@ -75,6 +75,19 @@ export function canRecord(stock: Stock, movements: Movement[], wineIds: Set<stri
   return movements.every(known) && withinStock(stock, movements)
 }
 
+/**
+ * The latest addition of a wine by date; null when it has none. Movements keep no recording
+ * order across reloads, so same-day additions are ranked by id to give the same answer every session.
+ */
+export function latestAddition(movements: Movement[], wineId: string): Movement | null {
+  let latest: Movement | null = null
+  for (const m of movements) {
+    if (m.wineId !== wineId || m.kind !== 'add') continue
+    if (!latest || m.date > latest.date || (m.date === latest.date && m.id > latest.id)) latest = m
+  }
+  return latest
+}
+
 /** Average price paid per bottle across priced additions, or null if none is priced. */
 export function averageBuyPrice(movements: Movement[], wineId: string): number | null {
   let bottles = 0

@@ -2,7 +2,7 @@
   import { t } from '../lib/i18n.svelte'
   import { rackName, slotLabel, wineLabel } from '../lib/labels'
   import { matchesPerLayer, rowOffset, slotId, type Slot } from '../lib/racks'
-  import type { Placement, Rack, Wine } from '../lib/types'
+  import type { Placement, Rack, Wine, WineColor } from '../lib/types'
   import Icon from './Icon.svelte'
   import SlotBottle from './SlotBottle.svelte'
 
@@ -12,6 +12,7 @@
     wines,
     highlight,
     selected,
+    picked = null,
     layer,
     onlayer,
     onslot,
@@ -26,6 +27,8 @@
     highlight: Set<string> | null
     /** Slot id drawn as selected. */
     selected: string | null
+    /** Slot ids chosen to receive a bottle of `color`, drawn as toggled on; null outside a selection. */
+    picked?: { ids: Set<string>; color: WineColor } | null
     /** Depth layer shown, 0 for the front. */
     layer: number
     onlayer: (layer: number) => void
@@ -50,7 +53,7 @@
     const id = slotId(slot)
     const placement = placements.get(id)
     const wine = placement ? wines.get(placement.wineId) : undefined
-    return { slot, id, wine }
+    return { slot, id, wine, picked: picked?.ids.has(id) ?? false }
   }
 </script>
 
@@ -87,13 +90,15 @@
             <button
               class="slot"
               class:selected={selected === c.id}
+              class:picked={c.picked}
+              aria-pressed={picked ? c.picked : undefined}
               class:match={highlight !== null && c.wine !== undefined && highlight.has(c.wine.id)}
-              class:dim={highlight !== null && !(c.wine && highlight.has(c.wine.id))}
+              class:dim={highlight !== null && !c.picked && !(c.wine && highlight.has(c.wine.id))}
               data-slot={c.id}
               aria-label={c.wine ? `${slotLabel(c.slot)}: ${wineLabel(c.wine)}` : t('rack.emptySlot', { slot: slotLabel(c.slot) })}
               onclick={() => onslot(c.slot)}
             >
-              <SlotBottle color={c.wine?.color ?? null} layout={rack.layout} />
+              <SlotBottle color={c.wine?.color ?? (c.picked ? picked!.color : null)} layout={rack.layout} />
             </button>
           {/each}
         </div>
@@ -189,6 +194,11 @@
   .slot.selected {
     border-color: var(--primary);
     box-shadow: 0 0 0 2px var(--primary);
+  }
+
+  .slot.picked {
+    border: 2px dashed var(--primary);
+    background: var(--primary-container);
   }
 
   .slot.match {

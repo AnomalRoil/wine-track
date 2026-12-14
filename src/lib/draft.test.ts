@@ -52,4 +52,27 @@ describe('matchRow, matchCandidate, matchWine and duplicateOf', () => {
     expect(matchWine(row, candidates)?.id).toBe('a')
     expect(duplicateOf({ ...emptyDraft(), name: 'chateau margaux', vintage: 2010, sizeCl: 75 }, [a, b])?.id).toBe('b')
   })
+
+  it('matches a name led by its site to the wine saved before the site led it', () => {
+    const scan = { ...emptyDraft(), name: 'Plan de Dieu Grande Réserve', producer: 'Dom', appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu', vintage: 2022, sizeCl: 75 }
+    const cases = [
+      { name: 'village in the appellation', wine: { appellation: 'Côtes-du-Rhône Villages Plan de Dieu', site: '' }, match: true },
+      { name: 'village in the site', wine: { appellation: 'Côtes du Rhône Villages', site: 'Plan de Dieu' }, match: true },
+      { name: 'another village', wine: { appellation: 'Côtes du Rhône Villages', site: 'Cairanne' }, match: false },
+      { name: 'no village', wine: { appellation: 'Côtes du Rhône', site: '' }, match: false },
+      { name: 'another village in the appellation', wine: { appellation: 'Côtes du Rhône Villages Sablet', site: '' }, match: false },
+    ]
+    for (const c of cases) {
+      const wine = makeWine({ id: 'w', name: 'Grande Réserve', producer: 'Dom', vintage: 2022, sizeCl: 75, ...c.wine })
+      expect(Boolean(duplicateOf(scan, [wine])), c.name).toBe(c.match)
+    }
+  })
+
+  it('matches a name not led by its village to one led by it', () => {
+    const row = matchRow({ ...emptyDraft(), name: 'Grande Réserve', producer: 'Dom', appellation: 'Côtes du Rhône Villages Plan de Dieu', vintage: 2022 })
+    const led = { ...matchCandidate({ ...emptyDraft(), name: 'Plan de Dieu Grande Réserve', producer: 'Dom', site: 'Plan de Dieu', vintage: 2022 }), id: 'a' }
+    const unknown = { ...matchCandidate({ ...emptyDraft(), name: 'Grande Réserve', producer: 'Dom', vintage: 2022 }), id: 'b' }
+    expect(matchWine(row, [led])?.id).toBe('a')
+    expect(matchWine(row, [unknown])?.id).toBe('b')
+  })
 })

@@ -12,6 +12,7 @@ import {
   addToWine,
   addWine,
   applyImport,
+  copyBottle,
   backupSnapshot,
   currentStock,
   drink,
@@ -59,6 +60,7 @@ vi.mock('./db', () => ({
   putWine: vi.fn(),
   putWineTasting: vi.fn(),
   replaceAll: vi.fn(),
+  SlotTaken: class extends Error {},
   snapshot: vi.fn(),
   updatePlacements: vi.fn(),
 }))
@@ -1011,4 +1013,64 @@ describe('photo text', () => {
 
     expect(db.putPhotos).toHaveBeenCalledWith([{ ...stored('b', 'typed'), thumb }])
   })
+})
+
+it('copies a bottle into empty slots, adding them to the stock', async () => {
+  const bottle = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'w1')
+  store.racks = [rack]
+  store.placements = [bottle]
+  store.movements = [mv({ id: 'a', quantity: 1, cellarId: 'home', unitPrice: 20, place: 'Lavinia' })]
+  const slots = [{ rackId: 'r', layer: 0, row: 1, column: 0 }, { rackId: 'r', layer: 0, row: 2, column: 1 }]
+
+  const copied = copyBottle('w1', slots)
+  await release(copied)
+
+  expect(await copied).toBe(true)
+  expect(db.putMovements).toHaveBeenCalledTimes(1)
+  expect(currentStock().get('w1')?.get('home')).toBe(3)
+  expect(store.movements[1]).toMatchObject({ kind: 'add', quantity: 2, cellarId: 'home', unitPrice: 20, place: 'Lavinia' })
+  expect(store.placements.map((p) => p.id).sort()).toEqual(['r/0/0/0', 'r/0/1/0', 'r/0/2/1'])
+})
+
+it('copies nothing when a chosen slot was filled meanwhile', async () => {
+  store.racks = [rack]
+  store.movements = [mv({ id: 'a', quantity: 1, cellarId: 'home' })]
+  const slots = [{ rackId: 'r', layer: 0, row: 1, column: 0 }, { rackId: 'r', layer: 0, row: 2, column: 1 }]
+
+  const placed = placeBottle(slots[1], 'w1')
+  const copied = copyBottle('w1', slots)
+  await release(placed, copied)
+
+  expect([await placed, await copied]).toEqual([true, false])
+  expect(db.putMovements).not.toHaveBeenCalled()
+  expect(store.movements).toHaveLength(1)
+  expect(store.placements).toHaveLength(1)
+})
+
+it('copies nothing when another tab filled a chosen slot', async () => {
+  store.racks = [rack]
+  store.movements = [mv({ id: 'a', quantity: 1, cellarId: 'home' })]
+  vi.mocked(db.putMovements).mockRejectedValueOnce(new db.SlotTaken())
+
+  const copied = copyBottle('w1', [{ rackId: 'r', layer: 0, row: 1, column: 0 }])
+
+  expect(await copied).toBe(false)
+  expect(vi.mocked(db.putMovements).mock.calls[0][3]).toBe(true)
+  expect(store.movements).toHaveLength(1)
+  expect(store.placements).toEqual([])
+})
+
+it('copies nothing after a restore queued before it', async () => {
+  const backup: db.Data = { wines: [makeWine()], tastings: [], cellars: [cellar('home')], movements: [mv({ id: 'a', quantity: 1, cellarId: 'home' })], racks: [rack], placements: [] }
+  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(backup))
+  store.racks = [rack]
+  store.movements = [mv({ id: 'a', quantity: 1, cellarId: 'home' })]
+
+  const restored = restore(backup, [])
+  const copied = copyBottle('w1', [{ rackId: 'r', layer: 0, row: 1, column: 0 }])
+  await release(restored, copied)
+
+  expect(await copied).toBe(false)
+  expect(db.putMovements).not.toHaveBeenCalled()
+  expect(store.placements).toEqual([])
 })
