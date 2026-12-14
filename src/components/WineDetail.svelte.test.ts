@@ -8,7 +8,7 @@ import { settings } from '../lib/settings.svelte'
 import { SHEET_DEBOUNCE_MS } from '../lib/sheetFile.svelte'
 import { applyImport, patchWine, restore, store } from '../lib/store.svelte'
 import { emptySheet } from '../lib/tasting'
-import { fakeJpeg, makeMovement, makeTasting, makeWine } from '../lib/testing'
+import { deferred, fakeJpeg, makeMovement, makeTasting, makeWine } from '../lib/testing'
 import { transcribeWine } from '../lib/transcribe'
 import WineDetail from './WineDetail.svelte'
 
@@ -215,8 +215,8 @@ it('shows the site below the place and the designation as a chip, and saves an e
 
 const pickPhoto = (input: HTMLInputElement) =>
   fireEvent.change(input, { target: { files: [new File(['label'], 'label.jpg', { type: 'image/jpeg' })] } })
-const photoInput = (label: string) => screen.getByText(label).querySelector<HTMLInputElement>('input[type=file]')!
-const thumbs = () => screen.queryAllByRole('button', { name: /^Open photo/ })
+const photoInput = (label: string) => screen.getByLabelText<HTMLInputElement>(label, { selector: 'input[type=file]' })
+const thumbs = () => [...document.querySelectorAll<HTMLButtonElement>('.photos button.open')]
 
 /** Saves the open editor, releasing its write. */
 async function saveEditor() {
@@ -465,7 +465,7 @@ it('adds a first photo from the single button of the wine page', async () => {
 it('adds a photo from the wine page viewer after the existing ones and shows it', async () => {
   store.wines = [makeWine({ photoIds: ['a', 'b'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await fireEvent.click(thumbs()[0])
   await pickPhoto(photoInput('Add picture'))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
@@ -483,8 +483,8 @@ it('offers Take, Add and Replace next to Crop in the wine page viewer', async ()
   const actions = [...screen.getByRole('dialog').querySelectorAll('.tools > *')]
   expect(actions.map((e) => e.getAttribute('aria-label') ?? e.textContent!.trim())).toEqual([
     'Make cover',
-    'Take picture',
-    'Add picture',
+    'Take',
+    'Add',
     'Crop',
     'Replace',
     'Remove',
@@ -494,7 +494,7 @@ it('offers Take, Add and Replace next to Crop in the wine page viewer', async ()
 it('disables adding in the wine page viewer at the limit, but not replacing', async () => {
   store.wines = [makeWine({ photoIds: ['1', '2', '3', '4', '5', '6'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await fireEvent.click(thumbs()[0])
   expect(photoInput('Take picture').disabled).toBe(true)
   expect(photoInput('Add picture').disabled).toBe(true)
   expect(photoInput('Replace').disabled).toBe(false)
@@ -520,7 +520,7 @@ it('tells in the viewer when a picture cannot replace the one shown', async () =
   vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
   store.wines = [makeWine({ photoIds: ['a', 'b'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await fireEvent.click(thumbs()[0])
   await pickPhoto(photoInput('Replace'))
 
   expect(await screen.findByText('The photo could not be replaced. Try again.')).toBeTruthy()
@@ -544,7 +544,7 @@ it('removes a photo from the wine page viewer once confirmed', async () => {
   vi.stubGlobal('confirm', vi.fn(() => true))
   store.wines = [makeWine({ photoIds: ['a', 'b'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await fireEvent.click(thumbs()[0])
   await fireEvent.click(button('Remove'))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
@@ -950,4 +950,64 @@ it('dates the sheet anew after midnight', async () => {
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('drops a replace whose picture was still processed when a backup was restored', async () => {
+  const processed = deferred<Blob>()
+  vi.mocked(processPhoto).mockReturnValueOnce(processed.promise)
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(thumbs()[0])
+  await pickPhoto(photoInput('Replace'))
+
+  const wines = $state.snapshot(store.wines)
+  vi.mocked(db.loadAll).mockResolvedValue({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] })
+  await restore({ wines, tastings: [], cellars: [home], movements: [], racks: [], placements: [] }, [])
+  processed.resolve(new Blob(['resized'], { type: 'image/jpeg' }))
+
+  expect(await screen.findAllByText('The photo could not be replaced. Try again.')).not.toHaveLength(0)
+  expect(db.putWine).not.toHaveBeenCalled()
+  expect(store.wines[0].photoIds).toEqual(['a', 'b'])
+})
+
+it('tells on the wine page when an add fails after the viewer was closed', async () => {
+  const processed = deferred<Blob>()
+  vi.mocked(processPhoto).mockReturnValueOnce(processed.promise)
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(thumbs()[0])
+  await pickPhoto(photoInput('Add picture'))
+  await fireEvent.click(button('Close'))
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('Preparing picture…')).toBeTruthy()
+
+  processed.reject(new Error('decode'))
+  expect(await screen.findByText('The photo could not be added. Try again.')).toBeTruthy()
+})
+
+it('opens the photos from the hero glyph when the cover does not load', async () => {
+  store.wines = [makeWine({ photoIds: ['a'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(thumbs()).toHaveLength(0)
+
+  await fireEvent.click(button('Open photo 1'))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  expect(photoInput('Replace')).toBeTruthy()
+})
+
+it('shows the new photo in the viewer once it replaced the one shown', async () => {
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => ({ id, blob: new Blob([id]), text: `text of ${id}` }))
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(thumbs()[1])
+  const text = () => screen.getByLabelText<HTMLTextAreaElement>('Text on the label').value
+  await vi.waitFor(() => expect(text()).toBe('text of b'))
+  await pickPhoto(photoInput('Replace'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds[1]).not.toBe('b'))
+  const replaced = store.wines[0].photoIds[1]
+  await vi.waitFor(() => expect(text()).toBe(`text of ${replaced}`))
+  expect(screen.getByText('2 of 2')).toBeTruthy()
 })

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getPhoto, putPhotos } from '../lib/db'
 import { cropPhoto, renderCrop } from '../lib/photo'
 import { savePhotoTexts, store } from '../lib/store.svelte'
-import { makeWine } from '../lib/testing'
+import { deferred, makeWine } from '../lib/testing'
 import type { Photo } from '../lib/types'
 import PhotoStrip from './PhotoStrip.svelte'
 import PhotoViewer from './PhotoViewer.svelte'
@@ -52,6 +52,8 @@ const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('b
 const stage = () => document.querySelector<HTMLElement>('.stage')!
 const image = () => document.querySelector<HTMLImageElement>('.stage img')
 const transform = () => image()!.style.transform
+const fileInput = (label: string) => screen.getByLabelText<HTMLInputElement>(label, { selector: 'input[type=file]' })
+const picture = new File(['x'], 'x.jpg', { type: 'image/jpeg' })
 
 /** Center-relative points of the 400 × 800 stage, as client coordinates. */
 const at = (x: number, y: number) => ({ clientX: 200 + x, clientY: 400 + y })
@@ -404,17 +406,74 @@ it('closes once a photo whose text failed to save is removed', async () => {
 
 it('offers adding and replacing only when the caller saves them', async () => {
   render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, oncrop: vi.fn() })
-  for (const label of ['Take picture', 'Add picture', 'Replace']) expect(screen.queryByText(label)).toBeNull()
+  for (const label of ['Take picture', 'Add picture', 'Replace']) expect(screen.queryByLabelText(label)).toBeNull()
 })
 
 it('tells when a picked photo could not be added, and stays on the photo shown', async () => {
   const onadd = vi.fn(async () => null)
   render(PhotoViewer, { ids: ['a', 'b'], start: 1, load: loadAll, onclose: () => {}, onadd })
-  const input = screen.getByText('Add picture').querySelector('input')!
+  const input = fileInput('Add picture')
   const file = new File(['x'], 'x.jpg', { type: 'image/jpeg' })
   await fireEvent.change(input, { target: { files: [file] } })
 
   expect(await screen.findByText('The photo could not be added. Try again.')).toBeTruthy()
   expect(onadd).toHaveBeenCalledWith(file)
   expect(screen.getByText('2 of 2')).toBeTruthy()
+})
+
+it('adds a picture taken with the camera', async () => {
+  const onadd = vi.fn(async () => 'c')
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, onadd })
+  const input = fileInput('Take picture')
+  expect(input.getAttribute('capture')).toBe('environment')
+  await fireEvent.change(input, { target: { files: [picture] } })
+  expect(onadd).toHaveBeenCalledWith(picture)
+})
+
+it('holds the viewer on its photo while a picked file is saved', async () => {
+  const add = deferred<string | null>()
+  const ontext = vi.fn(async () => true)
+  render(PhotoViewer, { ids: ['a', 'b', 'c'], start: 1, load: loadAll, onclose: () => {}, onadd: () => add.promise, onreplace: vi.fn(), onremove: vi.fn(), oncover: vi.fn(), oncrop: vi.fn(), ontext })
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await fireEvent.change(fileInput('Add picture'), { target: { files: [picture] } })
+
+  for (const name of ['Previous photo', 'Next photo', 'Make cover', 'Crop', 'Remove']) expect(button(name).disabled).toBe(true)
+  for (const label of ['Take picture', 'Add picture', 'Replace']) expect(fileInput(label).disabled).toBe(true)
+  expect(text.readOnly).toBe(true)
+  await fireEvent.keyDown(window, { key: 'ArrowRight' })
+  await drag({ x: 100, y: 0 }, { x: -100, y: 0 })
+  expect(screen.getByText('2 of 3')).toBeTruthy()
+
+  add.resolve(null)
+  await vi.waitFor(() => expect(button('Crop').disabled).toBe(false))
+  expect(text.readOnly).toBe(false)
+  expect(button('Next photo').disabled).toBe(false)
+})
+
+it('saves the text typed before replacing, so a failed replace keeps it', async () => {
+  const replace = deferred<string | null>()
+  const ontext = vi.fn(async () => true)
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {}, onreplace: () => replace.promise, ontext })
+  const text = await screen.findByLabelText<HTMLTextAreaElement>('Text on the label')
+  await fireEvent.input(text, { target: { value: 'MUSAR' } })
+  await fireEvent.change(fileInput('Replace'), { target: { files: [picture] } })
+  await vi.waitFor(() => expect(ontext).toHaveBeenCalledWith('a', 'MUSAR'))
+
+  replace.resolve(null)
+  expect(await screen.findByText('The photo could not be replaced. Try again.')).toBeTruthy()
+  expect(text.value).toBe('MUSAR')
+})
+
+it('clears a pick error once another photo is shown', async () => {
+  render(PhotoViewer, { ids: ['a', 'b'], load: loadAll, onclose: () => {}, onreplace: async () => null })
+  await fireEvent.change(fileInput('Replace'), { target: { files: [picture] } })
+  expect(await screen.findByText('The photo could not be replaced. Try again.')).toBeTruthy()
+
+  await fireEvent.click(button('Next photo'))
+  expect(screen.queryByText('The photo could not be replaced. Try again.')).toBeNull()
+})
+
+it('disables adding and replacing when the caller asks', async () => {
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, onadd: vi.fn(), onreplace: vi.fn(), pickDisabled: true })
+  for (const label of ['Take picture', 'Add picture', 'Replace']) expect(fileInput(label).disabled).toBe(true)
 })

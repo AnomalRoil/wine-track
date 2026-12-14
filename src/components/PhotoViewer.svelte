@@ -4,6 +4,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { pickedFile } from '../lib/fileInput'
   import { t } from '../lib/i18n.svelte'
   import { MAX_PHOTOS } from '../lib/photos'
   import { photoTextRevision } from '../lib/store.svelte'
@@ -12,7 +13,6 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
   import Icon from './Icon.svelte'
   import ModalDialog from './ModalDialog.svelte'
   import PhotoCrop from './PhotoCrop.svelte'
-  import { pickedFile } from './PhotoPicker.svelte'
 
   let {
     ids,
@@ -25,6 +25,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     ontext,
     onadd,
     onreplace,
+    pickDisabled = false,
   }: {
     ids: string[]
     start?: number
@@ -40,6 +41,8 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     onadd?: (file: File) => Promise<string | null>
     /** Saves `file` in place of photo `id` and gives the new photo's id, or null when it could not. */
     onreplace?: (id: string, file: File) => Promise<string | null>
+    /** Disables adding and replacing, e.g. while a backup is restored. */
+    pickDisabled?: boolean
   } = $props()
 
   const titleId = `viewer-${crypto.randomUUID()}`
@@ -67,7 +70,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
   let saving: { id: string; text: string; done: Promise<boolean> } | null = null
   /** The photo whose crop is being saved: the crop carries its text. */
   let replacing: string | null = null
-  /** A picked file being saved, and the error of the last one. */
+  /** A picked file being saved, which holds the viewer on its photo, and the error of the last one. */
   let picking = $state(false)
   let pickFailed = $state<'add' | 'replace' | null>(null)
   const full = $derived(ids.length >= MAX_PHOTOS)
@@ -106,6 +109,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
       url = null
       text = ''
       textFailed = false
+      pickFailed = null
     })
     // Untracked: a form changing its unsaved photos, e.g. their text, must not reload the one shown.
     untrack(() => load(id))
@@ -140,6 +144,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
   })
 
   function go(step: number) {
+    if (picking) return
     const next = index + step
     if (next >= 0 && next < ids.length) currentId = ids[next]
   }
@@ -282,16 +287,16 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     const file = pickedFile(e)
     if (!file) return
     const id = currentId
+    // The text typed is saved first: a failed replace must keep it, a done one drops it with the photo.
+    void saveText()
     picking = true
     pickFailed = null
-    if (kind === 'replace') replacing = id
     try {
       const added = await (kind === 'add' ? onadd!(file) : onreplace!(id, file)).catch(() => null)
       if (added === null) pickFailed = kind
       else if (ids.includes(added)) currentId = added
     } finally {
       picking = false
-      replacing = null
     }
   }
 
@@ -359,37 +364,37 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     </div>
     <div class="actions">
       {#if ids.length > 1}
-        <button type="button" class="icon" aria-label={t('photos.previous')} disabled={index === 0} onclick={() => go(-1)}><Icon name="previous" /></button>
+        <button type="button" class="icon" aria-label={t('photos.previous')} disabled={picking || index === 0} onclick={() => go(-1)}><Icon name="previous" /></button>
       {/if}
       <div class="tools">
         {#if oncover && index > 0}
-          <button type="button" class="tonal" onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
+          <button type="button" class="tonal" disabled={picking} onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
         {/if}
         {#if onadd}
           <label class="button tonal">
-            <Icon name="camera" size={20} />{t('form.takePhoto')}
-            <input type="file" accept="image/*" capture="environment" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
+            <Icon name="camera" size={20} />{t('photos.take')}
+            <input type="file" accept="image/*" capture="environment" aria-label={t('form.takePhoto')} disabled={full || picking || pickDisabled} onchange={(e) => pick(e, 'add')} />
           </label>
           <label class="button tonal">
-            <Icon name="image" size={20} />{t('form.addPhoto')}
-            <input type="file" accept="image/*" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
+            <Icon name="image" size={20} />{t('photos.add')}
+            <input type="file" accept="image/*" aria-label={t('form.addPhoto')} disabled={full || picking || pickDisabled} onchange={(e) => pick(e, 'add')} />
           </label>
         {/if}
         {#if oncrop}
-          <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
+          <button type="button" class="tonal" disabled={!photo || picking} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
         {/if}
         {#if onreplace}
           <label class="button tonal">
             <Icon name="move" size={20} />{t('photos.replace')}
-            <input type="file" accept="image/*" disabled={picking} onchange={(e) => pick(e, 'replace')} />
+            <input type="file" accept="image/*" disabled={picking || pickDisabled} onchange={(e) => pick(e, 'replace')} />
           </label>
         {/if}
         {#if onremove}
-          <button type="button" class="icon" aria-label={t('photos.remove')} onclick={remove}><Icon name="trash" /></button>
+          <button type="button" class="icon" aria-label={t('photos.remove')} disabled={picking} onclick={remove}><Icon name="trash" /></button>
         {/if}
       </div>
       {#if ids.length > 1}
-        <button type="button" class="icon" aria-label={t('photos.next')} disabled={index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
+        <button type="button" class="icon" aria-label={t('photos.next')} disabled={picking || index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
       {/if}
     </div>
     {#if picking}<p class="note" role="status">{t('form.preparingPhoto')}</p>{/if}
@@ -402,6 +407,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
           bind:value={text}
           aria-label={t('photos.text')}
           rows="5"
+          readonly={picking}
           placeholder={photo.text === undefined ? t('photos.textUnread') : t('photos.textNone')}
           onchange={saveText}
         ></textarea>
@@ -490,7 +496,7 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     .actions .tonal {
       flex-direction: column;
       gap: 0.1rem;
-      width: 4.25rem;
+      min-width: 3.5rem;
       padding: 0.25rem;
       font-size: 0.7rem;
       line-height: 1.1;
@@ -499,7 +505,8 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     }
   }
 
-  .note {
+  .note,
+  .note.failed {
     margin: 0 1rem 0.5rem;
     text-align: center;
     opacity: 0.85;

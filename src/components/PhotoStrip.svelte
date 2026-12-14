@@ -18,6 +18,7 @@
     ontext,
     onadd,
     onreplace,
+    pickDisabled = false,
   }: {
     ids: string[]
     /** Photos taken in an open form, not stored yet. */
@@ -35,6 +36,7 @@
     ontext?: (id: string, text: string) => Promise<boolean> | boolean
     onadd?: (file: File) => Promise<string | null>
     onreplace?: (id: string, file: File) => Promise<string | null>
+    pickDisabled?: boolean
   } = $props()
 
   let urls = $state<Record<string, string>>({})
@@ -91,7 +93,7 @@
 {/if}
 
 {#if viewing !== null && ids.length > 0}
-  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} {ontext} {onadd} {onreplace} />
+  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} {ontext} {onadd} {onreplace} {pickDisabled} />
 {/if}
 
 <style>

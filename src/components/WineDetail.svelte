@@ -63,8 +63,8 @@
   let open = $state<'value' | 'drinkBy' | 'tasteAgain' | 'history' | null>(null)
   const photo = usePhotoUrl(() => wine?.photoIds[0])
   let strip = $state<PhotoStrip>()
-  let addingPhoto = $state(false)
-  let addPhotoFailed = $state(false)
+  let pickingPhoto = $state(false)
+  let pickFailed = $state<'add' | 'replace' | null>(null)
   let aging = $state<AgingPanel>()
   let sharing = $state(false)
   /** A sheet built after the tap, waiting for a second tap that may still open the share sheet. */
@@ -119,12 +119,14 @@
 
   /**
    * Saves the wine's photos as `next` makes them from the current ones, with `added` among them.
-   * A change queued behind another photo write applies to the list that write left.
+   * A change queued behind another photo write applies to the list that write left; a restore since `since` makes it stale.
    */
-  async function savePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<'saved' | 'failed' | 'stale'> {
-    if (!wine) return 'stale'
-    const id = wine.id
-    const since = storeGeneration()
+  async function savePhotos(
+    next: (ids: string[]) => string[],
+    added: Photo[] = [],
+    { id = wine?.id, since = storeGeneration() } = {},
+  ): Promise<'saved' | 'failed' | 'stale'> {
+    if (!id) return 'stale'
     for (;;) {
       const replaces = $state.snapshot(store.wines.find((w) => w.id === id)?.photoIds)
       const photoIds = replaces && next(replaces)
@@ -153,35 +155,37 @@
     return { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
   }
 
-  /** Adds `file` after the wine's photos; the new photo's id, or null when it was not added. */
-  async function addPhoto(file: File): Promise<string | null> {
-    if (!wine) return null
+  /**
+   * Saves the photo made from `file` as `save` does, and gives its id, or null when it was not saved.
+   * The wine page shows the progress and the failure too, which outlive a viewer closed meanwhile.
+   */
+  async function savePicked(kind: 'add' | 'replace', file: File, save: (photo: Photo) => Promise<boolean>): Promise<string | null> {
+    pickingPhoto = true
+    pickFailed = null
+    try {
+      const photo = await newPhoto(file)
+      if (await save(photo)) return photo.id
+    } catch {
+      // A picture that cannot be decoded fails like a refused save.
+    } finally {
+      pickingPhoto = false
+    }
+    pickFailed = kind
+    return null
+  }
+
+  /** Adds `file` after the wine's photos. */
+  function addPhoto(file: File): Promise<string | null> {
+    if (!wine) return Promise.resolve(null)
     const id = wine.id
     const since = storeGeneration()
-    try {
-      const photo = await newPhoto(file)
-      const saved = await addToWine(id, [photo], null, [], since)
-      return saved?.photoIds.includes(photo.id) ? photo.id : null
-    } catch {
-      return null
-    }
+    return savePicked('add', file, async (photo) => !!(await addToWine(id, [photo], null, [], since))?.photoIds.includes(photo.id))
   }
 
-  async function addFirstPhoto(file: File) {
-    addingPhoto = true
-    addPhotoFailed = false
-    addPhotoFailed = (await addPhoto(file)) === null
-    addingPhoto = false
-  }
-
-  /** Puts `file` in the place of photo `id`; the new photo's id, or null when it was not saved. */
-  async function replaceWith(id: string, file: File): Promise<string | null> {
-    try {
-      const photo = await newPhoto(file)
-      return (await savePhotos((ids) => replacePhoto(ids, id, photo.id), [photo])) === 'saved' ? photo.id : null
-    } catch {
-      return null
-    }
+  /** Puts `file` in the place of photo `photoId`. */
+  function replaceWith(photoId: string, file: File): Promise<string | null> {
+    const from = { id: wine?.id, since: storeGeneration() }
+    return savePicked('replace', file, async (photo) => (await savePhotos((ids) => replacePhoto(ids, photoId, photo.id), [photo], from)) === 'saved')
   }
 
   // No await may come before shareFile: iOS refuses share() once the tap's task has ended.
@@ -277,7 +281,7 @@
     </ModalDialog>
   {/if}
 
-  <WineHero {wine} photoUrl={photo.url} onopen={() => strip?.open(0)} />
+  <WineHero {wine} photoUrl={photo.url} onopen={wine.photoIds.length > 0 ? () => strip?.open(0) : undefined} />
 
   <section class="wine-photos">
     <PhotoStrip
@@ -292,12 +296,13 @@
       ontext={(id, text) => savePhotoTexts({ [id]: text })}
       onadd={addPhoto}
       onreplace={replaceWith}
+      pickDisabled={store.restoring}
     />
     {#if wine.photoIds.length === 0}
-      <PhotoPicker compact onpick={addFirstPhoto} disabled={addingPhoto || store.restoring} />
-      {#if addingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
-      {#if addPhotoFailed}<p class="error">{t('photos.addFailed')}</p>{/if}
+      <PhotoPicker compact onpick={addPhoto} disabled={pickingPhoto || store.restoring} />
     {/if}
+    {#if pickingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
+    {#if pickFailed}<p class="error">{t(pickFailed === 'add' ? 'photos.addFailed' : 'photos.replaceFailed')}</p>{/if}
   </section>
 
   <StockPanel wineId={wine.id} />
