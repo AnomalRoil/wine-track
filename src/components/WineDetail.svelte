@@ -8,7 +8,7 @@
   import { cellarName, rackName, slotLabel, wineLabel } from '../lib/labels'
   import { money } from '../lib/money'
   import { makeThumb, processPhoto } from '../lib/photo'
-  import { makeCover, MAX_PHOTOS, replacePhoto } from '../lib/photos'
+  import { makeCover, replacePhoto } from '../lib/photos'
   import { transcribeWine } from '../lib/transcribe'
   import { usePhotoUrl } from '../lib/photoUrl.svelte'
   import { useOverlay } from '../lib/overlay.svelte'
@@ -118,12 +118,11 @@
   }
 
   /**
-   * Saves the wine's photos as `next` makes them from the current ones, with `added` among them,
-   * and reports whether it did. A change queued behind another photo write applies to the list
-   * that write left.
+   * Saves the wine's photos as `next` makes them from the current ones, with `added` among them.
+   * A change queued behind another photo write applies to the list that write left.
    */
-  async function changePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<boolean> {
-    if (!wine) return false
+  async function savePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<'saved' | 'failed' | 'stale'> {
+    if (!wine) return 'stale'
     const id = wine.id
     const since = storeGeneration()
     for (;;) {
@@ -132,33 +131,56 @@
       // Gone, restored, or the photo it changes was removed meanwhile.
       if (!photoIds || since !== storeGeneration() || !added.every((p) => photoIds.includes(p.id))) break
       const result = await patchWine(id, () => ({}), since, { photoIds, added, replaces })
-      if (result === 'saved') return true
-      if (result === 'failed') {
-        alert(t('form.saveFailed'))
-        return false
-      }
+      if (result === 'saved' || result === 'failed') return result
     }
-    alert(t('form.stale'))
-    return false
+    return 'stale'
+  }
+
+  /** Saves the wine's photos as savePhotos does, and reports whether it did, after alerting. */
+  async function changePhotos(next: (ids: string[]) => string[], added: Photo[] = []): Promise<boolean> {
+    const result = await savePhotos(next, added)
+    if (result === 'failed') alert(t('form.saveFailed'))
+    if (result === 'stale') alert(t('form.stale'))
+    return result === 'saved'
   }
 
   function removePhoto(id: string) {
     if (confirm(t('photos.removeConfirm'))) void changePhotos((ids) => ids.filter((x) => x !== id))
   }
 
-  async function addPhoto(file: File) {
-    if (!wine) return
+  async function newPhoto(file: File): Promise<Photo> {
+    const blob = await processPhoto(file)
+    return { id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }
+  }
+
+  /** Adds `file` after the wine's photos; the new photo's id, or null when it was not added. */
+  async function addPhoto(file: File): Promise<string | null> {
+    if (!wine) return null
     const id = wine.id
     const since = storeGeneration()
+    try {
+      const photo = await newPhoto(file)
+      const saved = await addToWine(id, [photo], null, [], since)
+      return saved?.photoIds.includes(photo.id) ? photo.id : null
+    } catch {
+      return null
+    }
+  }
+
+  async function addFirstPhoto(file: File) {
     addingPhoto = true
     addPhotoFailed = false
+    addPhotoFailed = (await addPhoto(file)) === null
+    addingPhoto = false
+  }
+
+  /** Puts `file` in the place of photo `id`; the new photo's id, or null when it was not saved. */
+  async function replaceWith(id: string, file: File): Promise<string | null> {
     try {
-      const blob = await processPhoto(file)
-      addPhotoFailed = !(await addToWine(id, [{ id: crypto.randomUUID(), blob, thumb: await makeThumb(blob) }], null, [], since))
+      const photo = await newPhoto(file)
+      return (await savePhotos((ids) => replacePhoto(ids, id, photo.id), [photo])) === 'saved' ? photo.id : null
     } catch {
-      addPhotoFailed = true
-    } finally {
-      addingPhoto = false
+      return null
     }
   }
 
@@ -263,16 +285,19 @@
       ids={wine.photoIds}
       cover
       thumbs={wine.photoIds.length > 1}
+      removeOnThumbs={false}
       onremove={removePhoto}
       oncover={(id) => changePhotos((ids) => makeCover(ids, id))}
       oncrop={(id, cropped) => changePhotos((ids) => replacePhoto(ids, id, cropped.id), [cropped])}
       ontext={(id, text) => savePhotoTexts({ [id]: text })}
+      onadd={addPhoto}
+      onreplace={replaceWith}
     />
-    {#if wine.photoIds.length < MAX_PHOTOS}
-      <PhotoPicker onpick={addPhoto} disabled={addingPhoto || store.restoring} />
+    {#if wine.photoIds.length === 0}
+      <PhotoPicker compact onpick={addFirstPhoto} disabled={addingPhoto || store.restoring} />
+      {#if addingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
+      {#if addPhotoFailed}<p class="error">{t('photos.addFailed')}</p>{/if}
     {/if}
-    {#if addingPhoto}<p class="muted" role="status">{t('form.preparingPhoto')}</p>{/if}
-    {#if addPhotoFailed}<p class="error">{t('photos.addFailed')}</p>{/if}
   </section>
 
   <StockPanel wineId={wine.id} />

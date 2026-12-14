@@ -449,17 +449,84 @@ it('offers no more photos once a wine has six', async () => {
   expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
 })
 
-it('adds a photo from the wine page after the existing ones', async () => {
-  store.wines = [makeWine({ photoIds: ['old'] })]
+it('adds a first photo from the single button of the wine page', async () => {
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  expect(screen.queryByText('Take picture')).toBeNull()
   await pickPhoto(photoInput('Add picture'))
   await vi.waitFor(() => expect(pending).toHaveLength(1))
   pending[0]()
 
-  await vi.waitFor(() => expect(store.wines[0].photoIds).toHaveLength(2))
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toHaveLength(1))
   const [wine, photos] = vi.mocked(db.putWine).mock.calls[0]
-  expect(wine.photoIds).toEqual(['old', photos![0].id])
-  expect(thumbs()).toHaveLength(2)
+  expect(wine.photoIds).toEqual([photos![0].id])
+  expect(screen.queryByText('Add picture')).toBeNull()
+})
+
+it('adds a photo from the wine page viewer after the existing ones and shows it', async () => {
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await pickPhoto(photoInput('Add picture'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toHaveLength(3))
+  const [wine, photos] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(['a', 'b', photos![0].id])
+  await vi.waitFor(() => expect(screen.getByText('3 of 3')).toBeTruthy())
+})
+
+it('offers Take, Add and Replace next to Crop in the wine page viewer', async () => {
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
+  const actions = [...screen.getByRole('dialog').querySelectorAll('.actions > :is(button, label)')]
+  expect(actions.map((e) => e.getAttribute('aria-label') ?? e.textContent!.trim())).toEqual([
+    'Previous photo',
+    'Make cover',
+    'Take picture',
+    'Add picture',
+    'Crop',
+    'Replace',
+    'Remove',
+    'Next photo',
+  ])
+})
+
+it('disables adding in the wine page viewer at the limit, but not replacing', async () => {
+  store.wines = [makeWine({ photoIds: ['1', '2', '3', '4', '5', '6'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  expect(photoInput('Take picture').disabled).toBe(true)
+  expect(photoInput('Add picture').disabled).toBe(true)
+  expect(photoInput('Replace').disabled).toBe(false)
+  expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
+})
+
+it('replaces the photo shown in the wine page viewer, keeping its place', async () => {
+  store.wines = [makeWine({ photoIds: ['a', 'b', 'c'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
+  await pickPhoto(photoInput('Replace'))
+  await vi.waitFor(() => expect(pending).toHaveLength(1))
+  pending[0]()
+
+  await vi.waitFor(() => expect(store.wines[0].photoIds).toHaveLength(3))
+  const [wine, photos, , dropped] = vi.mocked(db.putWine).mock.calls[0]
+  expect(wine.photoIds).toEqual(['a', photos![0].id, 'c'])
+  expect(dropped).toEqual(['b'])
+  expect(screen.getByText('2 of 3')).toBeTruthy()
+})
+
+it('tells in the viewer when a picture cannot replace the one shown', async () => {
+  vi.mocked(processPhoto).mockRejectedValueOnce(new Error('decode'))
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
+  render(WineDetail, { wineId: 'w1', onclose: () => {} })
+  await fireEvent.click(screen.getByRole('button', { name: 'Open photo 1' }))
+  await pickPhoto(photoInput('Replace'))
+
+  expect(await screen.findByText('The photo could not be replaced. Try again.')).toBeTruthy()
+  expect(store.wines[0].photoIds).toEqual(['a', 'b'])
 })
 
 it('makes another photo the cover from the wine page viewer', async () => {
@@ -677,16 +744,17 @@ it('keeps an unfinished date typed while a failed clear was pending', async () =
   expect(input.value).toBe('')
 })
 
-it('offers adding photos on the wine page and their full editing in the edit page', async () => {
-  store.wines = [makeWine({ photoIds: ['old'] })]
+it('shows no picture buttons on the wine page of a wine with photos, and all of them in the edit page', async () => {
+  store.wines = [makeWine({ photoIds: ['a', 'b'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
-  expect(screen.getByText('Take picture')).toBeTruthy()
+  expect(thumbs()).toHaveLength(2)
+  for (const label of ['Take picture', 'Add picture']) expect(screen.queryByText(label)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Remove picture' })).toBeNull()
 
   await fireEvent.click(button('Edit wine'))
 
   for (const label of ['Take picture', 'Add picture']) expect(screen.getByText(label)).toBeTruthy()
-  expect(button('Remove picture')).toBeTruthy()
+  expect(screen.getAllByRole('button', { name: 'Remove picture' })).toHaveLength(2)
 })
 
 it('ignores a late-resolving photo after switching and revokes the active URL on unmount', async () => {
