@@ -19,7 +19,7 @@ beforeEach(() => {
 })
 
 /** Restores `tastings` and `photos` as the database would store and reload them. */
-function restoreWith(tastings: Tasting[], photos: Photo[] = []): Promise<void> {
+function restoreWith(tastings: Tasting[], photos: Photo[] = []): Promise<number> {
   vi.mocked(db.replaceAll).mockImplementation(async (data) => void vi.mocked(db.loadAll).mockResolvedValue(data))
   return restore({ wines: $state.snapshot(store.wines), tastings, cellars: [], movements: [], racks: [], placements: [] }, photos)
 }

@@ -209,6 +209,19 @@ it('drops the photo references a restored backup has no image for', async () => 
   expect(restored.tastings[0].sheet?.photoIds).toEqual(['kept'])
 })
 
+it('restores a wine over the photo limit without storing the images it cut', async () => {
+  const eight = ['1', '2', '3', '4', '5', '6', '7', '8']
+  const backup: db.Data = { wines: [makeWine({ photoIds: eight })], tastings: [], cellars: [cellar('home')], movements: [], racks: [], placements: [] }
+  vi.mocked(db.loadAll).mockResolvedValue(structuredClone(backup))
+  const restored = restore(backup, eight.map((id) => ({ id, blob: new Blob() })))
+  await release(restored)
+
+  expect(await restored).toBe(2)
+  const [data, photos] = vi.mocked(db.replaceAll).mock.calls[0]
+  expect(data.wines[0].photoIds).toEqual(eight.slice(0, 6))
+  expect(photos.map((p) => p.id)).toEqual(eight.slice(0, 6))
+})
+
 it('empties the last slot when two queued removals take both bottles', async () => {
   const bottle = place({ rackId: 'r', layer: 0, row: 0, column: 0 }, 'w1')
   store.racks = [rack]
@@ -522,7 +535,7 @@ it('keeps edits made to a duplicate while its photo was processing', async () =>
   processed()
   await release(added)
 
-  expect(await added).toMatchObject({ name: 'Renamed', wished: true, photoIds: ['p'] })
+  expect((await added)?.wine).toMatchObject({ name: 'Renamed', wished: true, photoIds: ['p'] })
   expect(store.wines).toEqual([expect.objectContaining({ name: 'Renamed', wished: true, photoIds: ['p'] })])
   expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[0]).toEqual(store.wines[0])
   expect(store.movements.map((m) => m.id)).toEqual(['m'])
@@ -568,7 +581,7 @@ it('appends the photo of a capture after the photos a duplicate gained meanwhile
   processed()
   await release(added)
 
-  expect(await added).toMatchObject({ photoIds: ['mine', 'p'] })
+  expect(await added).toMatchObject({ wine: { photoIds: ['mine', 'p'] }, dropped: 0 })
   expect(vi.mocked(db.putWine).mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ id: 'p' })])
   expect(store.movements.map((m) => m.id)).toEqual(['m'])
 })
@@ -833,8 +846,20 @@ it('adds photos to a wine only as far as they fit', async () => {
   const added = addToWine('w1', photos, null, [], storeGeneration())
   await release(added)
 
-  expect((await added)?.photoIds).toEqual(['1', '2', '3', '4', '5', 'a'])
+  expect(await added).toMatchObject({ wine: { photoIds: ['1', '2', '3', '4', '5', 'a'] }, dropped: 1 })
   expect(vi.mocked(db.putWine).mock.calls[0][1]).toEqual([photos[0]])
+})
+
+it('reports the photos a full wine could not take', async () => {
+  const six = ['1', '2', '3', '4', '5', '6']
+  store.wines = [makeWine({ photoIds: six })]
+  const photos = ['a', 'b'].map((id) => ({ id, blob: new Blob() }))
+  const added = addToWine('w1', photos, null, [mv({ id: 'm', wineId: 'w1', cellarId: 'home' })], storeGeneration())
+  await release(added)
+
+  expect(await added).toMatchObject({ wine: { photoIds: six }, dropped: 2 })
+  expect(vi.mocked(db.putWine).mock.calls[0][1]).toEqual([])
+  expect(store.movements.map((m) => m.id)).toEqual(['m'])
 })
 
 it('keeps the wine and its photo when an edit with a picture fails to write', async () => {
@@ -931,7 +956,7 @@ describe('tasted-only wines', () => {
     const since = storeGeneration()
     const wine = addToWine('w1', [], null, [], since)
     await release(wine)
-    expect(await wine).toEqual(store.wines[0])
+    expect((await wine)?.wine).toEqual(store.wines[0])
     const saved = saveTasting(makeTasting(), { since })
     await release(saved)
 
