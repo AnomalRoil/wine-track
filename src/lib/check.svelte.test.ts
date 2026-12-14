@@ -42,7 +42,12 @@ beforeAll(async () => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
   vi.mocked(db.getCheck).mockResolvedValue(undefined)
   store.loaded = true
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    locks: { request: (_: string, options: LockOptions, task: (lock: Lock | null) => unknown) => Promise.resolve(task({} as Lock)) },
+  })
   await initCheck()
+  vi.unstubAllGlobals()
 })
 
 beforeEach(() => {
@@ -109,51 +114,6 @@ describe('the Claude pass', () => {
     resumeCheck()
     await vi.waitFor(() => expect(showNotification).toHaveBeenCalledWith('The collection check is done.', { tag: 'check' }))
     expect(check.finished).toBe(true)
-  })
-
-  it('keeps in the queue a wine another window added before starting the check', async () => {
-    vi.mocked(db.putCheck).mockClear()
-    const added = makeWine({ id: 'c', name: 'C' })
-    vi.mocked(db.loadAll).mockResolvedValue({ wines: [...$state.snapshot(store.wines), added], tastings: [], cellars: [], movements: [], racks: [], placements: [] })
-    vi.mocked(db.putCellars).mockResolvedValue()
-    vi.mocked(db.getCheck).mockResolvedValue(withRun('paused', ['c', 'a']))
-    const other = new BroadcastChannel('wine-track-check')
-    other.postMessage('saved')
-    other.close()
-    await vi.waitFor(() => expect(check.state?.run?.queue).toEqual(['c', 'a']))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(check.state!.run!.queue).toEqual(['c', 'a'])
-    expect(db.putCheck).not.toHaveBeenCalled()
-  })
-
-  it('mirrors a correction another window applied without requeueing the wine or saving', async () => {
-    const corrected = makeWine({ id: 'a', name: 'A', vintage: 2018, photoIds: ['p1'] })
-    const before = wineHash(store.wines[0])
-    check.state = withRun('paused', ['b'], ['a'], { a: { hash: before, checkedAt: 1, answer: answer() } })
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    vi.mocked(db.putCheck).mockClear()
-    vi.mocked(db.loadAll).mockResolvedValue({ wines: [corrected, $state.snapshot(store.wines[1])], tastings: [], cellars: [], movements: [], racks: [], placements: [] })
-    vi.mocked(db.putCellars).mockResolvedValue()
-    vi.mocked(db.getCheck).mockResolvedValue(withRun('paused', ['b'], ['a'], { a: { hash: wineHash(corrected), checkedAt: 3, answer: answer() } }))
-    const other = new BroadcastChannel('wine-track-check')
-    other.postMessage('saved')
-    other.close()
-    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(wineHash(corrected)))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(check.state!.run).toMatchObject({ queue: ['b'], done: ['a'] })
-    expect(db.putCheck).not.toHaveBeenCalled()
-  })
-
-  it('makes no call while another window runs the check', async () => {
-    let release = () => {}
-    const held = new Promise<void>((resolve) => (release = resolve))
-    vi.stubGlobal('navigator', { ...navigator, onLine: true, locks: { request: (_: string, task: () => Promise<void>) => held.then(task) } })
-    check.state = withRun('paused', ['a'])
-    resumeCheck()
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(checkWine).not.toHaveBeenCalled()
-    release()
-    await vi.waitFor(() => expect(check.state!.run).toMatchObject({ status: 'done' }))
   })
 })
 

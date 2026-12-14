@@ -34,6 +34,8 @@ export const check = $state({
   state: null as CheckState | null,
   /** A Claude pass finished while the app was open, and the user has not seen it yet. */
   finished: false,
+  /** Another window of the app runs the check, so this one only shows it and never saves it. */
+  elsewhere: false,
 })
 
 /** Region of each LWIN code the collection uses, read once per check. */
@@ -82,17 +84,14 @@ const writes = serial()
 /** Saving the check failed, so the run must not go on making calls it cannot record. */
 class SaveError extends Error {}
 
-/** Tells the other windows of the app that the check was saved. */
-let channel: BroadcastChannel | null = null
-
 /** Sets the state at once, so the next step reads it, and saves it in turn; rejects with a SaveError. */
 function commit(next: CheckState | null): Promise<void> {
+  if (check.elsewhere) return Promise.resolve()
   const finished = next?.run?.status === 'done' && check.state?.run?.status === 'running'
   check.state = next
   const saved = next ? $state.snapshot(next) : null
   return writes(() => (saved ? db.putCheck(saved) : db.deleteCheck())).then(
     () => {
-      channel?.postMessage('saved')
       if (finished) finish()
     },
     (e) => {
@@ -130,49 +129,79 @@ let call: AbortController | null = null
 let driving = false
 let hides = 0
 
-/** Runs `task` while no other window of the app runs the check. */
-function exclusive(task: () => Promise<void>): Promise<void> {
-  return navigator.locks ? navigator.locks.request('wine-track-check', task) : task()
+const LOCK = 'wine-track-check'
+
+/** Held until the window closes, so that only one window runs and saves the check. */
+const forever = new Promise<void>(() => {})
+
+/** Takes the lock when free, or waits for it, showing the check read-only meanwhile. */
+async function claim(): Promise<void> {
+  const locks = navigator.locks
+  if (!locks) return
+  const held = await new Promise<boolean>((resolve) => {
+    locks
+      .request(LOCK, { ifAvailable: true }, (lock) => {
+        resolve(lock !== null)
+        return lock ? forever : undefined
+      })
+      .catch((e) => {
+        console.error('Taking the check lock failed', e)
+        resolve(true)
+      })
+  })
+  if (held) return
+  check.elsewhere = true
+  locks
+    .request(LOCK, async () => {
+      await read()
+      check.elsewhere = false
+      wake()
+      return forever
+    })
+    .catch((e) => console.error('Taking over the check failed', e))
 }
 
-/** The check as last saved, which another window may have moved on; the one in memory when none is saved. */
-async function reload(): Promise<void> {
-  const saved = await writes(() => db.getCheck())
-  if (saved) check.state = saved
+/** Reads the wines and the check again, which the window running the check may have changed. */
+async function read(): Promise<void> {
+  await reloadStore()
+  check.state = (await db.getCheck()) ?? null
+  if (check.state) await loadRegions()
+}
+
+function refresh(): void {
+  if (!check.elsewhere || document.visibilityState !== 'visible') return
+  read().catch((e) => console.error('Reading the check failed', e))
 }
 
 /** Runs the Claude pass while it is running and the app is in view. */
 function kick(): void {
-  if (driving || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
+  if (driving || check.elsewhere || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
   driving = true
-  exclusive(async () => {
-    await reload()
-    await drive({
-      state: () => (check.state ? $state.snapshot(check.state) : null),
-      commit,
-      check: async (wineId) => {
-        const found = store.wines.find((w) => w.id === wineId)
-        if (!found) return { ok: false, kind: 'error', detail: 'deleted' }
-        const wine = $state.snapshot(found)
-        call = new AbortController()
-        const signal = call.signal
-        const texts = await photoTexts(wine.photoIds)
-        return checkWine(settings, check.state!.run!.model, wine, {
-          locale: settings.locale,
-          texts,
-          findings: auditWine(wine, context()),
-          signal,
-        })
-      },
-      hash: (wineId) => {
-        const wine = store.wines.find((w) => w.id === wineId)
-        return wine ? wineHash(wine) : null
-      },
-      active: () => document.visibilityState === 'visible',
-      hides: () => hides,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-      now: Date.now,
-    })
+  drive({
+    state: () => (check.state ? $state.snapshot(check.state) : null),
+    commit,
+    check: async (wineId) => {
+      const found = store.wines.find((w) => w.id === wineId)
+      if (!found) return { ok: false, kind: 'error', detail: 'deleted' }
+      const wine = $state.snapshot(found)
+      call = new AbortController()
+      const signal = call.signal
+      const texts = await photoTexts(wine.photoIds)
+      return checkWine(settings, check.state!.run!.model, wine, {
+        locale: settings.locale,
+        texts,
+        findings: auditWine(wine, context()),
+        signal,
+      })
+    },
+    hash: (wineId) => {
+      const wine = store.wines.find((w) => w.id === wineId)
+      return wine ? wineHash(wine) : null
+    },
+    active: () => document.visibilityState === 'visible',
+    hides: () => hides,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: Date.now,
   })
     .catch((e) => {
       console.error('The collection check failed', e)
@@ -188,6 +217,7 @@ function kick(): void {
 
 /** Goes on with the pass when the app comes into view or back online, resuming one the connection stopped. */
 function wake(): void {
+  if (check.elsewhere) return
   const run = check.state?.run
   if (run?.status === 'stopped' && run.stopReason === 'offline' && navigator.onLine && document.visibilityState === 'visible') {
     save(resumeRun($state.snapshot(check.state!), Date.now()))
@@ -198,36 +228,24 @@ function wake(): void {
 function onVisibility() {
   if (document.visibilityState === 'hidden') hides++
   wake()
+  refresh()
 }
 
 /** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
 const applying = new Set<string>()
 
-/** Mirroring another window's save, whose wines and check only match once both are read. */
-let syncing = $state(false)
-
 /** Reads the saved check and goes on with its Claude pass whenever the app is in view. */
 export async function initCheck(): Promise<void> {
+  await claim()
   check.state = (await db.getCheck()) ?? null
   if (check.state) await loadRegions()
   document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('focus', refresh)
   window.addEventListener('online', wake)
-  if (typeof BroadcastChannel !== 'undefined') {
-    channel = new BroadcastChannel('wine-track-check')
-    // The wines too, which the check queue refers to: wines this window does not know would leave it.
-    channel.onmessage = () => {
-      syncing = true
-      reloadStore()
-        .then(() => db.getCheck())
-        .then((saved) => (check.state = saved ?? null))
-        .catch((e) => console.error('Reading the check failed', e))
-        .finally(() => (syncing = false))
-    }
-  }
   $effect.root(() => {
     // A wine this run checked goes back in the queue when edited while the pass is ongoing.
     $effect(() => {
-      if (syncing) return
+      if (check.elsewhere) return
       const state = check.state
       if (!ongoing(state?.run ?? null)) return
       const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : wineHash(w)]))
@@ -239,7 +257,7 @@ export async function initCheck(): Promise<void> {
     $effect(() => {
       const photos = new Set(changedPhotoTexts())
       untrack(() => {
-        if (!check.state || photos.size === 0) return
+        if (check.elsewhere || !check.state || photos.size === 0) return
         const wines = store.wines.filter((w) => w.photoIds.some((id) => photos.has(id))).map((w) => w.id)
         const current = $state.snapshot(check.state)
         const next = markStale(current, wines, Date.now())
