@@ -42,12 +42,7 @@ beforeAll(async () => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
   vi.mocked(db.getCheck).mockResolvedValue(undefined)
   store.loaded = true
-  vi.stubGlobal('navigator', {
-    ...navigator,
-    locks: { request: (_: string, options: LockOptions, task: (lock: Lock | null) => unknown) => Promise.resolve(task({} as Lock)) },
-  })
   await initCheck()
-  vi.unstubAllGlobals()
 })
 
 beforeEach(() => {

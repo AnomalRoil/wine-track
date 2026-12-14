@@ -115,7 +115,7 @@ it('shows a check another window runs without the controls that change it', () =
   check.state = startRun(newCheck(1), ['b'], 'all', 'claude-sonnet-5-5', 2)
   check.elsewhere = true
   render(CheckCollection, { onopen: () => {} })
-  expect(screen.getByText('Check running in another window')).toBeTruthy()
+  expect(screen.getByText('Check open in another window')).toBeTruthy()
   expect(screen.getByText('0 of 1 checked')).toBeTruthy()
   for (const name of ['Pause', 'Cancel check', 'Clear results', 'Dismiss']) expect(screen.queryByRole('button', { name })).toBeNull()
 })
