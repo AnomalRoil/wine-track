@@ -31,7 +31,7 @@ const wines = () => [makeWine({ id: 'a', name: 'A', vintage: 2015 }), makeWine({
 /** A check that answered for `a` as it is in `wines`, with `b` left in the queue. */
 function partial(wines: Wine[], status: 'paused' | 'stopped'): CheckState {
   const state = startRun(newCheck(1), ['a', 'b'], 'all', 'claude-sonnet-5-5', 2)
-  return { ...state, checked: { a: { hash: wineHash(wines[0]), checkedAt: 3, answer } }, run: { ...state.run!, status, queue: ['b'], done: ['a'] } }
+  return { ...state, checked: { a: { hash: wineHash(wines[0], []), checkedAt: 3, answer } }, run: { ...state.run!, status, queue: ['b'], done: ['a'] } }
 }
 
 function loads(wines: Wine[]) {

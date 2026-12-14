@@ -5,7 +5,6 @@ import {
   afterReview,
   cancelRun,
   drive,
-  markStale,
   newCheck,
   pauseRun,
   progress,
@@ -26,7 +25,6 @@ const fail = (kind: FailureKind, detail?: string): Result<CheckAnswer> => ({ ok:
 interface Harness {
   saved: CheckState
   hashes: Map<string, string>
-  texts: Map<string, string>
   asked: string[]
   sleeps: number[]
   active: boolean
@@ -42,7 +40,6 @@ function harness(ids: string[], answers: Record<string, Result<CheckAnswer>[]> =
   const h: Harness = {
     saved: startRun(newCheck(0), ids, 'all', 'claude-sonnet-5-5', 1),
     hashes: new Map(ids.map((id) => [id, `h-${id}`])),
-    texts: new Map(),
     asked: [],
     sleeps: [],
     active: true,
@@ -59,8 +56,7 @@ function harness(ids: string[], answers: Record<string, Result<CheckAnswer>[]> =
         h.onCheck(id)
         return answers[id]?.shift() ?? ok
       },
-      hash: (id) => h.hashes.get(id) ?? null,
-      texts: async (id) => h.texts.get(id) ?? '',
+      hash: async (id) => h.hashes.get(id) ?? null,
       active: () => h.active,
       hides: () => h.hides,
       sleep: async (ms) => {
@@ -86,17 +82,6 @@ describe('drive', () => {
     expect(h.asked).toEqual(['a', 'b'])
     expect(commits).toEqual([['a'], ['a', 'b']])
     expect(h.saved.run).toMatchObject({ status: 'done', queue: [], done: ['a', 'b'] })
-    expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', answer })
-  })
-
-  it('asks again for a wine whose photo text changed during its call', async () => {
-    const h = harness(['a'])
-    h.texts.set('a', 'old')
-    h.onCheck = () => {
-      if (h.asked.length === 1) h.texts.set('a', 'new')
-    }
-    await drive(h.driver)
-    expect(h.asked).toEqual(['a', 'a'])
     expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', answer })
   })
 
@@ -260,16 +245,6 @@ describe('requeueStale', () => {
     expect(requeueStale(next, new Map([['a', 'edited'], ['b', 'h-b']]), 11)).toBe(next)
   })
 
-  it('queues again a wine whose answer was marked stale', async () => {
-    const h = harness(['a', 'b'])
-    h.onCheck = (id) => {
-      if (id === 'b') h.saved = pauseRun(h.saved, 5)
-    }
-    await drive(h.driver)
-    const next = requeueStale(markStale(h.saved, ['a', 'gone'], 9), new Map([['a', 'h-a'], ['b', 'h-b']]), 10)
-    expect(next.run).toMatchObject({ queue: ['a'], done: ['b'] })
-  })
-
   it('leaves a finished run alone', async () => {
     const h = harness(['a'])
     await drive(h.driver)
@@ -285,8 +260,8 @@ describe('requeueStale', () => {
 describe('scopeWines', () => {
   const wines = [makeWine({ id: 'a' }), makeWine({ id: 'b' }), makeWine({ id: 'c' }), makeWine({ id: 'd', name: 'D' })]
   const checked = {
-    c: { hash: wineHash(wines[2]), checkedAt: 1, answer },
-    d: { hash: wineHash({ ...wines[3], name: 'Before' }), checkedAt: 1, answer },
+    c: { hash: wineHash(wines[2], []), checkedAt: 1, answer },
+    d: { hash: wineHash({ ...wines[3], name: 'Before' }, []), checkedAt: 1, answer },
   }
   const cases = [
     { scope: 'all', want: ['a', 'b', 'c', 'd'] },
@@ -295,7 +270,7 @@ describe('scopeWines', () => {
   ] as const
   for (const c of cases) {
     it(c.scope, () => {
-      expect(scopeWines(wines, c.scope, new Set(['b']), checked)).toEqual(c.want)
+      expect(scopeWines(wines, c.scope, new Set(['b']), checked, (w) => wineHash(w, []))).toEqual(c.want)
     })
   }
 })
@@ -318,22 +293,14 @@ describe('afterReview', () => {
   })
 })
 
-describe('markStale', () => {
-  it('makes the answers of the wines given stale, and nothing else', () => {
-    const base = { ...newCheck(0), checked: { a: { hash: 'h-a', checkedAt: 1, answer }, b: { hash: 'h-b', checkedAt: 1, answer } } }
-    const next = markStale(base, ['a', 'x'], 5)
-    expect(next.checked.a.hash).not.toBe('h-a')
-    expect(next.checked.b.hash).toBe('h-b')
-    expect(markStale(next, ['a'], 6)).toBe(next)
-  })
-})
-
 describe('wineHash', () => {
-  it('changes with what a check reads, not with stock or tags', () => {
-    const wine = makeWine()
-    expect(wineHash({ ...wine, tags: ['x'], value: 3 })).toBe(wineHash(wine))
-    expect(wineHash({ ...wine, region: 'Bordeaux' })).not.toBe(wineHash(wine))
-    expect(wineHash({ ...wine, grapeShares: { a: 1, b: 2 } })).toBe(wineHash({ ...wine, grapeShares: { b: 2, a: 1 } }))
+  it('changes with what a check reads, photo texts included, not with stock or tags', () => {
+    const wine = makeWine({ photoIds: ['p1'] })
+    expect(wineHash({ ...wine, tags: ['x'], value: 3 }, ['t'])).toBe(wineHash(wine, ['t']))
+    expect(wineHash({ ...wine, region: 'Bordeaux' }, ['t'])).not.toBe(wineHash(wine, ['t']))
+    expect(wineHash(wine, ['edited'])).not.toBe(wineHash(wine, ['t']))
+    expect(wineHash(wine, [''])).not.toBe(wineHash(wine, [undefined]))
+    expect(wineHash({ ...wine, grapeShares: { a: 1, b: 2 } }, [])).toBe(wineHash({ ...wine, grapeShares: { b: 2, a: 1 } }, []))
   })
 })
 

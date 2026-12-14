@@ -51,13 +51,6 @@ export function photoTextRevision(): number {
   return textSaves
 }
 
-let textsChanged = $state.raw<readonly string[]>([])
-
-/** The photos whose text the last savePhotoTexts call that changed any changed. */
-export function changedPhotoTexts(): readonly string[] {
-  return textsChanged
-}
-
 /** Current bottles per cellar per wine, recomputed when movements change. */
 export function currentStock() {
   return stock
@@ -351,7 +344,6 @@ export function savePhotoTexts(texts: Record<string, string>, { since = generati
       if (changed.length > 0) {
         await db.putPhotos(changed)
         textSaves++
-        textsChanged = changed.map((p) => p.id)
       }
     } catch (e) {
       console.error('Saving the photo text failed', e)

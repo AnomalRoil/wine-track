@@ -7,6 +7,7 @@ import * as db from './db'
 import type { ReviewRow } from './details'
 import { savePhotoTexts, store } from './store.svelte'
 import { makeWine } from './testing'
+import type { Photo, Wine } from './types'
 
 vi.mock('./db')
 vi.mock('./lwinData.svelte', () => ({ findLwin: vi.fn(async (codes: string[]) => codes.map(() => null)) }))
@@ -26,6 +27,19 @@ const answer = (issues: CheckAnswer['issues'] = []): CheckAnswer => ({
 const ok: Result<CheckAnswer> = { ok: true, data: answer() }
 
 let visibility: DocumentVisibilityState = 'visible'
+/** The stored photos, by id. */
+let photos = new Map<string, Photo>()
+
+/** The hash of `wine` with the text of its photos as stored. */
+const hashOf = (wine: Wine) => wineHash(wine, wine.photoIds.map((id) => photos.get(id)?.text))
+
+/** Shows the app again, which reads the photo texts and wines another window may have changed. */
+async function show() {
+  vi.mocked(db.loadAll).mockClear()
+  setVisibility('hidden')
+  setVisibility('visible')
+  await vi.waitFor(() => expect(db.loadAll).toHaveBeenCalled())
+}
 
 function setVisibility(next: DocumentVisibilityState) {
   visibility = next
@@ -45,11 +59,13 @@ beforeAll(async () => {
   await initCheck()
 })
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.mocked(db.getCheck).mockResolvedValue(undefined)
   vi.mocked(db.putCheck).mockResolvedValue()
   vi.mocked(db.putWine).mockResolvedValue()
-  vi.mocked(db.getPhoto).mockResolvedValue(undefined)
+  photos = new Map()
+  vi.mocked(db.getPhoto).mockImplementation(async (id) => photos.get(id))
+  vi.mocked(db.putPhotos).mockImplementation(async (put) => put.forEach((p) => photos.set(p.id, p)))
   vi.mocked(db.loadAll).mockImplementation(async () => ({ wines: store.wines, tastings: [], cellars: [], movements: [], racks: [], placements: [] }))
   vi.mocked(db.putCellars).mockResolvedValue()
   vi.mocked(checkWine).mockReset()
@@ -57,6 +73,9 @@ beforeEach(() => {
   visibility = 'visible'
   store.wines = [makeWine({ id: 'a', name: 'A', vintage: 2015, photoIds: ['p1'] }), makeWine({ id: 'b', name: 'B' })]
   check.finished = false
+  // Forgets the photo texts an earlier test read.
+  check.state = newCheck(0)
+  await show()
   check.state = null
 })
 
@@ -122,10 +141,10 @@ describe('the results', () => {
       { field: 'vintage', problem: 'Wrong year', proposed: '2018', severity: 'high' },
       { field: 'producer', problem: 'Looks misspelled', proposed: null, severity: 'medium' },
     ]
-    check.state = withRun('paused', ['b'], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: answer(issues) } })
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: hashOf(store.wines[0]), checkedAt: 3, answer: answer(issues) } })
     expect(await applyRows('a', [vintage])).toBe(true)
     expect(store.wines[0].vintage).toBe(2018)
-    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(wineHash(store.wines[0])))
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(hashOf(store.wines[0])))
     expect(check.state!.run!.queue).toEqual(['b'])
     const review = wineReviews().get('a')!
     expect(review.stale).toBe(false)
@@ -138,7 +157,7 @@ describe('the results', () => {
       { field: 'region', problem: 'Region missing', proposed: 'Rhône', severity: 'medium' },
     ]
     const grapes = { grapes: [{ name: 'Syrah', percent: 100 }], confidence: 'printed-source' as const, sourceUrl: null }
-    check.state = withRun('paused', ['b'], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: { ...answer(issues), grapes, region: 'Rhône' } } })
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: hashOf(store.wines[0]), checkedAt: 3, answer: { ...answer(issues), grapes, region: 'Rhône' } } })
     const rows = wineReviews()
       .get('a')!
       .rows.map((r): ReviewRow =>
@@ -149,35 +168,53 @@ describe('the results', () => {
     expect(rows.map((r) => r.kind === 'field' && r.suggestion.field)).toEqual(['grapes', 'region'])
     expect(await applyRows('a', rows)).toBe(true)
     expect(store.wines[0]).toMatchObject({ grapes: ['Syrah'], region: 'Northern Rhône' })
-    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(wineHash(store.wines[0])))
+    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(hashOf(store.wines[0])))
     expect(wineReviews().get('a')).toBeUndefined()
   })
 
-  it('go stale when the text of a photo Claude read changes', async () => {
-    vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', text: 'old' } as Awaited<ReturnType<typeof db.getPhoto>>)
-    vi.mocked(db.putPhotos).mockResolvedValue()
-    check.state = withRun('paused', ['b'], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: answer() } })
+  it('go stale and are asked again when the text of a photo Claude read changes', async () => {
+    photos.set('p1', { id: 'p1', blob: new Blob(), text: 'old' })
+    check.state = withRun('done', [], ['a'])
+    await show()
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: hashOf(store.wines[0]), checkedAt: 3, answer: answer() } })
     expect(await savePhotoTexts({ p1: 'new' })).toBe(true)
     await vi.waitFor(() => expect(check.state!.run!.queue).toEqual(['b', 'a']))
     expect(wineReviews().get('a')?.stale).toBe(true)
   })
 
-  it('go stale when another window changes the text of a photo Claude read', async () => {
-    check.state = withRun('done', [], ['a'], { a: { hash: wineHash(store.wines[0]), checkedAt: 3, answer: answer() } })
-    const other = new BroadcastChannel('wine-track-check')
-    other.postMessage(['p1'])
-    other.close()
-    await vi.waitFor(() => expect(check.state!.checked.a.hash).toBe(''))
+  it('go stale and are asked again when another window changes the text of a photo Claude read', async () => {
+    photos.set('p1', { id: 'p1', blob: new Blob(), text: 'old' })
+    check.state = withRun('done', [], ['a'])
+    await show()
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: hashOf(store.wines[0]), checkedAt: 3, answer: answer() } })
+    photos.set('p1', { ...photos.get('p1')!, text: 'new' })
+    await show()
+    await vi.waitFor(() => expect(check.state!.run!.queue).toEqual(['b', 'a']))
     expect(wineReviews().get('a')?.stale).toBe(true)
   })
 
-  it('tell other windows which photo texts this one changed', async () => {
-    vi.mocked(db.getPhoto).mockResolvedValue({ id: 'p1', text: 'old' } as Awaited<ReturnType<typeof db.getPhoto>>)
-    vi.mocked(db.putPhotos).mockResolvedValue()
-    const other = new BroadcastChannel('wine-track-check')
-    const heard = new Promise<unknown>((resolve) => (other.onmessage = ({ data }) => resolve(data)))
-    expect(await savePhotoTexts({ p1: 'newer' })).toBe(true)
-    expect(await heard).toEqual(['p1'])
-    other.close()
+  it('ask again a wine whose photo text another window changed, though the last queued wine was deleted', async () => {
+    photos.set('p1', { id: 'p1', blob: new Blob(), text: 'old' })
+    check.state = withRun('done', [], ['a'])
+    await show()
+    setVisibility('hidden')
+    check.state = withRun('running', ['b'], ['a'], { a: { hash: hashOf(store.wines[0]), checkedAt: 3, answer: answer() } })
+    photos.set('p1', { ...photos.get('p1')!, text: 'new' })
+    const kept = [store.wines[0]]
+    vi.mocked(db.loadAll).mockResolvedValue({ wines: kept, tastings: [], cellars: [], movements: [], racks: [], placements: [] })
+    setVisibility('visible')
+    await vi.waitFor(() => expect(check.state!.run).toMatchObject({ status: 'done', queue: [], done: ['a'] }))
+    expect(vi.mocked(checkWine).mock.calls.map((c) => c[2].id)).toEqual(['a'])
+    expect(check.state!.checked.a.hash).toBe(hashOf(store.wines[0]))
+    expect(wineReviews().get('a')?.stale).toBeFalsy()
+  })
+
+  it('count an answer from before photo texts were hashed as stale, once', async () => {
+    check.state = withRun('paused', ['b'], ['a'], { a: { hash: 'older', checkedAt: 3, answer: answer() } })
+    await vi.waitFor(() => expect(check.state!.run!.queue).toEqual(['b', 'a']))
+    resumeCheck()
+    await vi.waitFor(() => expect(check.state!.run).toMatchObject({ status: 'done', done: ['b', 'a'] }))
+    expect(checkWine).toHaveBeenCalledTimes(2)
+    expect(wineReviews().get('a')?.stale).toBeFalsy()
   })
 })

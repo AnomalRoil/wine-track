@@ -5,7 +5,6 @@ import {
   afterReview,
   cancelRun,
   drive,
-  markStale,
   newCheck,
   ongoing,
   pauseRun,
@@ -15,7 +14,6 @@ import {
   scopeWines,
   startRun,
   stopRun,
-  textsHash,
   wineHash,
   type CheckState,
   type Scope,
@@ -28,7 +26,8 @@ import { findLwin } from './lwinData.svelte'
 import { photoTexts } from './photoDraft.svelte'
 import { serial } from './serial'
 import { settings } from './settings.svelte'
-import { changedPhotoTexts, patchWine, reloadStore, store } from './store.svelte'
+import { patchWine, photoTextRevision, reloadStore, store } from './store.svelte'
+import type { Wine } from './types'
 
 export const check = $state({
   /** The check and its results; null before the first check or after clearing. */
@@ -41,6 +40,19 @@ export const check = $state({
 
 /** Region of each LWIN code the collection uses, read once per check. */
 let lwinRegions = $state.raw<ReadonlyMap<string, string>>(new Map())
+
+/** The text of each photo of the collection, by photo id, as last read; part of each wine's hash. */
+let texts = $state.raw<ReadonlyMap<string, string | undefined>>(new Map())
+
+/** Reads the text of photos `ids` again, all of the collection's by default. */
+async function loadTexts(ids = store.wines.flatMap((w) => w.photoIds)): Promise<void> {
+  const photos = await Promise.all(ids.map((id) => db.getPhoto(id)))
+  texts = new Map([...texts, ...ids.map((id, i) => [id, photos[i]?.text] as const)])
+}
+
+function hashOf(wine: Wine): string {
+  return wineHash(wine, wine.photoIds.map((id) => texts.get(id)))
+}
 
 function context(): AuditContext {
   return { wines: store.wines, year: new Date().getFullYear(), lwinRegions }
@@ -56,7 +68,7 @@ const reviews = $derived.by(() => {
     const found = findings.get(wine.id) ?? []
     const checked = state.checked[wine.id]
     if (found.length === 0 && !checked) continue
-    const review = reviewWine(wine, found, checked, state.dismissed[wine.id])
+    const review = reviewWine(wine, hashOf(wine), found, checked, state.dismissed[wine.id])
     if (review.severity !== null || review.stale) out.set(wine.id, review)
   }
   return out
@@ -133,23 +145,6 @@ let call: AbortController | null = null
 let driving = false
 let hides = 0
 
-/** Photos whose text changed while this window was reading the check, to mark stale once it has it. */
-const missed = new Set<string>()
-
-/** Claude read the label text, so an answer goes stale when the text of one of the wine's photos changes. */
-function photosChanged(photos: readonly string[]): void {
-  if (reading) {
-    for (const id of photos) missed.add(id)
-    return
-  }
-  if (!check.state || photos.length === 0) return
-  const changed = new Set(photos)
-  const wines = store.wines.filter((w) => w.photoIds.some((id) => changed.has(id))).map((w) => w.id)
-  const current = $state.snapshot(check.state)
-  const next = markStale(current, wines, Date.now())
-  if (next !== current) save(next)
-}
-
 /** Runs the Claude pass while it is running and the app is in view. */
 function kick(): void {
   if (driving || check.elsewhere || reading || !store.loaded || check.state?.run?.status !== 'running' || document.visibilityState !== 'visible') return
@@ -163,19 +158,21 @@ function kick(): void {
       const wine = $state.snapshot(found)
       call = new AbortController()
       const signal = call.signal
-      const texts = await photoTexts(wine.photoIds)
       return checkWine(settings, check.state!.run!.model, wine, {
         locale: settings.locale,
-        texts,
+        texts: await photoTexts(wine.photoIds),
         findings: auditWine(wine, context()),
         signal,
       })
     },
-    hash: (wineId) => {
+    hash: async (wineId) => {
+      const ids = store.wines.find((w) => w.id === wineId)?.photoIds
+      if (!ids) return null
+      // Also refreshes the texts the effects compare the recorded hash with.
+      await loadTexts(ids)
       const wine = store.wines.find((w) => w.id === wineId)
-      return wine ? wineHash(wine) : null
+      return wine ? hashOf(wine) : null
     },
-    texts: async (wineId) => textsHash(await photoTexts(store.wines.find((w) => w.id === wineId)?.photoIds ?? [])),
     active: () => document.visibilityState === 'visible',
     hides: () => hides,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -202,15 +199,17 @@ function wake(): void {
   kick()
 }
 
-/** Reads the wines again, which another window may have changed, so the check's effects catch the edits. */
-function reload(): void {
-  reloadStore().catch((e) => console.error('Reading the wines failed', e))
+/** Reads the photo texts and wines again, which another window may have changed, so the check's effects catch the edits. */
+function reload(): Promise<void> {
+  // Texts first, so an edited text requeues its wine before a deleted wine can end the run.
+  return (check.state ? loadTexts() : Promise.resolve())
+    .then(reloadStore)
+    .catch((e) => console.error('Reading the wines failed', e))
 }
 
 function onVisibility() {
   if (document.visibilityState === 'hidden') hides++
-  else reload()
-  wake()
+  else reload().then(wake)
 }
 
 /** Wines being saved from a review, whose answer moves to their new state once saved rather than going stale. */
@@ -240,7 +239,7 @@ async function own(): Promise<void> {
     try {
       if (check.elsewhere) await reloadStore()
       check.state = (await db.getCheck()) ?? null
-      if (check.state) await loadRegions()
+      if (check.state) await Promise.all([loadRegions(), loadTexts()])
       break
     } catch (e) {
       console.error('Reading the check failed', e)
@@ -249,20 +248,21 @@ async function own(): Promise<void> {
   }
   reading = false
   check.elsewhere = false
-  if (missed.size > 0) {
-    const photos = [...missed]
-    missed.clear()
-    changedElsewhere(photos)
-  }
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('focus', reload)
   window.addEventListener('online', wake)
+  let revision = photoTextRevision()
   $effect.root(() => {
+    $effect(() => {
+      if (photoTextRevision() === revision) return
+      revision = photoTextRevision()
+      if (untrack(() => check.state)) loadTexts().catch((e) => console.error('Reading the photo texts failed', e))
+    })
     // A wine this run checked goes back in the queue when edited while the pass is ongoing.
     $effect(() => {
       const state = check.state
       if (!ongoing(state?.run ?? null)) return
-      const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : wineHash(w)]))
+      const hashes = new Map(store.wines.map((w) => [w.id, applying.has(w.id) ? (state!.checked[w.id]?.hash ?? '') : hashOf(w)]))
       const current = $state.snapshot(state!)
       const next = requeueStale(current, hashes, Date.now())
       if (next !== current) save(next)
@@ -273,39 +273,12 @@ async function own(): Promise<void> {
 
 const LOCK = 'wine-track-check'
 
-/** Marks stale the answers that read `photos`, whose text another window may have changed on a wine this one has not read. */
-function changedElsewhere(photos: readonly string[]): void {
-  reloadStore()
-    .then(() => photosChanged(photos))
-    .catch((e) => console.error('Reading the wines failed', e))
-}
-
-/** Carries the ids of the photos whose text a window changed to the window that has the check. */
-function watchPhotoTexts(): void {
-  const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LOCK)
-  if (channel) {
-    channel.onmessage = ({ data }: MessageEvent<string[]>) => {
-      if (reading) photosChanged(data)
-      else if (!check.elsewhere) changedElsewhere(data)
-    }
-  }
-  $effect.root(() => {
-    $effect(() => {
-      const photos = changedPhotoTexts()
-      if (photos.length === 0) return
-      untrack(() => photosChanged(photos))
-      channel?.postMessage(photos)
-    })
-  })
-}
-
 /**
  * Takes the check lock for the window's lifetime, never yielding it, so the check runs in one window
  * only. When another window has it, waits for that window to close and takes the check over then.
  */
 export async function initCheck(): Promise<void> {
   reading = true
-  watchPhotoTexts()
   const locks = navigator.locks
   if (!locks) return own()
   let owning: Promise<void> = Promise.resolve()
@@ -324,7 +297,6 @@ export async function initCheck(): Promise<void> {
   if (free) return owning
   check.elsewhere = true
   reading = false
-  missed.clear()
   locks.request(LOCK, hold).catch((e) => console.error('Taking the check over failed', e))
 }
 
@@ -332,12 +304,12 @@ export async function initCheck(): Promise<void> {
 export async function startCheck(): Promise<void> {
   call?.abort()
   await save(newCheck(Date.now()))
-  await loadRegions()
+  await Promise.all([loadRegions(), loadTexts()])
 }
 
 /** The wines a Claude pass over `scope` checks. */
 export function scopeIds(scope: Scope): string[] {
-  return scopeWines(store.wines, scope, new Set(findings.keys()), check.state?.checked ?? {})
+  return scopeWines(store.wines, scope, new Set(findings.keys()), check.state?.checked ?? {}, hashOf)
 }
 
 export function startClaude(scope: Scope): void {
@@ -373,7 +345,7 @@ export function dismissFindings(wineId: string, keys: string[]): void {
   const wine = store.wines.find((w) => w.id === wineId)
   if (!check.state || !wine) return
   const state = $state.snapshot(check.state)
-  save({ ...state, dismissed: { ...state.dismissed, [wineId]: dismiss(state.dismissed[wineId], wine, keys) } })
+  save({ ...state, dismissed: { ...state.dismissed, [wineId]: dismiss(state.dismissed[wineId], hashOf(wine), keys) } })
 }
 
 /**
@@ -384,7 +356,7 @@ export function dismissFindings(wineId: string, keys: string[]): void {
 export async function applyRows(wineId: string, rows: ReviewRow[]): Promise<boolean> {
   const wine = store.wines.find((w) => w.id === wineId)
   if (!wine) return false
-  const before = wineHash(wine)
+  const before = hashOf(wine)
   const reviewed = reviewedKeys(reviews.get(wineId), rows)
   const patch = applyReview($state.snapshot(wine), rows)
   if (Object.keys(patch).length > 0) {
@@ -397,6 +369,6 @@ export async function applyRows(wineId: string, rows: ReviewRow[]): Promise<bool
   }
   const saved = store.wines.find((w) => w.id === wineId)
   if (!check.state || !saved) return true
-  await save(afterReview($state.snapshot(check.state), wineId, before, wineHash(saved), reviewed, Date.now()))
+  await save(afterReview($state.snapshot(check.state), wineId, before, hashOf(saved), reviewed, Date.now()))
   return true
 }

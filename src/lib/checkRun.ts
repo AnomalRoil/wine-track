@@ -56,9 +56,15 @@ export function newCheck(now: number): CheckState {
   return { startedAt: now, updatedAt: now, checked: {}, dismissed: {}, run: null }
 }
 
-/** The wines `scope` covers, in collection order; 'unchecked' covers those with no answer for their current state. */
-export function scopeWines(wines: readonly Wine[], scope: Scope, flagged: ReadonlySet<string>, checked: Record<string, WineCheck>): string[] {
-  const covers = (w: Wine) => scope === 'all' || (scope === 'flagged' ? flagged.has(w.id) : checked[w.id]?.hash !== wineHash(w))
+/** The wines `scope` covers, in collection order; 'unchecked' covers those with no answer for their current `hash`. */
+export function scopeWines(
+  wines: readonly Wine[],
+  scope: Scope,
+  flagged: ReadonlySet<string>,
+  checked: Record<string, WineCheck>,
+  hash: (w: Wine) => string,
+): string[] {
+  const covers = (w: Wine) => scope === 'all' || (scope === 'flagged' ? flagged.has(w.id) : checked[w.id]?.hash !== hash(w))
   return wines.filter(covers).map((w) => w.id)
 }
 
@@ -132,15 +138,6 @@ export function requeueStale(state: CheckState, hashes: ReadonlyMap<string, stri
   )
 }
 
-/** Marks the answers for `wineIds` stale, as when what Claude read of them changed outside the record. */
-export function markStale(state: CheckState, wineIds: readonly string[], now: number): CheckState {
-  const ids = wineIds.filter((id) => state.checked[id] && state.checked[id].hash !== '')
-  if (ids.length === 0) return state
-  const checked = { ...state.checked }
-  for (const id of ids) checked[id] = { ...checked[id], hash: '' }
-  return { ...state, updatedAt: now, checked }
-}
-
 /**
  * Moves the answer and dismissals of a wine from its state `from` to `to`, after the user saved changes
  * the check proposed, so the rest of the answer stays current; then dismisses `keys` for the new state.
@@ -163,21 +160,16 @@ export function progress(run: Run): { done: number; total: number } {
   return { done, total: done + run.queue.length }
 }
 
-/** FNV-1a of what a check reads of a wine, so an edit to any of it makes its answer stale. */
-export function wineHash(w: Wine): string {
-  return fnv([
-    w.name, w.producer, w.vintage, w.grapes, Object.entries(w.grapeShares).sort(), w.region, w.appellation, w.site,
-    w.designation, w.country, w.color, w.sizeCl, w.lwin, w.drinkFrom, w.peakFrom, w.peakUntil, w.drinkUntil, w.photoIds,
-  ])
-}
-
-/** FNV-1a of the text read on a wine's photos, which wineHash leaves out as it lives with the photos. */
-export function textsHash(texts: PhotoTexts): string {
-  return fnv(texts)
-}
-
-function fnv(read: unknown): string {
+/**
+ * FNV-1a of what a check reads of a wine, with `texts` the text of its photos in photo order, so an edit
+ * to any of it, from any window, makes its answer stale.
+ */
+export function wineHash(w: Wine, texts: PhotoTexts): string {
   let h = 0x811c9dc5
+  const read = [
+    w.name, w.producer, w.vintage, w.grapes, Object.entries(w.grapeShares).sort(), w.region, w.appellation, w.site,
+    w.designation, w.country, w.color, w.sizeCl, w.lwin, w.drinkFrom, w.peakFrom, w.peakUntil, w.drinkUntil, w.photoIds, texts,
+  ]
   for (const c of JSON.stringify(read)) {
     h ^= c.codePointAt(0)!
     h = Math.imul(h, 0x01000193)
@@ -207,10 +199,8 @@ export interface Driver {
   commit: (state: CheckState) => Promise<void>
   /** Checks one wine with Claude. */
   check: (wineId: string) => Promise<Result<CheckAnswer>>
-  /** The wine's current hash, or null when it is gone. */
-  hash: (wineId: string) => string | null
-  /** The textsHash of the wine's photos as stored now. */
-  texts: (wineId: string) => Promise<string>
+  /** The wineHash of the wine as stored now, or null when it is gone. */
+  hash: (wineId: string) => Promise<string | null>
   /** False while the app is hidden: the run waits without pausing. */
   active: () => boolean
   /** How many times the app was hidden so far, to tell a call the background cut off. */
@@ -223,7 +213,7 @@ export interface Driver {
  * Checks the queued wines one at a time, committing after each, until the queue is empty or the run
  * stops, pauses, is cancelled, or the app hides. An answer that arrives after a cancel or a new check is
  * dropped; one that arrives after a pause is kept. A wine whose call failed while the app was hidden, or
- * that was edited or had a photo text changed during its call, stays first in the queue. Retries rate limits with a growing pause.
+ * that was edited during its call, photo texts included, stays first in the queue. Retries rate limits with a growing pause.
  * Rejects when a commit fails, so no call is made whose result cannot be saved.
  */
 export async function drive(d: Driver): Promise<void> {
@@ -234,19 +224,19 @@ export async function drive(d: Driver): Promise<void> {
     if (!state || run?.status !== 'running' || !d.active()) return
     const wineId = run.queue[0]
     if (wineId === undefined) return d.commit(withRun(state, { status: 'done' }, d.now()))
-    const hash = d.hash(wineId)
+    const hides = d.hides()
+    const hash = await d.hash(wineId)
     if (hash === null) {
-      await d.commit(dropWine(state, wineId, d.now()))
+      const now = d.state()
+      if (now?.run?.startedAt === run.startedAt) await d.commit(dropWine(now, wineId, d.now()))
       continue
     }
     if (retry.wineId !== wineId || retry.startedAt !== run.startedAt) retry = { wineId, startedAt: run.startedAt, attempt: 0 }
-    const hides = d.hides()
-    const texts = await d.texts(wineId)
     const result = await d.check(wineId)
-    const textsAfter = await d.texts(wineId)
+    const after = await d.hash(wineId)
     const now = d.state()
     if (!now?.run || now.run.startedAt !== run.startedAt || now.run.status === 'cancelled') return
-    if (d.hash(wineId) !== hash || textsAfter !== texts || (!result.ok && d.hides() !== hides)) continue
+    if (after !== hash || (!result.ok && d.hides() !== hides)) continue
     if (retryable(result) && retry.attempt < MAX_RETRIES) {
       await d.sleep(backoffMs(retry.attempt++))
       continue

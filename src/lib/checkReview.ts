@@ -1,7 +1,7 @@
 import { MAX_YEAR, MIN_YEAR } from './aging'
 import { SEVERITIES, type Finding, type Severity } from './audit'
 import type { Issue } from './checkAi'
-import { wineHash, type Dismissal, type WineCheck } from './checkRun'
+import type { Dismissal, WineCheck } from './checkRun'
 import { applyRows, changedExtras, extrasOf, FIX_FIELDS, readDetails, reviewRows, type FixField, type ReviewRow } from './details'
 import { changedFields, draftOf, identity, type WineDraft } from './draft'
 import { REVIEW_FIELDS, type ReviewField, type Suggestion } from './review'
@@ -67,11 +67,16 @@ function worst(severities: Severity[]): Severity | null {
 
 /**
  * The rows to review and the notes to show for `wine`: the fixes the local `findings` know, and what
- * Claude's `check` answered unless the wine changed since. Claude's proposal wins for a field both propose.
+ * Claude's `check` answered unless the wine's `hash` changed since. Claude's proposal wins for a field both propose.
  */
-export function reviewWine(wine: Wine, findings: readonly Finding[], check: WineCheck | undefined, dismissed: Dismissal | undefined): WineReview {
+export function reviewWine(
+  wine: Wine,
+  hash: string,
+  findings: readonly Finding[],
+  check: WineCheck | undefined,
+  dismissed: Dismissal | undefined,
+): WineReview {
   const draft = draftOf(wine)
-  const hash = wineHash(wine)
   const stale = check !== undefined && check.hash !== hash
   const answer = stale ? undefined : check?.answer
   // An issue whose proposal the record now holds was fixed, by accepting it or by hand.
@@ -144,9 +149,8 @@ export function applyReview(wine: Wine, rows: readonly ReviewRow[]): Partial<Win
   return { ...changedExtras(applied.extras, extras), ...changedFields(applied.draft, draft) }
 }
 
-/** `dismissed` with `keys` added for the wine's current state, dropping keys of an earlier state. */
-export function dismiss(dismissed: Dismissal | undefined, wine: Wine, keys: readonly string[]): Dismissal {
-  const hash = wineHash(wine)
+/** `dismissed` with `keys` added for the wine's current `hash`, dropping keys of an earlier state. */
+export function dismiss(dismissed: Dismissal | undefined, hash: string, keys: readonly string[]): Dismissal {
   const kept = dismissed?.hash === hash ? dismissed.keys : []
   return { hash, keys: [...new Set([...kept, ...keys])] }
 }
