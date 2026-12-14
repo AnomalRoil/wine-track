@@ -11,6 +11,7 @@
   import { useOverlay } from './lib/overlay.svelte'
   import { MORE_SCREENS, type Screen } from './lib/screens'
   import { t } from './lib/i18n.svelte'
+  import { badgeText, check, initCheck } from './lib/check.svelte'
   import { initStore, store } from './lib/store.svelte'
   import { update } from './lib/update.svelte'
   import type { Wine } from './lib/types'
@@ -27,7 +28,7 @@
   /** Wine whose slots the Cellar tab highlights. */
   let locatedWineId = $state<string | null>(null)
 
-  initStore()
+  initStore().then(initCheck)
 
   // Each open view pushes a history entry so the mobile back button closes it. Entries record
   // the full view state plus their depth, so back, forward and tab switches all restore exactly.
@@ -118,6 +119,13 @@
     window.scrollTo(0, 0)
   }
 
+  function viewCheck() {
+    check.finished = false
+    selectTab('more')
+    const target = MORE_SCREENS.find((s) => s.id === 'check')
+    if (target) openScreen(target)
+  }
+
   // The capture's entries stay behind the wine's, and Back skips them.
   function onWineSaved(wine: Wine) {
     capturing = false
@@ -131,6 +139,15 @@
   <div class="update" role="status">
     {t('update.available')}
     <button type="button" class="link" onclick={() => location.reload()}>{t('update.reload')}</button>
+  </div>
+{/if}
+{#if check.finished}
+  <div class="update" role="status">
+    {t('check.finished')}
+    <span>
+      <button type="button" class="link" onclick={viewCheck}>{t('check.view')}</button>
+      <button type="button" class="link" onclick={() => (check.finished = false)}>{t('check.dismiss')}</button>
+    </span>
   </div>
 {/if}
 <main class:with-fab={fab}>
@@ -156,7 +173,7 @@
 {#if fab}
   <button class="fab" onclick={openCapture}><Icon name="camera" />{t('nav.addBottle')}</button>
 {/if}
-<TabBar {tab} onselect={selectTab} />
+<TabBar {tab} badges={{ more: badgeText() }} onselect={selectTab} />
 
 <style>
   .update {

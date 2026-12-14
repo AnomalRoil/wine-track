@@ -16,6 +16,7 @@
     <button class="group-item" onclick={() => onselect(screen)}>
       <Icon name={screen.icon} />
       <span class="grow">{t(screen.label)}</span>
+      {#if screen.badge?.()}<span class="badge">{screen.badge()}</span>{/if}
       <Icon name="chevron" size={20} />
     </button>
   {/each}
@@ -52,5 +53,15 @@
 
   .grow {
     flex: 1;
+  }
+
+  .badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--tertiary-container);
+    color: var(--on-tertiary-container);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 </style>
