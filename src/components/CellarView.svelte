@@ -6,7 +6,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { thisYear } from '../lib/due'
-  import { distinctGrapes, distinctTags, emptyFilter, filterWines, isFilterActive, regionTree } from '../lib/filters'
+  import { distinctGrapes, distinctTags, emptyFilter, filterOptions, filterWines, isFilterActive, regionTree } from '../lib/filters'
   import { t } from '../lib/i18n.svelte'
   import { cellarName, placementLabel, wineLabel } from '../lib/labels'
   import { useOverlay } from '../lib/overlay.svelte'
@@ -148,17 +148,19 @@
   )
 
   const focusedWine = $derived(focusWineId ? wines.get(focusWineId) : undefined)
+  const ctx = $derived({ tastings: store.tastings, stock: currentStock(), buyPrices: averageBuyPrices(store.movements), year: thisYear() })
+  const shownPlacements = $derived.by(() => {
+    const rackIds = new Set(racks.map((r) => r.id))
+    return store.placements.filter((p) => rackIds.has(p.rackId))
+  })
+  const placedWines = $derived([...new Set(shownPlacements.map((p) => p.wineId))].flatMap((id) => wines.get(id) ?? []))
+  const options = $derived(filterOptions(placedWines, ctx, filter))
   const highlight = $derived.by(() => {
     if (focusWineId && wines.has(focusWineId)) return new Set([focusWineId])
     if (!isFilterActive(filter)) return null
-    const ctx = { tastings: store.tastings, stock: currentStock(), buyPrices: averageBuyPrices(store.movements), year: thisYear() }
     return new Set(filterWines(store.wines, ctx, filter).map((w) => w.id))
   })
-  const matches = $derived.by(() => {
-    if (!highlight) return 0
-    const rackIds = new Set(racks.map((r) => r.id))
-    return store.placements.filter((p) => rackIds.has(p.rackId) && highlight.has(p.wineId)).length
-  })
+  const matches = $derived(highlight ? shownPlacements.filter((p) => highlight.has(p.wineId)).length : 0)
 
   // Turn each rack to a layer holding highlighted bottles when the shown one holds none.
   $effect(() => {
@@ -331,7 +333,7 @@
         {t('rack.showing', { name: wineLabel(focusedWine) })}<Icon name="close" size={18} />
       </button>
     {:else}
-      <FilterBar bind:filter {grapes} {regions} {tags} />
+      <FilterBar bind:filter {grapes} {regions} {tags} {options} />
     {/if}
     {#if highlight}<p class="muted status">{t('rack.matches', { n: matches })}</p>{/if}
   {/if}

@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/svelte'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as db from '../lib/db'
-import { emptyFilter } from '../lib/filters'
+import { PHASES } from '../lib/aging'
+import { emptyFilter, type FilterOptions } from '../lib/filters'
 import { settings } from '../lib/settings.svelte'
 import { store } from '../lib/store.svelte'
 import { makeMovement, makeTasting, makeWine } from '../lib/testing'
-import type { Photo, Rack } from '../lib/types'
+import { WINE_COLORS, type Photo, type Rack } from '../lib/types'
 import BottleSheet from './BottleSheet.svelte'
 import CellarView from './CellarView.svelte'
 import ColumnChart from './ColumnChart.svelte'
@@ -90,10 +91,65 @@ describe('WineCard', () => {
   })
 })
 
+function everyOption(): FilterOptions {
+  return {
+    owned: true,
+    tasted: true,
+    wished: true,
+    colors: new Set(WINE_COLORS),
+    phases: new Set(PHASES),
+    grapes: new Set(),
+    regions: new Set(),
+    tags: new Set(),
+    cellars: new Set(),
+    vintage: true,
+    maxRating: 5,
+  }
+}
+
 describe('FilterBar', () => {
+  it('renders only available options', async () => {
+    const filter = $state({ ...emptyFilter(), tag: 'Gift' })
+    const options: FilterOptions = {
+      ...everyOption(),
+      owned: false,
+      wished: false,
+      colors: new Set(['red']),
+      phases: new Set(['youth']),
+      grapes: new Set(['syrah']),
+      regions: new Set(['cornas']),
+      tags: new Set(['gift']),
+      vintage: false,
+      maxRating: 0,
+    }
+    const regions = [
+      { name: 'Rhône', appellations: ['Cornas', 'Hermitage'] },
+      { name: 'Loire', appellations: [] },
+    ]
+    const { container } = render(FilterBar, { filter, sort: 'recent', grapes: ['Gamay', 'Syrah'], regions, tags: ['Gift', 'Party'], options })
+    const chips = [...container.querySelectorAll(':scope > .chips .chip')].map((b) => b.textContent?.trim())
+    expect(chips).toEqual(['Tasted only', 'Red'])
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+    const texts = (id: string) => [...container.querySelectorAll(`#${id} option`)].map((o) => o.textContent?.trim())
+    expect(texts('grape')).toEqual(['Any grape', 'Syrah'])
+    expect(texts('region')).toEqual(['Any region', 'Rhône', 'Cornas'])
+    expect(texts('tag')).toEqual(['Any tag', 'Gift'])
+    expect(container.querySelector('#vmin')).toBeNull()
+    expect(container.querySelector('#minrating')).toBeNull()
+    expect(screen.getAllByRole('group')[0].querySelectorAll('.chip').length).toBe(1)
+  })
+
+  it('hides the filter toggle and chips when no option is left', () => {
+    const none: FilterOptions = { ...everyOption(), owned: false, tasted: false, wished: false, colors: new Set(), phases: new Set(), vintage: false, maxRating: 0 }
+    const { container } = render(FilterBar, { filter: emptyFilter(), grapes: [], regions: [], tags: [], options: none })
+    expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull()
+    expect(container.querySelector('.chip')).toBeNull()
+  })
+
   it('supports minRating=0 clearing to null, setting 1, hides empty grapes, and shows collapsed active dot', async () => {
     const filter = $state(emptyFilter())
-    const { container } = render(FilterBar, { filter, grapes: [], regions: [], tags: [] })
+    const { container } = render(FilterBar, { filter, grapes: [], regions: [], tags: [], options: everyOption() })
 
     const toggle = screen.getByRole('button', { name: 'Filters' })
     expect(toggle.querySelector('.dot')).toBeNull()
@@ -128,7 +184,7 @@ describe('FilterBar', () => {
 
   it('turns off In cellar when Tasted only turns on, and back', async () => {
     const filter = $state(emptyFilter())
-    render(FilterBar, { filter, grapes: [], regions: [], tags: [] })
+    render(FilterBar, { filter, grapes: [], regions: [], tags: [], options: everyOption() })
     const owned = screen.getByRole('button', { name: 'In cellar' })
     const tasted = screen.getByRole('button', { name: 'Tasted only' })
 
@@ -162,6 +218,19 @@ describe('CellarView', () => {
       expect(screen.queryByText(/matching bottle/)).toBeNull()
       expect(container.querySelectorAll('.slot.dim')).toHaveLength(0)
     })
+  })
+
+  it('offers only the filter chips of wines in its racks', () => {
+    const rack: Rack = { id: 'r1', cellarId: 'home', name: 'Wall', columns: 2, rows: 1, depth: 1, layout: 'lying', position: 0 }
+    store.wines = [makeWine({ id: 'w1', color: 'red' }), makeWine({ id: 'w2', color: 'white', wished: true })]
+    store.movements = [makeMovement({ id: 'm1', wineId: 'w1', cellarId: 'home' })]
+    store.tastings = [makeTasting({ wineId: 'w2' })]
+    store.racks = [rack]
+    store.placements = [{ id: 'r1/0/0/0', rackId: 'r1', layer: 0, row: 0, column: 0, wineId: 'w1' }]
+
+    const { container } = render(CellarView, { onopen: () => {} })
+    const chips = [...container.querySelectorAll('.chips .chip')].map((b) => b.textContent?.trim())
+    expect(chips).toEqual(['In cellar', 'Red'])
   })
 })
 
