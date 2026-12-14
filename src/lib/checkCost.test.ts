@@ -50,8 +50,13 @@ describe('checkPrompt', () => {
       { reason: 'vintage-missing', field: 'vintage', severity: 'low', current: '', fix: null },
     ])
     expect(prompt).toContain('name: Clos b\n')
-    expect(prompt).toContain('window: 2020–?')
+    expect(prompt).toContain('window: 2020–?\npeak: \n')
     expect(prompt).toContain('<label-text>\n[photo 1]\nBack label')
     expect(prompt).toContain("The app's own checks flagged:\n- vintage: vintage-missing")
+  })
+
+  it('gives the peak years with the window', () => {
+    const prompt = checkPrompt(makeWine({ drinkFrom: 2024, peakFrom: 2028, peakUntil: 2032, drinkUntil: 2040 }), [], [])
+    expect(prompt).toContain('window: 2024–2040\npeak: 2028–2032\n')
   })
 })

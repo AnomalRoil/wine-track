@@ -37,12 +37,13 @@ ${DATA_ONLY}
 ${detailsRules(null)}
 - issues: each problem of the record as given: a wrong or implausible vintage, a name that repeats the
   producer, a misspelled producer, a region, appellation or site that does not match the wine, a wrong
-  color, grapes that do not belong, a drinking window that does not fit the wine. field: the field concerned,
-  "window" for the drinking window, "other" when none fits. problem: one short sentence in
+  color, grapes that do not belong, a drinking window or peak that does not fit the wine. field: the field
+  concerned, "window" for the drinking window and its peak, "other" when none fits. problem: one short sentence in
   ${LANGUAGES[locale]}. proposed: the value the field should hold, as stored (a year for vintage, the name
   without the producer), or null when you cannot establish it. severity: "high" when the record is clearly
   wrong, "medium" when it is likely wrong, "low" for a missing detail. Report only problems a source or the
-  label text supports; an empty list when the record looks right.
+  label text supports; an empty list when the record looks right. For a window problem, give the whole
+  corrected window, peak years included, in aging.
 - The other fields answer as a details lookup does: they are compared with the record, so give the values
   right for this wine, even when the record already holds them.`
 }
@@ -56,7 +57,9 @@ function clean(value: string | number | null): string {
 
 /** The question about one wine: its record, the text on its photos and what the local checks found. */
 export function checkPrompt(wine: Wine, texts: PhotoTexts, findings: readonly Finding[]): string {
-  const window = [wine.drinkFrom, wine.drinkUntil].some((y) => y !== null) ? `${wine.drinkFrom ?? '?'}–${wine.drinkUntil ?? '?'}` : ''
+  const span = (from: number | null, until: number | null) => (from !== null || until !== null ? `${from ?? '?'}–${until ?? '?'}` : '')
+  const drink = span(wine.drinkFrom, wine.drinkUntil)
+  const peak = span(wine.peakFrom, wine.peakUntil)
   const record = [
     ['name', wine.name],
     ['producer', wine.producer],
@@ -68,7 +71,8 @@ export function checkPrompt(wine: Wine, texts: PhotoTexts, findings: readonly Fi
     ['designation', wine.designation],
     ['country', wine.country],
     ['color', wine.color === 'other' ? '' : wine.color],
-    ['window', window],
+    ['window', drink],
+    ['peak', peak],
   ] as const
   const flagged = findings.map((f) => `- ${f.field}: ${f.reason}`).join('\n')
   return `Check this wine, in a ${wine.sizeCl} cl bottle.

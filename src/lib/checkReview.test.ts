@@ -77,6 +77,22 @@ describe('reviewWine', () => {
     expect(got.notes).toEqual([])
   })
 
+  it('proposes corrected peak years with the whole window, and applies them as a unit', () => {
+    const source = { kind: 'producer' as const, url: null }
+    const recorded = { ...wine, name: 'La Landonne', drinkFrom: 2025, peakFrom: 2026, peakUntil: 2028, drinkUntil: 2045, windowSource: source }
+    const aging = { ...NO_AGING, drinkFrom: 2025, peakFrom: 2032, peakUntil: 2040, drinkUntil: 2045, source: 'producer' as const, sourceUrl: null }
+    const answer = answerFor(recorded, [{ field: 'window', problem: 'Peak too early', proposed: null, severity: 'medium' }], { aging })
+    const got = reviewWine(recorded, [], checked(recorded, answer), undefined)
+    expect(got.rows).toMatchObject([{ kind: 'aging', found: { peakFrom: 2032, peakUntil: 2040 }, accepted: false }])
+    expect(applyReview(recorded, [{ ...got.rows[0], accepted: true }])).toEqual({
+      drinkFrom: 2025,
+      peakFrom: 2032,
+      peakUntil: 2040,
+      drinkUntil: 2045,
+      windowSource: source,
+    })
+  })
+
   it('drops an issue whose proposal the record now holds', () => {
     const answer = answerFor(wine, [{ field: 'vintage', problem: 'Wrong year', proposed: '2018', severity: 'high' }])
     const fixed = { ...wine, name: 'La Landonne', vintage: 2018 }
