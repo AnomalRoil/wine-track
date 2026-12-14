@@ -415,7 +415,8 @@
       <Icon name="camera" size={20} />{t('photos.addBackLabel')}
       <input type="file" accept="image/*" capture="environment" disabled={photos.full} onclick={startBackLabel} onchange={addBackLabel} oncancel={addBackLabel} />
     </label>
-    {#if photos.full}<p class="muted">{t('photos.full', { n: MAX_PHOTOS })}</p>{/if}
+    <!-- This step has no remove control, so the message only states the limit. -->
+    {#if photos.full}<p class="muted">{t('photos.limit', { n: MAX_PHOTOS })}</p>{/if}
     <button class="link" onclick={skipExtraction}>{t('capture.skip')}</button>
     {#if oncancel}<button class="link" onclick={oncancel}>{t('form.cancel')}</button>{/if}
   </div>

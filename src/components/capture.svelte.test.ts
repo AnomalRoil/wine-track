@@ -555,3 +555,15 @@ it('Adding to a full duplicate says how many photos will not fit and keeps its o
   expect(onsaved.mock.calls[0][0].photoIds).toEqual(six)
   expect(vi.mocked(db.putWine).mock.calls[0][1]).toEqual([])
 })
+
+it('Turns off the back label at the limit while reading, stating the limit without asking to remove one', async () => {
+  await readingFront()
+  for (const n of [1, 2, 3, 4, 5]) {
+    await fireEvent.change(backLabelInput(), { target: { files: [new File([`back${n}`], 'back.jpg')] } })
+    await waitFor(() => expect(extractFromLabel).toHaveBeenCalledTimes(n + 1))
+  }
+
+  expect(backLabelInput().disabled).toBe(true)
+  expect(screen.getByText('A wine keeps at most 6 photos.')).toBeTruthy()
+  expect(screen.queryByText(/Remove one/)).toBeNull()
+})
