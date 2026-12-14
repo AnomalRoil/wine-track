@@ -109,13 +109,11 @@ it('says why the check stopped in words that fit a check', () => {
   expect(screen.getByRole('alert').textContent?.trim()).toBe('The check stopped. The connection was lost.')
 })
 
-it('shows a check another window runs without the controls that change it', () => {
-  const wine = makeWine({ id: 'b', name: 'B', vintage: null })
-  store.wines = [wine]
-  check.state = startRun(newCheck(1), ['b'], 'all', 'claude-sonnet-5-5', 2)
+it('shows only a notice while another window has the check', () => {
+  store.wines = [makeWine({ id: 'b', name: 'B', vintage: null })]
   check.elsewhere = true
   render(CheckCollection, { onopen: () => {} })
-  expect(screen.getByText('Check open in another window')).toBeTruthy()
-  expect(screen.getByText('0 of 1 checked')).toBeTruthy()
-  for (const name of ['Pause', 'Cancel check', 'Clear results', 'Dismiss']) expect(screen.queryByRole('button', { name })).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('Check my collection is open in another window. Close it to use it here.')
+  expect(screen.queryAllByRole('button')).toEqual([])
+  expect(screen.queryByText('Looks for likely mistakes', { exact: false })).toBeNull()
 })
