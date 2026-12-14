@@ -17,6 +17,8 @@
     rows,
     draft,
     current,
+    title = t('details.reviewTitle'),
+    hint = t('details.reviewHint'),
     onchange,
     onapply,
     oncancel,
@@ -26,6 +28,8 @@
     draft: WineDraft
     /** The window and value in the form, which the window and value rows replace. */
     current: Extras
+    title?: string
+    hint?: string
     onchange: (next: ReviewRow[]) => void
     /** Gets the rows to apply, with a value still being edited committed. */
     onapply: (rows: ReviewRow[]) => void
@@ -114,8 +118,8 @@
 </script>
 
 <ModalDialog labelledBy="{id}-title" onclose={oncancel} {onEscape}>
-  <h2 id="{id}-title">{t('details.reviewTitle')}</h2>
-  <p class="muted">{t('details.reviewHint')}</p>
+  <h2 id="{id}-title">{title}</h2>
+  <p class="muted">{hint}</p>
   <ul>
     {#each rows as row, i (row.kind === 'field' || row.kind === 'fix' ? `${row.kind}:${row.kind === 'field' ? row.suggestion.field : row.field}` : row.kind)}
       {@const field = label(row)}

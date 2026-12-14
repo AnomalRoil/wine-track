@@ -45,6 +45,8 @@
 
   /** Tab to land on once a tab switch has unwound the pushed entries. */
   let unwindingTo: Tab | null = null
+  /** Screen to open on that tab once it has. */
+  let unwoundScreen: Screen | null = null
 
   function push(view: Omit<ViewState, 'depth' | 'tab'>) {
     const depth = ((history.state as ViewState | null)?.depth ?? 0) + 1
@@ -82,12 +84,17 @@
       }
       selectedWineId = view?.wine ?? null
       screen = MORE_SCREENS.find((s) => s.id === view?.screen) ?? null
+      if (unwoundScreen) {
+        openScreen(unwoundScreen)
+        unwoundScreen = null
+      }
     }
     window.addEventListener('popstate', onpop)
     return () => window.removeEventListener('popstate', onpop)
   })
 
   function selectTab(next: Tab) {
+    unwoundScreen = null
     const depth = (history.state as ViewState | null)?.depth ?? 0
     if (depth > 0) {
       unwindingTo = next
@@ -121,9 +128,12 @@
 
   function viewCheck() {
     check.finished = false
-    selectTab('more')
     const target = MORE_SCREENS.find((s) => s.id === 'check')
-    if (target) openScreen(target)
+    selectTab('more')
+    if (!target) return
+    // A tab switch from a pushed entry goes back first: the screen opens once it has.
+    if (unwindingTo) unwoundScreen = target
+    else openScreen(target)
   }
 
   // The capture's entries stay behind the wine's, and Back skips them.

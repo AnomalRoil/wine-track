@@ -98,7 +98,16 @@
 {/snippet}
 
 {#if rows}
-  <LookupReview {rows} draft={draftOf(wine)} current={extrasOf(wine)} onchange={(next) => (rows = next)} onapply={apply} oncancel={() => (rows = null)} />
+  <LookupReview
+    {rows}
+    draft={draftOf(wine)}
+    current={extrasOf(wine)}
+    title={t('check.reviewTitle')}
+    hint={t('check.reviewHint')}
+    onchange={(next) => (rows = next)}
+    onapply={apply}
+    oncancel={() => (rows = null)}
+  />
 {/if}
 
 <style>

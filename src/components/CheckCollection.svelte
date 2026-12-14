@@ -22,7 +22,7 @@ and the wines with findings grouped by severity, each opening a field-by-field r
   import { estimateCost, promptChars } from '../lib/checkCost'
   import { ongoing, progress, SCOPES, type Scope } from '../lib/checkRun'
   import { t } from '../lib/i18n.svelte'
-  import { failureText } from '../lib/labels'
+  import { failureText, wineLabel } from '../lib/labels'
   import type { ScreenProps } from '../lib/screens'
   import { settings } from '../lib/settings.svelte'
   import { store } from '../lib/store.svelte'
@@ -51,13 +51,26 @@ and the wines with findings grouped by severity, each opening a field-by-field r
     const ids = new Set(scopeIds(scope))
     const findings = localFindings()
     const prompts = store.wines.filter((w) => ids.has(w.id)).map((w) => promptChars(w, findings.get(w.id) ?? []))
-    return estimateCost(settings.model, checkSystem(settings.currency, settings.locale).length, prompts)
+    return estimateCost(settings.model, checkSystem(settings.locale).length, prompts)
   }
 
   function start(scope: Scope) {
     starting = false
     check.finished = false
     startClaude(scope)
+  }
+
+  function again() {
+    if (confirm(t('check.confirmAgain'))) startCheck()
+  }
+
+  function clear() {
+    if (confirm(t('check.confirmClear'))) clearCheck()
+  }
+
+  function failedLabel(wineId: string): string {
+    const wine = store.wines.find((w) => w.id === wineId)
+    return wine ? wineLabel(wine) : ''
   }
 
   async function allowNotifications() {
@@ -81,7 +94,9 @@ and the wines with findings grouped by severity, each opening a field-by-field r
       <progress max={p.total} value={p.done}></progress>
       {#if run.status === 'running'}<p class="muted">{t('check.waiting')}</p>{/if}
       {#if run.status === 'stopped' && run.stopReason}
-        <p class="error" role="alert">{t('check.stopped', { reason: failureText(run.stopReason) })}</p>
+        <p class="error" role="alert">
+          {t('check.stopped', { reason: run.stopReason === 'storage' ? t('check.storage') : failureText(run.stopReason) })}
+        </p>
       {/if}
       <div class="row">
         {#if run.status === 'running'}
@@ -97,7 +112,16 @@ and the wines with findings grouped by severity, each opening a field-by-field r
       <p class="muted">{t('check.claudeHint')}</p>
       <NeedsKey label={t('check.claude')} icon="sparkle" onclick={() => (starting = true)} />
     {/if}
-    {#if run && run.failed.length > 0}<p class="muted">{t('check.failed', { n: run.failed.length })}</p>{/if}
+    {#if run && run.failed.length > 0}
+      <details>
+        <summary class="muted">{t('check.failed', { n: run.failed.length })}</summary>
+        <ul>
+          {#each run.failed as failure (failure.wineId)}
+            <li>{failedLabel(failure.wineId)}: {failureText(failure.reason)}</li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
     {#if permission === 'default'}
       <button type="button" class="link" onclick={allowNotifications}>{t('check.notify')}</button>
     {/if}
@@ -131,8 +155,8 @@ and the wines with findings grouped by severity, each opening a field-by-field r
   {/if}
 
   <div class="row footer">
-    {#if !ongoing(run)}<button type="button" class="tonal" onclick={startCheck}>{t('check.again')}</button>{/if}
-    <button type="button" class="link" onclick={clearCheck}>{t('check.clear')}</button>
+    {#if !ongoing(run)}<button type="button" class="tonal" onclick={again}>{t('check.again')}</button>{/if}
+    <button type="button" class="link" onclick={clear}>{t('check.clear')}</button>
   </div>
 {/if}
 
