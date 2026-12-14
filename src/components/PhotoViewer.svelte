@@ -361,33 +361,33 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
       {#if ids.length > 1}
         <button type="button" class="icon" aria-label={t('photos.previous')} disabled={index === 0} onclick={() => go(-1)}><Icon name="previous" /></button>
       {/if}
-      <span class="grow"></span>
-      {#if oncover && index > 0}
-        <button type="button" class="tonal" onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
-      {/if}
-      {#if onadd}
-        <label class="button tonal">
-          <Icon name="camera" size={20} />{t('form.takePhoto')}
-          <input type="file" accept="image/*" capture="environment" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
-        </label>
-        <label class="button tonal">
-          <Icon name="image" size={20} />{t('form.addPhoto')}
-          <input type="file" accept="image/*" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
-        </label>
-      {/if}
-      {#if oncrop}
-        <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
-      {/if}
-      {#if onreplace}
-        <label class="button tonal">
-          <Icon name="move" size={20} />{t('photos.replace')}
-          <input type="file" accept="image/*" disabled={picking} onchange={(e) => pick(e, 'replace')} />
-        </label>
-      {/if}
-      {#if onremove}
-        <button type="button" class="icon" aria-label={t('photos.remove')} onclick={remove}><Icon name="trash" /></button>
-      {/if}
-      <span class="grow"></span>
+      <div class="tools">
+        {#if oncover && index > 0}
+          <button type="button" class="tonal" onclick={() => oncover(currentId)}><Icon name="star" size={20} />{t('photos.makeCover')}</button>
+        {/if}
+        {#if onadd}
+          <label class="button tonal">
+            <Icon name="camera" size={20} />{t('form.takePhoto')}
+            <input type="file" accept="image/*" capture="environment" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
+          </label>
+          <label class="button tonal">
+            <Icon name="image" size={20} />{t('form.addPhoto')}
+            <input type="file" accept="image/*" disabled={full || picking} onchange={(e) => pick(e, 'add')} />
+          </label>
+        {/if}
+        {#if oncrop}
+          <button type="button" class="tonal" disabled={!photo} onclick={() => (cropping = currentId)}><Icon name="crop" size={20} />{t('photos.crop')}</button>
+        {/if}
+        {#if onreplace}
+          <label class="button tonal">
+            <Icon name="move" size={20} />{t('photos.replace')}
+            <input type="file" accept="image/*" disabled={picking} onchange={(e) => pick(e, 'replace')} />
+          </label>
+        {/if}
+        {#if onremove}
+          <button type="button" class="icon" aria-label={t('photos.remove')} onclick={remove}><Icon name="trash" /></button>
+        {/if}
+      </div>
       {#if ids.length > 1}
         <button type="button" class="icon" aria-label={t('photos.next')} disabled={index === ids.length - 1} onclick={() => go(1)}><Icon name="chevron" /></button>
       {/if}
@@ -464,12 +464,20 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
 
   .actions {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
     gap: 0.25rem;
     padding: 0.5rem 0.25rem;
     container-type: inline-size;
+  }
+
+  /* Wraps between Previous and Next, which stay at the sides. */
+  .tools {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.25rem;
   }
 
   .actions .tonal {
@@ -477,12 +485,12 @@ between photos, and, when the caller allows them, add, replace, make cover, crop
     white-space: nowrap;
   }
 
-  /* On a phone the labels go under their icons, so "Mettre en couverture" leaves room for Next. */
+  /* On a phone the labels go under their icons, so more actions fit on a row. */
   @container (max-width: 30rem) {
     .actions .tonal {
       flex-direction: column;
       gap: 0.1rem;
-      width: 4.5rem;
+      width: 4.25rem;
       padding: 0.25rem;
       font-size: 0.7rem;
       line-height: 1.1;

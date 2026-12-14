@@ -480,16 +480,14 @@ it('offers Take, Add and Replace next to Crop in the wine page viewer', async ()
   store.wines = [makeWine({ photoIds: ['a', 'b'] })]
   render(WineDetail, { wineId: 'w1', onclose: () => {} })
   await fireEvent.click(screen.getByRole('button', { name: 'Open photo 2' }))
-  const actions = [...screen.getByRole('dialog').querySelectorAll('.actions > :is(button, label)')]
+  const actions = [...screen.getByRole('dialog').querySelectorAll('.tools > *')]
   expect(actions.map((e) => e.getAttribute('aria-label') ?? e.textContent!.trim())).toEqual([
-    'Previous photo',
     'Make cover',
     'Take picture',
     'Add picture',
     'Crop',
     'Replace',
     'Remove',
-    'Next photo',
   ])
 })
 
