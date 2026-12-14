@@ -11,8 +11,6 @@ export type Scope = (typeof SCOPES)[number]
 /** Claude's answer for a wine, and the state of the wine it answered for. */
 export interface WineCheck {
   hash: string
-  /** The textsHash of the photo texts Claude read; absent from checks saved before it was recorded. */
-  texts?: string
   checkedAt: number
   answer: CheckAnswer
 }
@@ -101,10 +99,10 @@ function settle(run: Run, wineId: string): Pick<Run, 'queue' | 'status'> {
   return { queue, status: queue.length === 0 && run.status === 'running' ? 'done' : run.status }
 }
 
-export function recordAnswer(state: CheckState, wineId: string, hash: string, texts: string, answer: CheckAnswer, now: number): CheckState {
+export function recordAnswer(state: CheckState, wineId: string, hash: string, answer: CheckAnswer, now: number): CheckState {
   if (!state.run) return state
   const next = withRun(state, { ...settle(state.run, wineId), done: [...state.run.done.filter((id) => id !== wineId), wineId] }, now)
-  return { ...next, checked: { ...state.checked, [wineId]: { hash, texts, checkedAt: now, answer } } }
+  return { ...next, checked: { ...state.checked, [wineId]: { hash, checkedAt: now, answer } } }
 }
 
 export function recordFailure(state: CheckState, wineId: string, reason: FailureKind, now: number): CheckState {
@@ -253,7 +251,7 @@ export async function drive(d: Driver): Promise<void> {
       await d.sleep(backoffMs(retry.attempt++))
       continue
     }
-    if (result.ok) await d.commit(recordAnswer(now, wineId, hash, texts, result.data, d.now()))
+    if (result.ok) await d.commit(recordAnswer(now, wineId, hash, result.data, d.now()))
     else if (fatal(result.kind)) return d.commit(stopRun(now, result.kind, d.now()))
     else await d.commit(recordFailure(now, wineId, result.kind, d.now()))
   }

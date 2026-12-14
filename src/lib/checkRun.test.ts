@@ -89,7 +89,7 @@ describe('drive', () => {
     expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', answer })
   })
 
-  it('asks again for a wine whose photo text changed during its call, recording the text it read', async () => {
+  it('asks again for a wine whose photo text changed during its call', async () => {
     const h = harness(['a'])
     h.texts.set('a', 'old')
     h.onCheck = () => {
@@ -97,7 +97,7 @@ describe('drive', () => {
     }
     await drive(h.driver)
     expect(h.asked).toEqual(['a', 'a'])
-    expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', texts: 'new' })
+    expect(h.saved.checked.a).toMatchObject({ hash: 'h-a', answer })
   })
 
   it('stops after the current wine when paused, and resumes where it left off after a reload', async () => {
