@@ -401,3 +401,20 @@ it('closes once a photo whose text failed to save is removed', async () => {
   await vi.waitFor(() => expect(onclose).toHaveBeenCalledTimes(1))
   expect(ontext.mock.calls.every(([id]) => id === 'a')).toBe(true)
 })
+
+it('offers adding and replacing only when the caller saves them', async () => {
+  render(PhotoViewer, { ids: ['a'], load: loadAll, onclose: () => {}, oncrop: vi.fn() })
+  for (const label of ['Take picture', 'Add picture', 'Replace']) expect(screen.queryByText(label)).toBeNull()
+})
+
+it('tells when a picked photo could not be added, and stays on the photo shown', async () => {
+  const onadd = vi.fn(async () => null)
+  render(PhotoViewer, { ids: ['a', 'b'], start: 1, load: loadAll, onclose: () => {}, onadd })
+  const input = screen.getByText('Add picture').querySelector('input')!
+  const file = new File(['x'], 'x.jpg', { type: 'image/jpeg' })
+  await fireEvent.change(input, { target: { files: [file] } })
+
+  expect(await screen.findByText('The photo could not be added. Try again.')).toBeTruthy()
+  expect(onadd).toHaveBeenCalledWith(file)
+  expect(screen.getByText('2 of 2')).toBeTruthy()
+})
