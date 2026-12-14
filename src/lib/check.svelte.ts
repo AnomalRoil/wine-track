@@ -133,8 +133,15 @@ let call: AbortController | null = null
 let driving = false
 let hides = 0
 
+/** Photos whose text changed while this window was reading the check, to mark stale once it has it. */
+const missed = new Set<string>()
+
 /** Claude read the label text, so an answer goes stale when the text of one of the wine's photos changes. */
 function photosChanged(photos: readonly string[]): void {
+  if (reading) {
+    for (const id of photos) missed.add(id)
+    return
+  }
   if (!check.state || photos.length === 0) return
   const changed = new Set(photos)
   const wines = store.wines.filter((w) => w.photoIds.some((id) => changed.has(id))).map((w) => w.id)
@@ -242,6 +249,11 @@ async function own(): Promise<void> {
   }
   reading = false
   check.elsewhere = false
+  if (missed.size > 0) {
+    const photos = [...missed]
+    missed.clear()
+    changedElsewhere(photos)
+  }
   document.addEventListener('visibilitychange', onVisibility)
   window.addEventListener('focus', reload)
   window.addEventListener('online', wake)
@@ -261,15 +273,20 @@ async function own(): Promise<void> {
 
 const LOCK = 'wine-track-check'
 
+/** Marks stale the answers that read `photos`, whose text another window may have changed on a wine this one has not read. */
+function changedElsewhere(photos: readonly string[]): void {
+  reloadStore()
+    .then(() => photosChanged(photos))
+    .catch((e) => console.error('Reading the wines failed', e))
+}
+
 /** Carries the ids of the photos whose text a window changed to the window that has the check. */
 function watchPhotoTexts(): void {
   const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LOCK)
   if (channel) {
     channel.onmessage = ({ data }: MessageEvent<string[]>) => {
-      if (check.elsewhere || reading) return
-      reloadStore()
-        .then(() => photosChanged(data))
-        .catch((e) => console.error('Reading the wines failed', e))
+      if (reading) photosChanged(data)
+      else if (!check.elsewhere) changedElsewhere(data)
     }
   }
   $effect.root(() => {
@@ -287,6 +304,7 @@ function watchPhotoTexts(): void {
  * only. When another window has it, waits for that window to close and takes the check over then.
  */
 export async function initCheck(): Promise<void> {
+  reading = true
   watchPhotoTexts()
   const locks = navigator.locks
   if (!locks) return own()
@@ -305,6 +323,8 @@ export async function initCheck(): Promise<void> {
   })
   if (free) return owning
   check.elsewhere = true
+  reading = false
+  missed.clear()
   locks.request(LOCK, hold).catch((e) => console.error('Taking the check over failed', e))
 }
 
