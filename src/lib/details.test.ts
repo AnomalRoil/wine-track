@@ -431,6 +431,15 @@ describe('applyRows', () => {
     expect(applyRows(draft, none, rows(false))).toEqual({ draft, extras: none })
   })
 
+  it('writes accepted fixes of the name, producer and vintage only', () => {
+    const fixes: ReviewRow[] = [
+      { kind: 'fix', field: 'name', value: 'Clos', source: 'check', accepted: true },
+      { kind: 'fix', field: 'vintage', value: 2019, source: 'claude', accepted: true },
+      { kind: 'fix', field: 'producer', value: 'Nobody', source: 'claude', accepted: false },
+    ]
+    expect(applyRows(draft, none, fixes).draft).toEqual({ ...draft, name: 'Clos', vintage: 2019 })
+  })
+
   it('merges a window like the aging lookup, keeping what it leaves out', () => {
     const profile = { body: 7, tannin: 6, sweetness: 0, acidity: 5, fizz: 0 }
     const extras = { ...none, servingMinC: 16, servingMaxC: 18, decantMinutes: 30, profile, value: 25 }

@@ -13,6 +13,7 @@ export const en = {
   'diag.task.completion': 'Import completion',
   'diag.task.details': 'Details lookup',
   'diag.task.transcribe': 'Photo text reading',
+  'diag.task.check': 'Collection check',
 } as const
 
 export const fr: Messages<typeof en> = {
@@ -28,6 +29,7 @@ export const fr: Messages<typeof en> = {
   'diag.task.completion': 'Complément d’import',
   'diag.task.details': 'Recherche des détails',
   'diag.task.transcribe': 'Lecture du texte des photos',
+  'diag.task.check': 'Vérification de la collection',
 }
 
 export const de: Messages<typeof en> = {
@@ -43,4 +45,5 @@ export const de: Messages<typeof en> = {
   'diag.task.completion': 'Import-Ergänzung',
   'diag.task.details': 'Detailsuche',
   'diag.task.transcribe': 'Fototext lesen',
+  'diag.task.check': 'Sammlungsprüfung',
 }

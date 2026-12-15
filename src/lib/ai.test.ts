@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { ask, describeBlock, webSearchTool } from './ai'
 import { calls, clearCalls } from './diagnostics.svelte'
+import { retryable } from './checkRun'
 import { sse } from './testing'
 
 describe('ask auth trimming', () => {
@@ -64,6 +65,32 @@ describe('ask auth trimming', () => {
     })
     const headers = new Headers(fetchMock.mock.calls[0][1]?.headers)
     expect(headers.get('anthropic-workspace-id')).toBeNull()
+  })
+
+  it('sends the shared instructions as a cached system prompt, and none without them', async () => {
+    fetchMock.mockImplementation(async () => sse({ stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true}' }] }))
+    const base = { task: 'grapes' as const, auth: { apiKey: 'sk-test', workspaceId: '' }, model: 'claude-sonnet-5-5' as const, content: 'hi', schema, maxTokens: 100, timeoutMs: 10_000 }
+    await ask({ ...base, system: 'rules' })
+    await ask(base)
+    const bodies = fetchMock.mock.calls.map((call) => JSON.parse(String(call[1]?.body)))
+    expect(bodies[0].system).toEqual([{ type: 'text', text: 'rules', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[1].system).toBeUndefined()
+  })
+
+  it('reads an overload or rate limit sent mid-stream as one, so a check retries it', async () => {
+    const streamed = (type: string) =>
+      new Response(
+        `event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } })}\n\n` +
+          `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type, message: 'Overloaded' } })}\n\n`,
+        { headers: { 'content-type': 'text/event-stream', 'request-id': 'req_1' } },
+      )
+    const base = { task: 'check' as const, auth: { apiKey: 'sk-test', workspaceId: '' }, model: 'claude-sonnet-5-5' as const, content: 'hi', schema, maxTokens: 100, timeoutMs: 10_000 }
+    fetchMock.mockImplementation(async () => streamed('overloaded_error'))
+    const overloaded = await ask(base)
+    expect(overloaded).toMatchObject({ ok: false, kind: 'error' })
+    expect(retryable(overloaded)).toBe(true)
+    fetchMock.mockImplementation(async () => streamed('rate_limit_error'))
+    expect(await ask(base)).toMatchObject({ ok: false, kind: 'rate-limit' })
   })
 
   it('stops the request when the caller aborts it', async () => {

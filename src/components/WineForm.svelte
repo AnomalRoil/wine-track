@@ -15,6 +15,7 @@
   import { BOTTLE_SIZES, WINE_COLORS } from '../lib/types'
   import ChipInput from './ChipInput.svelte'
   import NeedsKey from './NeedsKey.svelte'
+  import Spinner from './Spinner.svelte'
 
   let {
     draft = $bindable(),
@@ -26,6 +27,7 @@
     saving = false,
     busy = false,
     saveBlocked = false,
+    preparing = false,
     photoNote,
     lookup,
     extra,
@@ -44,6 +46,8 @@
     busy?: boolean
     /** Disables only the Save button, for a wait that must not drop a grape lookup. */
     saveBlocked?: boolean
+    /** A photo is being resized: Save waits for it, with a spinner. */
+    preparing?: boolean
     /** Shown under the photo. */
     photoNote?: Snippet
     /**
@@ -303,7 +307,9 @@
 
     <div class="row actions">
       <button type="button" disabled={saving} onclick={oncancel}>{t('form.cancel')}</button>
-      <button type="submit" class="primary grow" disabled={saving || busy || saveBlocked}>{t('form.save')}</button>
+      <button type="submit" class="primary grow" disabled={saving || busy || saveBlocked || preparing}>
+        {#if preparing}<Spinner label={t('form.preparingPhoto')} />{/if}{t('form.save')}
+      </button>
     </div>
   </fieldset>
 </form>

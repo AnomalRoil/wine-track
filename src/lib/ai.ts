@@ -28,6 +28,8 @@ export interface Ask<S extends z.ZodType> {
   task: CallTask
   auth: Auth
   model: Model
+  /** Instructions shared by many calls, sent first and marked for prompt caching. */
+  system?: string
   content: Anthropic.Messages.MessageParam['content']
   schema: S
   maxTokens: number
@@ -59,7 +61,10 @@ function failure<T>(err: unknown): Result<T> {
   }
   if (err instanceof Anthropic.APIConnectionError) return { ok: false, kind: 'offline' }
   if (err instanceof Anthropic.APIError) {
-    return { ok: false, kind: 'error', detail: `${err.status} ${err.message}` }
+    // An error sent mid-stream has no HTTP status, only its type.
+    if (err.status === undefined && err.type === 'rate_limit_error') return { ok: false, kind: 'rate-limit' }
+    const status = err.status ?? (err.type === 'overloaded_error' ? 529 : undefined)
+    return { ok: false, kind: 'error', detail: `${status} ${err.message}` }
   }
   return { ok: false, kind: 'error', detail: err instanceof Error ? err.message : String(err) }
 }
@@ -143,12 +148,13 @@ export async function converse<S extends z.ZodType>(q: Ask<S>, log: CallLog): Pr
   // Without `parse`, the stream leaves the answer as text: the first text block may narrate a search.
   const wire = { type: format.type, schema: format.schema }
   const effort = q.effort ? { effort: q.effort } : {}
+  const system = q.system ? { system: [{ type: 'text' as const, text: q.system, cache_control: { type: 'ephemeral' as const } }] } : {}
   const messages: Anthropic.Messages.MessageParam[] = [{ role: 'user', content: q.content }]
   let message: Anthropic.Messages.Message
   // Each continuation returns only what it added, so the turn so far is sent back whole.
   let partial: Anthropic.Messages.ContentBlockParam[] = []
   for (let pauses = 0; ; pauses++) {
-    const params = { model: q.model, max_tokens: q.maxTokens, messages, output_config: { ...effort, format: wire } }
+    const params = { model: q.model, max_tokens: q.maxTokens, ...system, messages, output_config: { ...effort, format: wire } }
     message = await streamTurn(api, q.tools ? { ...params, tools: q.tools } : params, signal, log)
     // A long search can hit the server's tool-loop limit; sending the partial turn back resumes it.
     if (message.stop_reason !== 'pause_turn' || pauses === MAX_PAUSES) break

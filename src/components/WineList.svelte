@@ -4,6 +4,7 @@
     distinctGrapes,
     distinctTags,
     emptyFilter,
+    filterOptions,
     filterWines,
     regionTree,
     sortWines,
@@ -36,6 +37,7 @@
   const grapes = $derived(distinctGrapes(store.wines))
   const regions = $derived(regionTree(store.wines))
   const tags = $derived(distinctTags(store.wines))
+  const options = $derived(filterOptions(store.wines, ctx, filter))
   const tasted = $derived(tastedOnly(ctx.stock, store.tastings))
   const sum = $derived(totals(store.wines, store.movements, ctx.stock))
 </script>
@@ -49,7 +51,7 @@
   {/if}
 </header>
 
-<FilterBar bind:filter bind:sort {grapes} {regions} {tags} />
+<FilterBar bind:filter bind:sort {grapes} {regions} {tags} {options} />
 
 {#if store.wines.length === 0}
   <p class="muted center">{t('list.empty')}</p>

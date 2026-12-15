@@ -11,10 +11,14 @@
     pending = {},
     cover = false,
     thumbs = true,
+    removeOnThumbs = true,
     onremove,
     oncover,
     oncrop,
     ontext,
+    onadd,
+    onreplace,
+    pickDisabled = false,
   }: {
     ids: string[]
     /** Photos taken in an open form, not stored yet. */
@@ -23,11 +27,16 @@
     cover?: boolean
     /** False to show no thumbnails, only the viewer that open() starts. */
     thumbs?: boolean
+    /** False to offer Remove in the viewer only. */
+    removeOnThumbs?: boolean
     onremove?: (id: string) => void
     oncover?: (id: string) => void
     oncrop?: (id: string, photo: Photo) => unknown
     /** Saves the text edited on a photo; the viewer shows the text only when set. */
     ontext?: (id: string, text: string) => Promise<boolean> | boolean
+    onadd?: (file: File) => Promise<string | null>
+    onreplace?: (id: string, file: File) => Promise<string | null>
+    pickDisabled?: boolean
   } = $props()
 
   let urls = $state<Record<string, string>>({})
@@ -75,7 +84,7 @@
           {#if urls[id]}<img src={urls[id]} alt="" />{/if}
         </button>
         {#if cover && i === 0 && ids.length > 1}<span class="badge">{t('photos.cover')}</span>{/if}
-        {#if onremove}
+        {#if onremove && removeOnThumbs}
           <button type="button" class="remove" aria-label={t('form.removePhoto')} onclick={() => onremove(id)}><Icon name="close" size={16} /></button>
         {/if}
       </span>
@@ -84,7 +93,7 @@
 {/if}
 
 {#if viewing !== null && ids.length > 0}
-  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} {ontext} />
+  <PhotoViewer {ids} start={viewing} {load} onclose={() => (viewing = null)} {onremove} {oncover} {oncrop} {ontext} {onadd} {onreplace} {pickDisabled} />
 {/if}
 
 <style>

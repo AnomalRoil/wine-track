@@ -61,7 +61,7 @@ export class PhotoDraft {
         return
       }
       this.pending = { ...this.pending, [photo.id]: photo }
-      this.ids = appendPhotos(this.ids, [photo.id])
+      this.ids = appendPhotos(this.ids, [photo.id]).ids
     })()
     this.#last = task
     this.#tasks.add(task)

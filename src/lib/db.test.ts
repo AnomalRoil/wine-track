@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodePhotos, encodeBackup, parseBackup } from './backup'
 import { deleteWine, putCellars, putMovements, putWine, putWineTasting, replaceAll, SlotTaken, snapshot, upgrade } from './db'
+import { newCheck, startRun } from './checkRun'
 import { defaultCellar, type RackV2 } from './migrate'
 import { place } from './racks'
 import { emptySheet } from './tasting'
@@ -30,10 +31,11 @@ describe('upgrade', () => {
     {
       name: 'from v2 adds racks, placements and the cache',
       oldVersion: 2,
-      want: { racks: ['cellarId'], placements: ['rackId', 'wineId'], cache: [] },
+      want: { racks: ['cellarId'], placements: ['rackId', 'wineId'], cache: [], checks: [] },
     },
-    { name: 'from v3 adds the cache only', oldVersion: 3, want: { cache: [] } },
-    { name: 'from v4 adds no store', oldVersion: 4, want: {} },
+    { name: 'from v3 adds the cache and checks', oldVersion: 3, want: { cache: [], checks: [] } },
+    { name: 'from v4 adds the checks', oldVersion: 4, want: { checks: [] } },
+    { name: 'from v5 adds the checks only', oldVersion: 5, want: { checks: [] } },
     {
       name: 'from scratch creates every store',
       oldVersion: 0,
@@ -46,9 +48,10 @@ describe('upgrade', () => {
         racks: ['cellarId'],
         placements: ['rackId', 'wineId'],
         cache: [],
+        checks: [],
       },
     },
-    { name: 'at v5 changes nothing', oldVersion: 5, want: {} },
+    { name: 'at v6 changes nothing', oldVersion: 6, want: {} },
   ]
   for (const c of cases) {
     it(c.name, () => {
@@ -99,7 +102,7 @@ describe('upgrade to v5', () => {
 /** An in-memory IndexedDB with the stores already created, enough for single-version reads and writes committed or aborted as a whole. */
 function memoryIndexedDb() {
   const stores = new Map<string, Map<IDBValidKey, unknown>>()
-  for (const name of ['wines', 'tastings', 'cellars', 'movements', 'racks', 'placements', 'photos'])
+  for (const name of ['wines', 'tastings', 'cellars', 'movements', 'racks', 'placements', 'photos', 'checks'])
     stores.set(name, new Map())
   const request = <T>(result: () => T) => {
     const r = {} as { result: T; onsuccess?: () => void }
@@ -119,10 +122,11 @@ function memoryIndexedDb() {
       const objectStore = (name: string) => {
         const rows = stores.get(name)!
         return {
-          put: (value: { id: string }) => {
+          put: (value: { id: string }, key?: IDBValidKey) => {
             const copy = structuredClone(value)
-            return write(() => rows.set(value.id, copy))
+            return write(() => rows.set(key ?? value.id, copy))
           },
+          get: (key: IDBValidKey) => request(() => rows.get(key)),
           delete: (key: IDBValidKey) => write(() => rows.delete(key)),
           clear: () => write(() => rows.clear()),
           getAll: () => request(() => [...rows.values()]),
@@ -291,6 +295,17 @@ describe('photo changes', () => {
     expect(after.data.cellars.map((c) => c.id)).toEqual(['main'])
     expect(after.data.racks.map((r) => r.id)).toEqual(['r2'])
     expect(after.data.placements.map((p) => p.rackId)).toEqual(['r2'])
+  })
+})
+
+describe('collection check state', () => {
+  it('saves, reads back and deletes the check', async () => {
+    const { deleteCheck, getCheck, putCheck } = await import('./db')
+    const state = startRun(newCheck(1), ['w1'], 'all', 'claude-sonnet-5-5', 2)
+    await putCheck(state)
+    expect(await getCheck()).toEqual(state)
+    await deleteCheck()
+    expect(await getCheck()).toBeUndefined()
   })
 })
 

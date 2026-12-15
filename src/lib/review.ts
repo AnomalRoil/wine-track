@@ -8,7 +8,8 @@ import { WINE_COLORS, type WineColor } from './types'
 export const REVIEW_FIELDS = ['grapes', 'region', 'appellation', 'site', 'designation', 'country', 'color', 'lwin'] as const
 export type ReviewField = (typeof REVIEW_FIELDS)[number]
 
-export type SuggestionSource = 'claude' | 'lwin'
+/** Who proposes a value: Claude, the wine names database, or the collection check's own rules. */
+export type SuggestionSource = 'claude' | 'lwin' | 'check'
 export type SuggestionStatus = 'pending' | 'accepted' | 'rejected'
 
 /**

@@ -7,7 +7,7 @@ import { valuePatch } from './details'
 import { planImport, type ImportPlan, type ImportRow, type PlanContext } from './csvImport'
 import { touchWines } from './recent.svelte'
 import { approvedDrops, canPlace, cellarLosing, freedSlots, holds, outside, place, planCopy, planMove, stalePlacements, type Slot } from './racks'
-import { appendPhotos, replacePhoto, sameIds } from './photos'
+import { appendPhotos, limitPhotos, replacePhoto, sameIds } from './photos'
 import { serial } from './serial'
 import { matchCandidate, matchRow, matchWine, type Matchable } from './draft'
 import { identity } from './text'
@@ -64,11 +64,17 @@ export function initStore(): Promise<void> {
   return writes(load)
 }
 
+/** Reads every record again, as another window of the app changed them. */
+export function reloadStore(): Promise<void> {
+  return writes(load)
+}
+
 /**
  * Replaces all data with a backup once the pending writes are done. Wines and tastings
- * lose the photo references the backup has no image for.
+ * lose the photo references the backup has no image for, and wines the photos past
+ * MAX_PHOTOS, whose images are not stored. Returns how many photos the wines lost to the limit.
  */
-export function restore(data: db.Data, photos: Photo[]): Promise<void> {
+export function restore(data: db.Data, photos: Photo[]): Promise<number> {
   return writes(async () => {
     store.restoring = true
     generation++
@@ -78,8 +84,10 @@ export function restore(data: db.Data, photos: Photo[]): Promise<void> {
       const tastings = data.tastings.map((t) =>
         t.sheet ? { ...t, sheet: { ...t.sheet, photoIds: t.sheet.photoIds.filter((id) => images.has(id)) } } : t,
       )
-      await db.replaceAll({ ...data, wines, tastings }, photos)
+      const limited = limitPhotos({ ...data, wines, tastings }, photos)
+      await db.replaceAll(limited.data, limited.photos)
       await load()
+      return limited.dropped
     } finally {
       generation++
       store.restoring = false
@@ -273,10 +281,16 @@ export function addTastedWine(wine: Wine, tasting: Tasting, photos: Photo[], sin
 /**
  * Adds stock additions and `photos` to a stored wine, after its own photos and as many as fit,
  * and gives it the code and site of `draft` when it has none, all or nothing. Returns the wine
- * as saved; null when it is gone, no longer matches `draft` (see matchWine), a restore ran
- * since `since`, an addition's cellar is gone, or the write fails.
+ * as saved and how many of `photos` did not fit; null when it is gone, no longer matches `draft`
+ * (see matchWine), a restore ran since `since`, an addition's cellar is gone, or the write fails.
  */
-export function addToWine(id: string, photos: Photo[], draft: Matchable | null, movements: Movement[], since = generation): Promise<Wine | null> {
+export function addToWine(
+  id: string,
+  photos: Photo[],
+  draft: Matchable | null,
+  movements: Movement[],
+  since = generation,
+): Promise<{ wine: Wine; dropped: number } | null> {
   return writes(async () => {
     if (since !== generation) return null
     const i = store.wines.findIndex((w) => w.id === id)
@@ -284,11 +298,13 @@ export function addToWine(id: string, photos: Photo[], draft: Matchable | null, 
     if (!canRecord(stock, movements, new Set(store.wines.map((w) => w.id)), new Set(store.cellars.map((c) => c.id)))) return null
     const current = store.wines[i]
     if (draft && !matchWine(matchRow(draft), [matchCandidate(current)])) return null
-    const photoIds = appendPhotos(current.photoIds, photos.map((p) => p.id))
+    const { ids: photoIds, dropped } = appendPhotos(current.photoIds, photos.map((p) => p.id))
     const added = photos.filter((p) => photoIds.includes(p.id) && !current.photoIds.includes(p.id))
     const lwin = current.lwin ?? draft?.lwin ?? null
     const site = identity(current.site) || !draft?.site.trim() ? current.site : draft.site.trim()
-    if (added.length === 0 && lwin === current.lwin && site === current.site && movements.length === 0) return current
+    if (added.length === 0 && lwin === current.lwin && site === current.site && movements.length === 0) {
+      return { wine: current, dropped: dropped.length }
+    }
     const wine = { ...current, photoIds, lwin, site }
     try {
       await db.putWine($state.snapshot(wine), added, $state.snapshot(movements))
@@ -298,7 +314,7 @@ export function addToWine(id: string, photos: Photo[], draft: Matchable | null, 
     store.wines[i] = wine
     store.movements.push(...movements)
     touchWines(id)
-    return wine
+    return { wine, dropped: dropped.length }
   })
 }
 
